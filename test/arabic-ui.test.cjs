@@ -353,6 +353,12 @@ test('no Arabic string is left as its English source', () => {
   // must still BE the English, so the day a human translates one, the stale
   // check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-2023: the quit dialog now names the workers closing time is NOT waiting for (it stopped
+    // demanding an ACK from agents the human had silenced). The line and its four reason words
+    // carry the English until a native speaker translates them — declared, not invented.
+    'quitWarning.closing.excluded',
+    'quitWarning.closing.excuse.archived', 'quitWarning.closing.excuse.halted',
+    'quitWarning.closing.excuse.noTerminal', 'quitWarning.closing.excuse.paused',
     // t-911: the disabled-updater copy (Settings detail, chip tooltip) and the line that shows a
     // refused update action carry the English until a native speaker translates them.
     'updatesSection.disabledDetail', 'updatesSection.disabledBadgeTitle',

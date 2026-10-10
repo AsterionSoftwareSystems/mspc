@@ -420,7 +420,20 @@ test('docs: PROTOCOL.md and COMMANDS.md tell god how to send UNSTICK', async (t)
 test('t-620a follow-up: the COMPLETE path clears every closing-time mark, not only cancel', async (t) => {
   const { hive } = await floor(t);
   const book = new A.AvailabilityBook();
-  const control = { steer: () => {}, clearSteers: () => {} };
+  // t-2023: the fake stands in for ControlRegistry, and closing time now ASKS it whether an
+  // agent can answer at all (ackExcuse). A fake that omits `snapshot` is a fake that lies about
+  // the interface, so it gains the real method's shape — reachable by default here.
+  // t-2023: a QUEUE-BACKED fake, not no-ops. closingTime now revokes only its OWN steer notes
+  // (peekSteers -> clearSteers -> re-steer the survivors), and a fake whose steer() forgets, and
+  // whose peekSteers() does not exist, can show that neither working nor broken. It stands in for
+  // ControlRegistry, so it behaves like one.
+  const steerQ = new Map();
+  const control = {
+    steer: (id, text) => { void text; if (!steerQ.has(id)) steerQ.set(id, []); steerQ.get(id).push(text); },
+    peekSteers: (id) => [...(steerQ.get(id) ?? [])],
+    clearSteers: (id) => { steerQ.delete(id); },
+    snapshot: () => ({ paused: false, halted: false, autoDeliveryPaused: false, autoDeliveryPause: null, gatedTools: [], pendingSteers: 0 })
+  };
   const ct = new CT.ClosingTimeController(hive, () => ['god-1', 'jim-1', 'pam-1'], () => null, () => {}, control, book);
   t.after(() => ct.cancel());
   assert.equal(ct.start().ok, true);

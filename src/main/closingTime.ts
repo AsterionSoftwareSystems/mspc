@@ -30,6 +30,7 @@ import type { ControlRegistry } from './control';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { selectBroadcastTargets } from '../shared/broadcast';
+import { ackExcuse, ACK_EXCUSE_SHORT, ACK_EXCUSE_TEXT, type AckExcuse, type AckReachability } from './closingAck';
 
 export type ClosingTimePhase =
   | 'started' | 'progress' | 'complete' | 'timeout' | 'cancelled';
@@ -39,6 +40,10 @@ export interface ClosingTimeEvent {
   /** Workers that have ACKed so far / total workers being waited on. */
   acked: number;
   total: number;
+  /** t-2023 (god's call): who is NOT in that total, and why. `total` dropping because the human
+   *  silenced three agents looked identical on screen to a floor that only ever had three — the
+   *  shutdown was told to god three ways and to the human not at all. */
+  excused: Array<{ name: string; reason: AckExcuse }>;
 }
 
 /** Subject markers. Deliberately forgiving (case, -/_/space) — agents write
@@ -96,6 +101,20 @@ export class ClosingTimeController {
   /** t-524: everyone the closing-time order can reach (see start()). */
   private recipients: string[] = [];
   private acked = new Set<string>();
+  /** t-2023: who was left out of the required ACK set at start(), and why. Named in the brief and
+   *  in any rejection, so a shutdown that waits for fewer agents always says which ones. */
+  private excused = new Map<string, AckExcuse>();
+  /** t-2023: exactly the agents start() put a CLOSING_STEER_WORKER on. `workers` is no longer that
+   *  set — an agent the human resumes mid-protocol JOINS it without ever having been steered — and
+   *  cancel() clears a whole steer queue, not only closing-time notes. Clearing by `workers` would
+   *  therefore drop notes someone else queued for an agent while it was paused. */
+  private steeredWorkers = new Set<string>();
+  /** t-2023 (angela N1): an ACK from an agent this protocol EXCUSED. It is not in `workers`, so the
+   *  branch above cannot count it — and if the human resumes that agent before the next conclusion
+   *  it re-enters the required set and would be asked for an ACK it has already sent. Banked here
+   *  and honoured on re-entry: the agent did the work, and a shutdown with a human waiting should
+   *  not spend a round trip asking twice. */
+  private strayAcks = new Set<string>();
   private timeoutTimer: NodeJS.Timeout | null = null;
   private teardownTimer: NodeJS.Timeout | null = null;
 
@@ -121,6 +140,64 @@ export class ClosingTimeController {
 
   isActive(): boolean {
     return this.active;
+  }
+
+  /** t-2023: the facts `ackExcuse` decides on. The pause truth is the ControlRegistry's — the same
+   *  record the watchdog reads — and it is restored from config at boot (index.ts), so it is already
+   *  correct the first time the human presses closing time after a restart. */
+  private reach(id: string, live: boolean, agent?: { archived?: boolean }): AckReachability {
+    const c = this.control?.snapshot(id);
+    return {
+      live,
+      archived: agent?.archived === true,
+      paused: c?.paused === true,
+      autoDeliveryPaused: c?.autoDeliveryPaused === true,
+      halted: c?.halted === true
+    };
+  }
+
+  /**
+   * t-2023 (angela N1): an agent that re-enters the required set mid-protocol gets what start()
+   * gave every other worker, because from here on it is treated exactly like one.
+   *
+   * It missed all three: the CLOSING_STEER_WORKER that carries the instruction to a busy terminal,
+   * the availability mark that makes the roster read NOT ACCEPTING (without it the floor offers work
+   * to an agent in the middle of a shutdown it must now report on), and credit for an ACK it may
+   * already have sent while it was excused. The steer also joins `steeredWorkers`, so cancel()
+   * clears the note this protocol put there — and only that.
+   */
+  /**
+   * Revoke THIS protocol's steer notes and nothing else.
+   *
+   * `clearSteers` is all-or-nothing, so a cancel used to drop an agent's whole queue — including
+   * notes another caller had queued for it. That was tolerable while the steered set was exactly
+   * the workers start() had just steered, and stopped being tolerable once an agent could join
+   * mid-protocol (angela's N1) carrying a queue from before. Both things have to be true: the
+   * closing-time order must not survive a cancel (a busy agent would shut down after the human
+   * changed their mind — the reason t-524 clears steers at all), and a note this protocol never
+   * sent must not be collateral.
+   *
+   * Composed from the registry's existing reads and writes, which keeps the queue's order: the
+   * surviving notes go back in the order they were queued. Main is single-threaded and a hook
+   * boundary cannot run between these calls.
+   */
+  private dropClosingSteers(id: string): void {
+    if (!this.control) return;
+    const keep = this.control.peekSteers(id).filter((note) => !isClosingOrderText(note));
+    this.control.clearSteers(id);
+    for (const note of keep) this.control.steer(id, note);
+  }
+
+  private lateJoin(id: string): void {
+    this.control?.steer(id, CLOSING_STEER_WORKER);
+    this.steeredWorkers.add(id);
+    this.availability?.mark(id, 'closing-time', '');
+    if (this.strayAcks.delete(id)) this.acked.add(id);
+  }
+
+  /** The excused agents as god reads them: "Name (id) — why". */
+  private excusedNames(reg: { agents: Record<string, { name?: string } | undefined> }, excused: Map<string, AckExcuse>): string {
+    return [...excused].map(([id, why]) => `${reg.agents[id]?.name ?? id} (${id}) — ${ACK_EXCUSE_TEXT[why]}`).join('; ');
   }
 
   private markerPath(): string | null {
@@ -259,16 +336,36 @@ export class ClosingTimeController {
     if (!reg.agents[this.godId] || !live.has(this.godId)) {
       return { ok: false, error: 'No orchestrator is running — closing time needs the god agent to collect the reports.' };
     }
+    // t-2023: the same question about the ONE agent the protocol cannot do without. A paused or
+    // halted god never receives the brief, so the whole floor would wait on a message that can
+    // never be written. Refusing here sends the UI to the hard quit it already falls back to,
+    // instead of hanging with nothing on screen explaining why. `live` is already established by
+    // the early return above, which is why it is passed as true.
+    // The SHORT phrasing, not the ACK one: this agent concludes, it does not ACK, and the sentence
+    // is read by the human deciding what to do about it.
+    const godExcuse = ackExcuse(this.reach(this.godId, true, reg.agents[this.godId]));
+    if (godExcuse) {
+      return { ok: false, error: `The orchestrator is ${ACK_EXCUSE_SHORT[godExcuse]} — resume it from the floor, then press closing time again.` };
+    }
 
     // Only agents with a live terminal are waited on — the registry is just
     // metadata here (names + god/assistant flags), never the roster source.
+    // t-2023: and only agents that CAN answer. An agent the human silenced is dropped from the
+    // required set here rather than excused later, because the brief below tells god whom to wait
+    // for: leaving it in the list is what made god wait for ever.
+    const excused = new Map<string, AckExcuse>();
     this.workers = new Set(
       [...live].filter((id) => {
         const a = reg.agents[id];
-        return id !== this.godId && !!a && !a.isGod;
+        if (id === this.godId || !a || a.isGod) return false;
+        const why = ackExcuse(this.reach(id, true, a));
+        if (why) { excused.set(id, why); return false; }
+        return true;
       })
     );
+    this.excused = excused;
     this.acked = new Set();
+    this.strayAcks = new Set();
     this.active = true;
     // t-524 fix (Kelly, 44671d5): god's brief orders a BROADCAST, which reaches the whole
     // active registry, live or not. The recipients are that audience, so an agent that
@@ -279,6 +376,16 @@ export class ClosingTimeController {
     const names = [...this.workers]
       .map((id) => `${reg.agents[id]?.name ?? id} (${id})`)
       .join(', ') || '(none — the floor is just you)';
+    // t-2023: an exclusion is never silent. It is in the brief (below), in any rejection, and here
+    // in the hive log, so a shutdown that waited for fewer agents can be audited afterwards.
+    if (excused.size) {
+      try {
+        this.hive.appendLog({
+          kind: 'closing-time-ack-excused',
+          agents: [...excused].map(([id, why]) => ({ id, reason: why }))
+        });
+      } catch { /* the log is a breadcrumb, never the gate */ }
+    }
 
     this.hive.send({
       to: 'god',
@@ -288,6 +395,10 @@ export class ClosingTimeController {
         'The human pressed "closing time": the harness will close as soon as you confirm the floor is safe. Run this protocol now, before anything else:',
         '',
         `1. BROADCAST closing time to the team (message with "to":"broadcast"). Current workers: ${names}.`,
+        ...(excused.size
+          ? [`   NOT WAITED ON, and not your problem: ${this.excusedNames(reg, excused)}.`,
+             '   The broadcast still reaches them, so they read it whenever the human lets them run again — but do NOT wait for an ACK from them and do not chase them.']
+          : []),
         '   Tell each worker to immediately: park or commit any work-in-progress safely, append its current state + concrete next steps to its memory.md, and then reply to you with a message whose subject is exactly "CLOSING-TIME-ACK".',
         '2. WAIT and keep draining your inbox until EVERY worker above has sent its CLOSING-TIME-ACK. Nudge stragglers once if needed, as an act "inform" that names closing time (a worker in closing time does not take new requests).',
         '3. Save your own state: update board.md and append your shift summary to your memory.md.',
@@ -307,6 +418,7 @@ export class ClosingTimeController {
     // closing time within one tool call. Idle agents are covered by the
     // inbox-wake nudge; busy ones by the steer — both rails, no PTY typing.
     this.control?.steer(this.godId, CLOSING_STEER_GOD);
+    this.steeredWorkers = new Set(this.workers); // t-2023: what cancel() may clear, and no more
     for (const id of this.workers) {
       this.control?.steer(id, CLOSING_STEER_WORKER);
       this.availability?.mark(id, 'closing-time', '');
@@ -324,8 +436,9 @@ export class ClosingTimeController {
     // Drop closing-time steers that no hook boundary has consumed yet, so a
     // busy agent doesn't get told to shut down AFTER the human cancelled.
     // Agents that already saw the note get corrected via the god (below).
-    this.control?.clearSteers(this.godId);
-    for (const id of this.workers) this.control?.clearSteers(id);
+    this.dropClosingSteers(this.godId);
+    // t-2023: the agents this protocol actually steered, not whoever is in `workers` by now.
+    for (const id of this.steeredWorkers) this.dropClosingSteers(id);
     this.emitState('cancelled');
     // t-524: EVERY recipient, not only god. A worker that already took the steer
     // or read god's broadcast was never told otherwise, and its session kept
@@ -358,6 +471,13 @@ export class ClosingTimeController {
       }
       return;
     }
+    // t-2023 (angela N1): the same ACK from an agent we are NOT waiting on. Banked, not counted —
+    // it changes nothing unless the human resumes that agent and it re-enters the required set.
+    // Narrow on purpose: only an agent THIS protocol excused, never any sender.
+    if (ACK_RE.test(msg.subject) && this.excused.has(msg.from) && targets.includes(this.godId)) {
+      this.strayAcks.add(msg.from);
+      return;
+    }
     // The god concluding. COMPLETE is only honored from the god itself — a
     // worker can't (accidentally or otherwise) shut down the whole floor.
     if (COMPLETE_RE.test(msg.subject) && msg.from === this.godId) {
@@ -368,9 +488,50 @@ export class ClosingTimeController {
       // ACK can never arrive and their session is gone either way.
       const reg = this.hive.registry();
       const liveNow = new Set(this.getLiveAgentIds());
-      const pending = [...this.workers].filter(
-        (id) => !this.acked.has(id) && liveNow.has(id) && !reg.agents[id]?.archived
-      );
+      // t-2023: ONE rule, asked again with the state as it is NOW. The human can pause a worker
+      // (or close its tab) after the protocol started, and the verification is the only thing
+      // standing between that and a floor that never closes. Agents already excused at start()
+      // are not in `workers` at all; these are the ones silenced since.
+      // t-2023: the other direction, and the strictly safer one. An agent excused at start() that
+      // the human has RESUMED since can save its state again, so it goes back into the required set
+      // rather than being quietly shipped past — losing unsaved work is the one outcome this whole
+      // protocol exists to prevent. The rejection below already tells god to re-send the
+      // closing-time instruction to whoever is pending, which is exactly what this agent needs.
+      for (const id of [...this.excused.keys()]) {
+        if (this.workers.has(id)) continue; // excused since start(): the loop below re-asks for it
+        const why = ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]));
+        if (why) {
+          // t-2023 (angela N2): still unreachable, but possibly for a DIFFERENT reason now — the
+          // human closed the tab of an agent that was merely paused. The reason is read by a
+          // person, so it is kept current rather than left at whatever it was at start().
+          this.excused.set(id, why);
+          continue;
+        }
+        this.workers.add(id);
+        this.excused.delete(id);
+        this.lateJoin(id);
+      }
+      const excusedNow = new Map<string, AckExcuse>();
+      const pending: string[] = [];
+      for (const id of this.workers) {
+        if (this.acked.has(id)) continue;
+        const why = ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]));
+        if (why) { excusedNow.set(id, why); continue; }
+        pending.push(id);
+        // Reachable again: it must not be in both lists at once. Without this, an agent excused at
+        // one conclusion and resumed before the next was shown to the human as "not waited on"
+        // while it was being waited on — my own test caught it.
+        this.excused.delete(id);
+      }
+      if (excusedNow.size) {
+        for (const [id, why] of excusedNow) this.excused.set(id, why);
+        try {
+          this.hive.appendLog({
+            kind: 'closing-time-ack-excused',
+            agents: [...excusedNow].map(([id, why]) => ({ id, reason: why }))
+          });
+        } catch { /* the log is a breadcrumb, never the gate */ }
+      }
       if (pending.length > 0) {
         const names = pending.map((id) => `${reg.agents[id]?.name ?? id} (${id})`).join(', ');
         this.hive.send({
@@ -379,6 +540,9 @@ export class ClosingTimeController {
           subject: 'CLOSING TIME — conclusion rejected, workers still missing',
           body: [
             `The harness is still missing a CLOSING-TIME-ACK from: ${names}.`,
+            ...(this.excused.size
+              ? [`NOT waited on, so do not chase these: ${this.excusedNames(reg, this.excused)}.`]
+              : []),
             'The app stays open until every worker has confirmed its memory is saved.',
             'Chase the stragglers (re-send the closing-time instruction to each, as an act "inform"), wait for their ACKs, then send CLOSING-TIME-COMPLETE again.'
           ].join('\n')
@@ -413,7 +577,13 @@ export class ClosingTimeController {
   }
 
   private emitState(phase: ClosingTimePhase): void {
-    const ev: ClosingTimeEvent = { phase, acked: this.acked.size, total: this.workers.size };
+    const reg = this.hive.registry();
+    const ev: ClosingTimeEvent = {
+      phase,
+      acked: this.acked.size,
+      total: this.workers.size,
+      excused: [...this.excused].map(([id, reason]) => ({ name: reg.agents[id]?.name ?? id, reason }))
+    };
     try { this.getWebContents()?.send('app:closingTime', ev); } catch { /* window tore down */ }
   }
 }

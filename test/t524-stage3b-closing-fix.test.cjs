@@ -52,7 +52,20 @@ function floor(t, opts = {}) {
     send: (m, from) => { if (failFor.has(m.to)) throw new Error('inbox not writable'); sent.push({ ...m, from }); return m; },
     appendLog: (e) => { logs.push(e); }
   };
-  const control = { steer() {}, clearSteers() {} };
+  // t-2023: the fake stands in for ControlRegistry, and closing time now ASKS it whether an
+  // agent can answer at all (ackExcuse). A fake that omits `snapshot` is a fake that lies about
+  // the interface, so it gains the real method's shape — reachable by default here.
+  // t-2023: a QUEUE-BACKED fake, not no-ops. closingTime now revokes only its OWN steer notes
+  // (peekSteers -> clearSteers -> re-steer the survivors), and a fake whose steer() forgets, and
+  // whose peekSteers() does not exist, can show that neither working nor broken. It stands in for
+  // ControlRegistry, so it behaves like one.
+  const steerQ = new Map();
+  const control = {
+    steer: (id, text) => { void text; if (!steerQ.has(id)) steerQ.set(id, []); steerQ.get(id).push(text); },
+    peekSteers: (id) => [...(steerQ.get(id) ?? [])],
+    clearSteers: (id) => { steerQ.delete(id); },
+    snapshot: () => ({ paused: false, halted: false, autoDeliveryPaused: false, autoDeliveryPause: null, gatedTools: [], pendingSteers: 0 })
+  };
   const run = () => new CT.ClosingTimeController(hive, () => ['god', 'pam'], () => null, () => {}, control);
   const marker = () => JSON.parse(fs.readFileSync(path.join(root, CT.CLOSING_MARKER), 'utf8'));
   const writeMarker = (m) => fs.writeFileSync(path.join(root, CT.CLOSING_MARKER), JSON.stringify(m));
