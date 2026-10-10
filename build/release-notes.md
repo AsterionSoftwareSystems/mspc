@@ -1,5 +1,4 @@
-- **The window fits small screens and resizes.**
-- **Teams retries a busy pairing port by itself.**
-- **A missing or signed-out engine CLI is reported.**
-- **Windows finds CLIs installed while the app runs.**
-- **Agents no longer stay stuck on an unsent nudge.**
+- **Closing time no longer waits for paused agents.**
+- **Cards record when they were finished.**
+- **Finished cards leave the ASK ME board.**
+- **Lighter packages (no SQLite addon source).**
