@@ -1,0 +1,4 @@
+- **Closing time no longer waits for paused agents.**
+- **Cards record when they were finished.**
+- **Finished cards leave the ASK ME board.**
+- **Lighter packages (no SQLite addon source).**
