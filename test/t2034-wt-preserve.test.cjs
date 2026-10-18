@@ -282,8 +282,8 @@ test('t-2034/t-2036: teardownPty routes BOTH paths through the backend each work
 });
 
 test('t-2034/t-2036: the isolated workspace is tracked (scmWorkspaces) and cleared at teardown, alongside worktreePaths', () => {
-  assert.match(SOURCE, /const scmWorkspaces = new Map<string, \{ backend: SourceControlBackend; workspace: Workspace \}>\(\);/);
-  assert.match(SOURCE, /scmWorkspaces\.set\(opts\.id, \{ backend, workspace: ws \}\);/, 'must be recorded at the same spawn site that records worktreePaths');
+  assert.match(SOURCE, /const scmWorkspaces = new Map<string, \{ backend: SourceControlBackend; workspace: Workspace; mode: BackendMode; fallback\?: string \}>\(\);/);
+  assert.match(SOURCE, /scmWorkspaces\.set\(opts\.id, \{ backend, workspace: ws, mode, fallback \}\);/, 'must be recorded at the same spawn site that records worktreePaths');
   const teardown = fnText('teardownPty');
   assert.match(teardown, /const scmEntry = scmWorkspaces\.get\(id\);/);
   assert.match(teardown, /scmWorkspaces\.delete\(id\);/, 'must be cleared at teardown so a later id reuse never reads a stale workspace');

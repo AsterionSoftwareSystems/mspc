@@ -118,7 +118,7 @@ import {
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
 import { selectBackend } from './scm/select';
-import type { OpContext, SourceControlBackend, Workspace } from './scm/types';
+import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
 import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer, activitySecAgo } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
@@ -645,12 +645,15 @@ let allowQuit = false;
  *  or an ASTRAL-managed one); this maps the agent/pty id → its path so other code
  *  (hasWorktree, the renderer's worktreePath echo) keeps working unchanged. */
 const worktreePaths = new Map<string, string>();
-/** id → the backend that allocated this id's workspace, and the Workspace record
- *  itself (t-2036). Teardown releases through `backend.releaseWorkspace(workspace,
- *  ctx)` — the SAME backend the workspace was allocated with, never re-selected
- *  (§4.2: "backend fixed per workspace, no mid-flight switch"). Replaces the old
- *  worktreeOrigins/worktreeBaseBranches maps, whose only reader was teardownPty. */
-const scmWorkspaces = new Map<string, { backend: SourceControlBackend; workspace: Workspace }>();
+/** id → the backend that allocated this id's workspace, the Workspace record
+ *  itself, and the mode/fallback select() resolved it with (t-2036). Teardown
+ *  releases through `backend.releaseWorkspace(workspace, ctx)` — the SAME backend
+ *  the workspace was allocated with, never re-selected (§4.2: "backend fixed per
+ *  workspace, no mid-flight switch"). Replaces the old worktreeOrigins/
+ *  worktreeBaseBranches maps, whose only reader was teardownPty. `mode`/`fallback`
+ *  are read once by processSpawnRequest to populate HiveTask.scm when a worker's
+ *  reqId happens to be a real task id (best-effort — most aren't). */
+const scmWorkspaces = new Map<string, { backend: SourceControlBackend; workspace: Workspace; mode: BackendMode; fallback?: string }>();
 
 /** A live god-triggered ephemeral worker, tracked from spawn to teardown. */
 interface WorkerRec {
@@ -3518,7 +3521,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       );
       opts.cwd = ws.path;
       worktreePaths.set(opts.id, ws.path);
-      scmWorkspaces.set(opts.id, { backend, workspace: ws });
+      scmWorkspaces.set(opts.id, { backend, workspace: ws, mode, fallback });
     } catch (e) {
       console.error('[worktree] isolation failed:', e);
     }
@@ -8924,6 +8927,22 @@ async function processSpawnRequest(filePath: string): Promise<void> {
     res = { ok: false, error: String(e) };
   }
   if (!res.ok) { integrationBroker.revoke(workerId); fail(`spawn failed — ${res.error ?? 'unknown error'}`); return; }
+
+  // t-2036 (E6): best-effort — reqId is OFTEN just an opaque spawn-request id, not
+  // a real tasks.json card. patchTask() is itself a no-op when the id doesn't
+  // match any card, so this only ever does something when the hint was true.
+  const scmEntry = scmWorkspaces.get(workerId);
+  if (scmEntry) {
+    try {
+      hive.patchTask(reqId, {
+        scm: {
+          backend: scmEntry.backend.id, mode: scmEntry.mode,
+          ...(scmEntry.fallback ? { fallback: scmEntry.fallback } : {}),
+          workspaceId: scmEntry.workspace.workspaceId, baseCommit: scmEntry.workspace.baseCommit
+        }
+      });
+    } catch { /* best-effort */ }
+  }
 
   // A god-hired worker is a MAIN-initiated spawn, so the renderer would never
   // card it on its own (same reason as the voice-spawn broadcast): without this
