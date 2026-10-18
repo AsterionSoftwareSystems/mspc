@@ -71,6 +71,29 @@ function loadFinalizeAgentWorktree(overrides = {}) {
   return { fn: context.__ref.fn, calls };
 }
 
+/** Same lift as above, for `finalizeWorkerWorktree` (Jim's re-gate, MK2: the worker
+ *  path had the identical --force window and fix, but no behavioral test of its
+ *  own — only `finalizeAgentWorktree` had one). `preservedWorktrees` is a REAL Map
+ *  so the test can see whether the worker actually got registered for GC;
+ *  `workerScratchDir` is stubbed since it reaches the hive singleton in production. */
+function loadFinalizeWorkerWorktree(overrides = {}) {
+  const calls = [];
+  const preservedWorktrees = new Map();
+  const context = createIndexContext({
+    worktreeHasUnintegratedWork,
+    removeWorktree,
+    informGod: (...args) => calls.push(args),
+    workerScratchDir: (id) => `/fake/scratch/${id}`,
+    preservedWorktrees,
+    console,
+    ...overrides,
+    __ref: {}
+  });
+  vm.runInContext(transpile(fnText('finalizeWorkerWorktree')) + '\n__ref.fn = finalizeWorkerWorktree;', context);
+  assert.equal(typeof context.__ref.fn, 'function', 'finalizeWorkerWorktree must still be an async function declaration');
+  return { fn: context.__ref.fn, calls, preservedWorktrees };
+}
+
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
 /** A real repo + a real isolated worktree on it, via the real addWorktree. */
@@ -177,6 +200,49 @@ test('t-2034 F1: if removeWorktree itself refuses on a SAFE-looking path, it doe
     const [subject, body] = calls[0];
     assert.match(subject, /agent-x/);
     assert.match(body, /boom/);
+  } finally { cleanup(repo, wtRoot, wtPath); }
+});
+
+function makeWorker(over = {}) {
+  return { workerId: 'worker-x', reqId: 'req-x', baseBranch: 'main', spawnedAt: Date.now(), ...over };
+}
+
+// ── Jim's re-gate, MK2: the worker path has the identical fix, but had no
+// behavioral test of its own (only finalizeAgentWorktree did) — closing that gap. ──
+
+test('t-2034 F1 (worker path, Jim\'s MK2): a race-window write AFTER a false "clean" gate still survives for a WORKER too', async () => {
+  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
+  try {
+    fs.writeFileSync(path.join(wtPath, 'written-after-gate.txt'), 'raced in after the gate said clean');
+    const fakeGate = async () => ({ keep: false, detail: 'fake: reported clean', branch: 'agent/agent-x' });
+    const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree({ worktreeHasUnintegratedWork: fakeGate });
+    await fn(wtPath, repo, makeWorker());
+    assert.ok(fs.existsSync(wtPath), 'git itself must refuse the remove and the worker worktree must survive');
+    assert.equal(calls.length, 1, 'god must be informed, exactly as the keep=true path informs');
+    assert.ok(preservedWorktrees.has(wtPath), 'a refused remove must register for the GC sweep, same as a real keep=true');
+  } finally { cleanup(repo, wtRoot, wtPath); }
+});
+
+test('t-2034 F1 (worker path): if removeWorktree itself refuses on a SAFE-looking path, it preserves + registers for GC, same as keep', async () => {
+  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
+  try {
+    const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree({
+      removeWorktree: async () => ({ ok: false, error: 'boom' })
+    });
+    await assert.doesNotReject(fn(wtPath, repo, makeWorker()));
+    assert.equal(calls.length, 1, 'a removeWorktree refusal must preserve + inform god for a worker too');
+    assert.ok(preservedWorktrees.has(wtPath));
+  } finally { cleanup(repo, wtRoot, wtPath); }
+});
+
+test('t-2034: a worker worktree that IS cleanly removed still gets registered for the DEFERRED scratch-dir GC sweep (no regression)', async () => {
+  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
+  try {
+    const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree();
+    await fn(wtPath, repo, makeWorker());
+    assert.equal(fs.existsSync(wtPath), false, 'a clean, non-ahead worktree must still be removed');
+    assert.equal(calls.length, 0, 'a clean removal does not inform god');
+    assert.ok(preservedWorktrees.has(wtPath), 'still registered — for the DEFERRED scratch-dir reclaim, not because anything was preserved');
   } finally { cleanup(repo, wtRoot, wtPath); }
 });
 
