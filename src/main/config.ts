@@ -18,6 +18,7 @@ import {
 } from '../shared/agentProvider';
 import { defaultMcpDefaults } from '../shared/mcpCatalog';
 import { MAX_AGENT_TOKEN_CAP } from '../shared/tokenCaps';
+import type { BackendMode } from './scm/types';
 import { expandTilde, normalizeHiveHome } from './fs';
 import type { IntegrationRecord } from '../shared/integrations';
 import {
@@ -300,6 +301,11 @@ export interface HarnessConfig {
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
   knowledgeGraph?: KnowledgeGraphConfig;
+  /** t-2033 (ASTRAL adapter, stage 1): which source-control backend new workspaces
+   *  use. Default 'git' = today's behaviour, unchanged. 'astral'/'auto' only do
+   *  anything once an ASTRAL package is actually installed (src/main/scm/select.ts) —
+   *  this field alone never pulls in a dependency. */
+  sourceControl?: { mode: BackendMode };
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
   notifications?: boolean;
   /** Opt-in "strong keep-alive": while ≥1 agent PTY is live, escalate the power
@@ -645,6 +651,7 @@ const DEFAULTS: HarnessConfig = {
   // OFF / dark until enabled") — the true default contradicted it. Existing
   // installs keep their persisted value.
   knowledgeGraph: { enabled: false },
+  sourceControl: { mode: 'git' },
   // Card archiving (t-2004) — on by default, 7 days. Measured on the live hive
   // 2026-10-06: 595 cards / 2.10 MB becomes 451 / ~1.15 MB on the first run.
   taskArchiveEnabled: true,

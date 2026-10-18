@@ -19,6 +19,7 @@
  * Everything here runs in the Electron main process.
  */
 import { unavailableText, type Unavailability } from './availability';
+import type { BackendId, BackendMode } from './scm/types';
 import { suggestActiveId, noSuchAgentBody } from './hiveRecipient';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
@@ -309,6 +310,11 @@ export interface HiveTask {
    *  and `webhook` above, and for the same reason: the poller must not have to parse prose.
    *  `correlationId` is the identity the requester settles its reservation against. */
   teamTask?: { correlationId: string; originTeam: string; workflowId: string; projectId: string; baseCommit: string };
+  /** t-2033 (ASTRAL adapter, stage 1): which source-control backend this task's
+   *  workspace was allocated with, and whether `auto` fell back to git. Written by
+   *  the app when it allocates the workspace; `tasks.json` holds only this link —
+   *  the full ASTRAL state (checkpoints, cuts) lives in ASTRAL's own store. */
+  scm?: { backend: BackendId; mode: BackendMode; fallback?: string; workspaceId: string; baseCommit: string };
 }
 
 export interface AgentMeta {

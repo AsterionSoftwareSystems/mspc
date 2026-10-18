@@ -186,6 +186,17 @@ export async function isRepo(cwd: string): Promise<boolean> {
   return res.ok && res.stdout.trim() === 'true';
 }
 
+/** The full commit OID a ref currently resolves to, or null if it can't be
+ *  resolved (unknown ref, not a repo). Added for the scm adapter (t-2033):
+ *  `Workspace.baseCommit` is specified as "the resolved OID, not the branch
+ *  name" (a branch can move; the commit a workspace was cut from can't). */
+export async function resolveRev(cwd: string, rev: string): Promise<string | null> {
+  const res = await runGit(cwd, ['rev-parse', rev]);
+  if (!res.ok) return null;
+  const oid = res.stdout.trim();
+  return /^[0-9a-f]{40}$/.test(oid) ? oid : null;
+}
+
 const MAX_DIFF_BYTES = 2 * 1024 * 1024; // 2 MB — keep the diff view responsive
 
 /** A file's two sides for a working-tree-vs-HEAD diff. `head` is the committed
@@ -270,8 +281,9 @@ export async function mainRepoRoot(cwd: string): Promise<string | null> {
   return stripped || gitDir;
 }
 
-/** Derive a safe `agent/<id>` branch name from a worktree path's basename. */
-function agentBranchFor(wtPath: string): string {
+/** Derive a safe `agent/<id>` branch name from a worktree path's basename. Exported
+ *  for the scm adapter (t-2033), which reports it on the `Workspace` it allocates. */
+export function agentBranchFor(wtPath: string): string {
   const base = wtPath.split(/[\\/]/).filter(Boolean).pop() ?? 'agent';
   const slug = base.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'agent';
   return `agent/${slug}`;
@@ -320,7 +332,7 @@ export async function removeWorktree(
  *  might be work" → keep, so an uncertain state never triggers an auto-remove. */
 export async function worktreeHasUnintegratedWork(
   wtPath: string, baseBranch: string
-): Promise<{ keep: boolean; detail: string; branch: string; dirty: boolean; ahead: number }> {
+): Promise<{ keep: boolean; detail: string; branch: string; dirty: boolean; ahead: number; aheadKnown: boolean }> {
   const br = await getBranch(wtPath);
   const branch = 'current' in br && br.current ? br.current : '(detached)';
   // Uncommitted or untracked changes?
@@ -338,7 +350,7 @@ export async function worktreeHasUnintegratedWork(
   }
   const keep = dirty || ahead > 0 || !aheadKnown;
   const detail = `dirty=${dirty}, commitsAheadOf(${baseBranch})=${aheadKnown ? ahead : 'unknown'}`;
-  return { keep, detail, branch, dirty, ahead };
+  return { keep, detail, branch, dirty, ahead, aheadKnown };
 }
 
 /** Is this preserved worker worktree SAFE to garbage-collect — i.e. is its work

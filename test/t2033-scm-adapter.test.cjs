@@ -1,0 +1,340 @@
+'use strict';
+
+/**
+ * t-2033 — the SCM adapter (Jim's t-2031 ASTRAL/MSPC audit, §4): src/main/scm/{types,
+ * gitBackend,select}.ts. `gitBackend` wraps git.ts's EXISTING functions with zero
+ * behaviour change; `select()` picks a backend ONCE per workspace and never silently
+ * invents a fallback the way t-2016/t-2029 both had to fix elsewhere.
+ *
+ * All of this runs against REAL throwaway git repos — no app, no window, no mocked
+ * git.ts. `astral` mode is exercised against the GENUINE absence of `@astral/core`
+ * in this repo (nothing to stub: `import('@astral/core')` really does reject here),
+ * plus a tiny real fixture module (loaded via a real dynamic import by its absolute
+ * path — a plain path, not a `file://` URL: this harness's `ts.transpileModule`
+ * compiles `import()` down to `require()`, which does not understand file:// URLs,
+ * and a plain absolute path is exactly what both `require()` and the real runtime's
+ * native `import()` accept identically) to prove the "astral resolves and is
+ * healthy" path actually works, not just that it always falls back.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const { createGitBackend } = loadTs('src/main/scm/gitBackend.ts');
+const { selectBackend } = loadTs('src/main/scm/select.ts');
+const { ScmError, SCM_CONTRACT_VERSION } = loadTs('src/main/scm/types.ts');
+const { resolveRev, agentBranchFor } = loadTs('src/main/git.ts');
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+const ctx = (over = {}) => ({ opId: 'op-1', agentId: 'agent-x', actor: 'agent', ...over });
+
+function makeRepo() {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-repo-'));
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'config', 'user.name', 'Test');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
+  return repo;
+}
+
+function withRepo(fn) {
+  const repo = makeRepo();
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-wt-'));
+  return Promise.resolve(fn(repo, wtRoot)).finally(() => {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(wtRoot, { recursive: true, force: true });
+  });
+}
+
+// ── gitBackend: health() ─────────────────────────────────────────────────────────
+
+test('t-2033: git backend health() reports a real repo as compatible, with every capability false', () => withRepo(async (repo) => {
+  const backend = createGitBackend();
+  const h = await backend.health(repo);
+  assert.equal(backend.id, 'git');
+  assert.equal(h.backend, 'git');
+  assert.equal(h.ok, true);
+  assert.equal(h.contractVersion, SCM_CONTRACT_VERSION);
+  assert.equal(h.repo.isRepo, true);
+  assert.equal(h.repo.compatible, true);
+  assert.deepEqual(h.repo.reasons, []);
+  assert.deepEqual(h.capabilities, { checkpoints: false, cuts: false, provenance: false, publish: false });
+}));
+
+test('t-2033: git backend health() reports a non-repo directory as incompatible, with a reason', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-notrepo-'));
+  try {
+    const h = await createGitBackend().health(dir);
+    assert.equal(h.repo.isRepo, false);
+    assert.equal(h.repo.compatible, false);
+    assert.ok(h.repo.reasons.length > 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── gitBackend: allocateWorkspace ────────────────────────────────────────────────
+
+test('t-2033: allocateWorkspace(isolate:false) returns the repo itself, with a real resolved base commit OID', () => withRepo(async (repo) => {
+  const backend = createGitBackend();
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'agent-x' }, ctx());
+  assert.equal(ws.isolated, false);
+  assert.equal(ws.path, repo);
+  assert.equal(ws.workspaceId, repo);
+  const realHead = await resolveRev(repo, 'HEAD');
+  assert.equal(ws.baseCommit, realHead);
+  assert.match(ws.baseCommit, /^[0-9a-f]{40}$/, 'baseCommit must be the resolved OID, never a branch name');
+}));
+
+test('t-2033: allocateWorkspace(isolate:true) creates a REAL worktree, same branch-naming as addWorktree today', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  assert.equal(ws.isolated, true);
+  assert.ok(fs.existsSync(ws.path), 'the worktree must really exist on disk');
+  assert.equal(ws.branch, agentBranchFor(ws.path), 'must report the exact branch name addWorktree itself would pick');
+  assert.equal(git(ws.path, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), ws.branch, 'the worktree must actually be checked out on that branch');
+  const realHead = await resolveRev(repo, 'HEAD');
+  assert.equal(ws.baseCommit, realHead);
+}));
+
+test('t-2033: allocateWorkspace(isolate:true) without a configured worktreesRoot is an actionable error, not a silent fallback', () => withRepo(async (repo) => {
+  const backend = createGitBackend(); // no worktreesRoot
+  await assert.rejects(
+    backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx()),
+    (e) => e instanceof ScmError && e.code === 'internal' && /worktreesRoot/.test(e.message)
+  );
+}));
+
+test('t-2033: allocateWorkspace refuses a slug that would escape worktreesRoot', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  await assert.rejects(
+    backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: '../../etc' }, ctx()),
+    (e) => e instanceof ScmError && e.code === 'path-unsafe'
+  );
+}));
+
+test('t-2033: allocateWorkspace on a non-repo path fails with not-a-repo, not a generic crash', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-notrepo2-'));
+  try {
+    await assert.rejects(
+      createGitBackend().allocateWorkspace({ repoPath: dir, isolate: false, slug: 'x' }, ctx()),
+      (e) => e instanceof ScmError && e.code === 'not-a-repo'
+    );
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('t-2033: every allocateWorkspace call logs exactly one kind:scm/op:allocate event, success or failure', () => withRepo(async (repo, wtRoot) => {
+  const events = [];
+  const backend = createGitBackend({ worktreesRoot: wtRoot, log: (e) => events.push(e) });
+  await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx({ opId: 'op-a' }));
+  assert.equal(events.length, 1);
+  assert.deepEqual(
+    { kind: events[0].kind, op: events[0].op, backend: events[0].backend, opId: events[0].opId, ok: events[0].ok },
+    { kind: 'scm', op: 'allocate', backend: 'git', opId: 'op-a', ok: true }
+  );
+  events.length = 0;
+  await assert.rejects(backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: '../x' }, ctx({ opId: 'op-b' })));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].ok, false);
+  assert.equal(events[0].code, 'path-unsafe');
+}));
+
+// ── gitBackend: releaseWorkspace — the actual gate this stage is about ──────────
+
+test('t-2033: releaseWorkspace preserves a DIRTY isolated workspace instead of discarding it', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  fs.writeFileSync(path.join(ws.path, 'wip.txt'), 'uncommitted');
+  const r = await backend.releaseWorkspace(ws, ctx());
+  assert.equal(r.removed, false);
+  assert.equal(r.preserved, true);
+  assert.ok(fs.existsSync(ws.path));
+}));
+
+test('t-2033: releaseWorkspace removes a CLEAN, integrated isolated workspace (no regression)', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  const r = await backend.releaseWorkspace(ws, ctx());
+  assert.equal(r.removed, true);
+  assert.equal(r.preserved, false);
+  assert.equal(fs.existsSync(ws.path), false);
+}));
+
+test('t-2033: releaseWorkspace is a no-op for a NON-isolated workspace — it must never touch the shared repoPath', () => withRepo(async (repo) => {
+  const backend = createGitBackend();
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'agent-x' }, ctx());
+  const r = await backend.releaseWorkspace(ws, ctx());
+  assert.equal(r.removed, false);
+  assert.equal(r.preserved, false);
+  assert.ok(fs.existsSync(repo), 'the shared repo itself must still exist');
+}));
+
+// ── gitBackend: status() ─────────────────────────────────────────────────────────
+
+test('t-2033: status() reports aheadOfBase as null (not 0) when the query genuinely cannot answer', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  // Poison baseCommit so the ahead-of-base rev-list query fails — status must say
+  // "unknown" (null), never a bare 0 that would misleadingly read as "not ahead".
+  const broken = { ...ws, baseCommit: '0'.repeat(40) };
+  const s = await backend.status(broken);
+  assert.equal(s.aheadOfBase, null);
+  assert.equal(s.preserved, true, 'an unknown ahead-count must fail safe to preserved:true');
+}));
+
+test('t-2033: status() reports a real ahead-of-base count and preserved:false on a clean, non-ahead workspace', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  const s = await backend.status(ws);
+  assert.equal(s.dirty, false);
+  assert.equal(s.aheadOfBase, 0);
+  assert.equal(s.preserved, false);
+  assert.deepEqual(s.pending, []);
+}));
+
+// ── select(): 'git' always resolves unchanged ───────────────────────────────────
+
+test("t-2033: select('git', …) returns the git backend untouched — identical allocate/release behaviour to calling createGitBackend directly", () => withRepo(async (repo, wtRoot) => {
+  const direct = createGitBackend({ worktreesRoot: wtRoot });
+  const { backend, fallback } = await selectBackend('git', repo, { git: { worktreesRoot: wtRoot } });
+  assert.equal(backend.id, 'git');
+  assert.equal(fallback, undefined);
+  const wsDirect = await direct.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'a' }, ctx());
+  const wsViaSelect = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'b' }, ctx());
+  assert.equal(wsDirect.backend, wsViaSelect.backend);
+  assert.equal(wsDirect.isolated, wsViaSelect.isolated);
+  assert.equal(wsDirect.baseCommit, wsViaSelect.baseCommit);
+}));
+
+// ── select(): 'auto'/'astral' against the GENUINE absence of @astral/core ──────
+
+test("t-2033: select('auto', …) with astral genuinely not installed falls back to git, logged, never throws", () => withRepo(async (repo) => {
+  const events = [];
+  const { backend, mode, fallback } = await selectBackend('auto', repo, { log: (e) => events.push(e) });
+  assert.equal(backend.id, 'git');
+  assert.equal(mode, 'auto');
+  assert.match(fallback, /astral unavailable/);
+  assert.equal(events.length, 1);
+  assert.deepEqual(
+    { kind: events[0].kind, op: events[0].op, backend: events[0].backend, mode: events[0].mode, fallback: events[0].fallback, ok: events[0].ok },
+    { kind: 'scm', op: 'select', backend: 'git', mode: 'auto', fallback: true, ok: true }
+  );
+  assert.match(events[0].fallbackReason, /astral unavailable/);
+}));
+
+test("t-2033: select('astral', …) with astral genuinely not installed is an ACTIONABLE error — never silently becomes git", () => withRepo(async (repo) => {
+  const events = [];
+  await assert.rejects(
+    selectBackend('astral', repo, { log: (e) => events.push(e) }),
+    (e) => e instanceof ScmError && e.code === 'unavailable' && /astral unavailable/.test(e.message) && /@astral\/core/.test(e.message)
+  );
+  assert.equal(events.length, 1);
+  assert.equal(events[0].ok, false);
+  assert.equal(events[0].backend, 'astral');
+  assert.equal(events[0].fallback, false, "'astral' mode never sets fallback — it either IS astral or it errors");
+}));
+
+// ── select(): a REAL (fixture) astral module, to prove the happy path isn't just theoretical ──
+
+function astralFixturePath(dir, overrides = {}) {
+  const file = path.join(dir, 'astral-fixture.cjs');
+  const body = `
+    module.exports.createAstralBackend = async () => ({
+      id: 'astral',
+      async health(repoPath) {
+        return {
+          backend: 'astral', ok: ${overrides.ok !== false}, contractVersion: ${overrides.contractVersion ?? SCM_CONTRACT_VERSION},
+          repo: { path: repoPath, isRepo: true, compatible: ${overrides.compatible !== false}, reasons: ${JSON.stringify(overrides.reasons ?? [])} },
+          capabilities: { checkpoints: true, cuts: true, provenance: true, publish: false }
+        };
+      },
+      async allocateWorkspace(req) {
+        return { workspaceId: 'astral:' + req.slug, backend: 'astral', path: req.repoPath, repoPath: req.repoPath, baseCommit: 'deadbeef', isolated: req.isolate };
+      },
+      async releaseWorkspace() { return { removed: false, preserved: true, detail: 'fixture' }; },
+      async status() { return { workspaceId: 'x', backend: 'astral', dirty: false, aheadOfBase: 0, preserved: false, pending: [] }; }
+    });
+  `;
+  fs.writeFileSync(file, body, 'utf8');
+  return file;
+}
+
+test("t-2033: select('astral', …) uses a REAL healthy fixture backend when one resolves and reports healthy", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture-'));
+  try {
+    const url = astralFixturePath(dir);
+    const { backend, mode, fallback } = await selectBackend('astral', repo, { astralModule: url });
+    assert.equal(backend.id, 'astral');
+    assert.equal(mode, 'astral');
+    assert.equal(fallback, undefined);
+    const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'x' }, ctx());
+    assert.equal(ws.backend, 'astral');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2033: select('astral', …) with a fixture that reports an INCOMPATIBLE repo throws incompatible, not a crash", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture2-'));
+  try {
+    const url = astralFixturePath(dir, { compatible: false, reasons: ['sparse-checkout not supported'] });
+    await assert.rejects(
+      selectBackend('astral', repo, { astralModule: url }),
+      (e) => e instanceof ScmError && e.code === 'incompatible' && /sparse-checkout/.test(e.message)
+    );
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2033: select('astral', …) with a fixture reporting a MISMATCHED contract version throws contract-mismatch", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture3-'));
+  try {
+    const url = astralFixturePath(dir, { contractVersion: SCM_CONTRACT_VERSION + 1 });
+    await assert.rejects(
+      selectBackend('astral', repo, { astralModule: url }),
+      (e) => e instanceof ScmError && e.code === 'contract-mismatch'
+    );
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2033: select('auto', …) with the SAME incompatible fixture falls back to git instead of throwing", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture4-'));
+  try {
+    const url = astralFixturePath(dir, { compatible: false, reasons: ['no worktree support'] });
+    const { backend, fallback } = await selectBackend('auto', repo, { astralModule: url });
+    assert.equal(backend.id, 'git');
+    assert.match(fallback, /no worktree support/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+// ── config.ts / hive.ts wiring: default stays 'git', optional fields exist ─────
+
+test('t-2033: HarnessConfig.sourceControl defaults to git (today\'s behaviour, unchanged)', () => {
+  // config.ts pulls app.getPath('userData') from electron; outside Electron that
+  // resolve gives a path string, so seed the cache with a temp userData dir — same
+  // stub harness-home.test.cjs uses.
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-config-'));
+  const electron = require.resolve('electron');
+  const hadStub = Object.prototype.hasOwnProperty.call(require.cache, electron);
+  const prevStub = require.cache[electron];
+  require.cache[electron] = { id: electron, filename: electron, loaded: true, exports: { app: { getPath: () => userData } } };
+  try {
+    const { readConfig } = loadTs('src/main/config.ts');
+    // No config.json under this fresh userData dir → DEFAULTS path.
+    const cfg = readConfig();
+    assert.deepEqual(cfg.sourceControl, { mode: 'git' });
+  } finally {
+    if (hadStub) require.cache[electron] = prevStub; else delete require.cache[electron];
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('t-2033: HiveTask carries an optional scm link, same shape as the contract (backend/mode/fallback/workspaceId/baseCommit)', () => {
+  const task = {
+    id: 't-x', title: 'x', status: 'doing', dependsOn: [], priority: 0, createdAt: new Date().toISOString(),
+    scm: { backend: 'git', mode: 'auto', fallback: 'astral unavailable', workspaceId: '/tmp/x', baseCommit: 'a'.repeat(40) }
+  };
+  // Type-level contract only matters at compile time; this just pins the shape stays
+  // assignable to a plain object literal so a future rename shows up as a diff here.
+  assert.deepEqual(Object.keys(task.scm).sort(), ['backend', 'fallback', 'mode', 'workspaceId', 'baseCommit'].sort());
+});

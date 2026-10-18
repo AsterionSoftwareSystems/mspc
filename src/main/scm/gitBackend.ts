@@ -1,0 +1,155 @@
+/**
+ * t-2033 — the `git` SourceControlBackend: wraps git.ts's EXISTING functions with
+ * ZERO behaviour change. This is the backend `select()` returns by default and the
+ * one `auto` falls back to; `astral` is a separate, optional module (select.ts).
+ *
+ * Electron-free, deps injected (the winPath.ts/enginePreflight.ts idiom Jim's audit
+ * calls out): `log` defaults to a no-op so this module is trivially testable without
+ * a real hive singleton, and `worktreesRoot` is supplied by the caller rather than
+ * read from app config here.
+ */
+
+import { safeJoin } from '../fs';
+import {
+  addWorktree, agentBranchFor, getBranch, isRepo, removeWorktree, resolveRev, worktreeHasUnintegratedWork
+} from '../git';
+import {
+  ScmError,
+  SCM_CONTRACT_VERSION,
+  type BackendId,
+  type HealthReport,
+  type OpContext,
+  type ReleaseResult,
+  type SourceControlBackend,
+  type Workspace,
+  type WorkspaceRequest,
+  type WorkspaceStatus
+} from './types';
+
+export interface GitBackendOptions {
+  /** Root directory new agent worktrees are created under (e.g. `<harnessHome>/worktrees`).
+   *  Required only when `allocateWorkspace` is called with `isolate: true`. */
+  worktreesRoot?: string;
+  /** One `kind: 'scm'` event per operation (§4.3). Defaults to a no-op. Production
+   *  wiring (a later card) would pass `hive.appendLog.bind(hive)`. */
+  log?: (event: Record<string, unknown>) => void;
+}
+
+const ID: BackendId = 'git';
+
+export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBackend {
+  const log = opts.log ?? (() => { /* no-op by default */ });
+
+  async function health(repoPath: string): Promise<HealthReport> {
+    const repo = await isRepo(repoPath);
+    return {
+      backend: ID,
+      ok: true, // the git backend itself is always "ok" — only the TARGET repo can be incompatible
+      contractVersion: SCM_CONTRACT_VERSION,
+      repo: { path: repoPath, isRepo: repo, compatible: repo, reasons: repo ? [] : ['not a git repository'] },
+      // git has none of ASTRAL's capabilities — not even publish, while MSPC does not publish itself.
+      capabilities: { checkpoints: false, cuts: false, provenance: false, publish: false }
+    };
+  }
+
+  async function allocateWorkspace(req: WorkspaceRequest, ctx: OpContext): Promise<Workspace> {
+    const startedAt = Date.now();
+    const logResult = (ws: Workspace | null, error?: ScmError): void => {
+      log({
+        kind: 'scm', op: 'allocate', opId: ctx.opId, backend: ID, taskId: ctx.taskId, agentId: ctx.agentId,
+        workspaceId: ws?.workspaceId, baseCommit: ws?.baseCommit, ok: !error,
+        ...(error ? { code: error.code } : {}), ms: Date.now() - startedAt
+      });
+    };
+    try {
+      if (!(await isRepo(req.repoPath))) {
+        throw new ScmError('not-a-repo', `${req.repoPath} is not a git repository`, ctx.opId, false);
+      }
+      const br = await getBranch(req.repoPath);
+      const baseBranch = req.baseRef ?? ('current' in br && br.current ? br.current : 'main');
+      const baseCommit = await resolveRev(req.repoPath, baseBranch);
+      if (!baseCommit) {
+        throw new ScmError('base-unresolved', `could not resolve base ref "${baseBranch}" in ${req.repoPath}`, ctx.opId, false);
+      }
+
+      if (!req.isolate) {
+        const ws: Workspace = {
+          workspaceId: req.repoPath, backend: ID, path: req.repoPath, repoPath: req.repoPath,
+          baseCommit, isolated: false
+        };
+        logResult(ws);
+        return ws;
+      }
+
+      if (!opts.worktreesRoot) {
+        throw new ScmError('internal', 'git backend: isolate requested but no worktreesRoot was configured', ctx.opId, false);
+      }
+      const wtPath = safeJoin(opts.worktreesRoot, req.slug);
+      if (!wtPath) {
+        throw new ScmError('path-unsafe', `slug "${req.slug}" would escape worktreesRoot`, ctx.opId, false);
+      }
+      const added = await addWorktree(req.repoPath, wtPath, baseBranch);
+      if (!added.ok) {
+        throw new ScmError('internal', added.error ?? 'git worktree add failed', ctx.opId);
+      }
+      const ws: Workspace = {
+        workspaceId: wtPath, backend: ID, path: wtPath, repoPath: req.repoPath,
+        baseCommit, branch: agentBranchFor(wtPath), isolated: true
+      };
+      logResult(ws);
+      return ws;
+    } catch (e) {
+      const err = e instanceof ScmError ? e : new ScmError('internal', e instanceof Error ? e.message : String(e), ctx.opId);
+      logResult(null, err);
+      throw err;
+    }
+  }
+
+  async function releaseWorkspace(ws: Workspace, ctx: OpContext): Promise<ReleaseResult> {
+    const startedAt = Date.now();
+    const logResult = (r: ReleaseResult): void => {
+      log({
+        kind: 'scm', op: 'release', opId: ctx.opId, backend: ID, taskId: ctx.taskId, agentId: ctx.agentId,
+        workspaceId: ws.workspaceId, ok: true, removed: r.removed, preserved: r.preserved, ms: Date.now() - startedAt
+      });
+    };
+    if (!ws.isolated) {
+      // A shared cwd is never "released" — there is nothing to remove, and removing
+      // the user's own working tree would be the one thing this adapter must never do.
+      const r: ReleaseResult = { removed: false, preserved: false, detail: 'not isolated; nothing to release' };
+      logResult(r);
+      return r;
+    }
+    const work = await worktreeHasUnintegratedWork(ws.path, ws.baseCommit);
+    if (work.keep) {
+      const r: ReleaseResult = { removed: false, preserved: true, detail: work.detail };
+      logResult(r);
+      return r;
+    }
+    const removed = await removeWorktree(ws.repoPath, ws.path);
+    const r: ReleaseResult = {
+      removed: removed.ok, preserved: false,
+      detail: removed.ok ? work.detail : (removed.error ?? 'removeWorktree failed')
+    };
+    logResult(r);
+    return r;
+  }
+
+  async function status(ws: Workspace): Promise<WorkspaceStatus> {
+    const work = await worktreeHasUnintegratedWork(ws.path, ws.baseCommit);
+    return {
+      workspaceId: ws.workspaceId,
+      backend: ID,
+      dirty: work.dirty,
+      // null = unknown (the rev-list query itself failed) — reported honestly rather
+      // than as a bare 0, which `work.ahead` falls back to internally and would
+      // otherwise read as "definitely not ahead" when the truth is "we don't know".
+      aheadOfBase: work.aheadKnown ? work.ahead : null,
+      // A shared (non-isolated) cwd has no worktree of its own to preserve.
+      preserved: ws.isolated ? work.keep : false,
+      pending: []
+    };
+  }
+
+  return { id: ID, health, allocateWorkspace, releaseWorkspace, status };
+}

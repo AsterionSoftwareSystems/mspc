@@ -31,6 +31,14 @@ All notable changes to this project are documented here. The format is based on
   workers: si el árbol está sucio o adelantado a su rama base, el worktree se preserva (no se
   borra) y se avisa a god con la ruta y el comando para recuperarlo a mano; sólo se borra
   cuando está limpio e integrado, igual que antes (t-2034, Kevin).
+- Primer paso de la integración con ASTRAL (motor de control de versiones piloto, aparte):
+  nuevo `src/main/scm/` con el contrato compartido (tipos, `gitBackend` que envuelve git.ts
+  sin cambiar su comportamiento, y un `select(git|astral|auto)` que elige el backend UNA sola
+  vez y nunca lo cambia a mitad de camino). El modo por defecto sigue siendo `git` — ningún
+  comportamiento cambia para nadie que no lo pida. ASTRAL se carga sólo si está instalado (un
+  import dinámico opcional, nunca una dependencia del paquete); hoy no hay ningún paquete
+  ASTRAL instalado, así que pedir el modo `astral` da un error accionable (dice qué paquete
+  buscó) y el modo `auto` cae a `git`, registrado en el log. Sin UI nueva. (t-2033, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -57,6 +65,14 @@ All notable changes to this project are documented here. The format is based on
   or ahead-of-base tree is PRESERVED (not removed), and god is told the path plus the command
   to reclaim it by hand; it's still removed, same as before, once clean and integrated
   (t-2034, Kevin).
+- First step of ASTRAL integration (a pilot source-control engine, kept separate): new
+  `src/main/scm/` with the shared contract (types, a `gitBackend` that wraps git.ts with zero
+  behaviour change, and a `select(git|astral|auto)` that picks the backend ONCE and never
+  switches mid-flight). The default mode stays `git` — nobody's behaviour changes unless they
+  opt in. ASTRAL loads only if it's actually installed (an optional dynamic import, never a
+  package dependency); no ASTRAL package exists yet, so requesting `astral` mode today gives
+  an actionable error (names the package it looked for) and `auto` falls back to `git`, logged.
+  No new UI. (t-2033, Kevin).
 
 ## [0.4.676] — 2026-10-10
 
