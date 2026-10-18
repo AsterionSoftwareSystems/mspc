@@ -645,6 +645,9 @@ const worktreePaths = new Map<string, string>();
 /** id → the original repo cwd the worktree was created from (needed to run
  *  `git worktree remove` from the parent tree, not the worktree itself). */
 const worktreeOrigins = new Map<string, string>();
+/** id → the branch the worktree was cut from, so teardown can re-check
+ *  "ahead of base" the same way the ephemeral-worker gate does (t-2034). */
+const worktreeBaseBranches = new Map<string, string>();
 
 /** A live god-triggered ephemeral worker, tracked from spawn to teardown. */
 interface WorkerRec {
@@ -797,20 +800,21 @@ function teardownPty(id: string, opts: { naturalExit?: boolean; exitCode?: numbe
   const wtPath = worktreePaths.get(id);
   if (wtPath) {
     const origCwd = worktreeOrigins.get(id) ?? wtPath;
+    const baseBranch = worktreeBaseBranches.get(id) ?? 'main';
     worktreePaths.delete(id);
     worktreeOrigins.delete(id);
-    // Ephemeral workers get a SAFETY-GATED teardown: never auto-remove a worktree
-    // that holds unintegrated work. This sits INSIDE teardownPty so it covers ALL
-    // teardown routes — a worker that finished (controller kill), crashed, or was
-    // idle-reaped all land here. Normal agents keep the immediate force-remove.
+    worktreeBaseBranches.delete(id);
+    // Ephemeral workers AND normal isolated agents get the SAME safety-gated
+    // teardown: never auto-remove a worktree that holds unintegrated work (t-2034
+    // — a normal agent's `--force` remove used to discard uncommitted/untracked
+    // work unconditionally). This sits INSIDE teardownPty so it covers ALL teardown
+    // routes — killed, crashed, idle-reaped, or the app closing all land here.
     const worker = liveWorkers.get(id);
     if (worker) {
       liveWorkers.delete(id);
       void finalizeWorkerWorktree(wtPath, origCwd, worker);
     } else {
-      void removeWorktree(origCwd, wtPath)
-        .then(r => { if (!r.ok) console.error('[worktree] removeWorktree failed:', r.error); })
-        .catch(e => console.error('[worktree] removeWorktree threw:', e));
+      void finalizeAgentWorktree(id, wtPath, origCwd, baseBranch);
     }
   }
   // A worker whose isolation failed (non-repo cwd) has no worktree to gate above —
@@ -883,6 +887,36 @@ async function finalizeWorkerWorktree(wtPath: string, origCwd: string, worker: W
     });
   } catch (e) {
     console.error('[worker] finalizeWorkerWorktree threw (worktree left in place):', e);
+  }
+}
+
+/** Gated worktree teardown for a NORMAL (non-ephemeral) isolated agent — the
+ *  counterpart to finalizeWorkerWorktree, added by t-2034 (Jim's t-2031 audit §2/§6:
+ *  a normal agent's isolated worktree used to `git worktree remove --force`
+ *  unconditionally on teardown, discarding any uncommitted/untracked work). Removes
+ *  it ONLY when it holds no unintegrated work; otherwise leaves it (and its branch)
+ *  in place and pings god, the sole integrator — same gate, same fail-safe posture
+ *  as the worker case. Unlike a worker, a normal agent's hive scratch dir (memory,
+ *  inbox) is NOT ephemeral, so this never registers it with the worker GC sweep
+ *  (which would eventually delete that scratch dir once "integrated") — a human
+ *  reclaims the worktree by hand, per the message. Async + best-effort. */
+async function finalizeAgentWorktree(agentId: string, wtPath: string, origCwd: string, baseBranch: string): Promise<void> {
+  try {
+    const work = await worktreeHasUnintegratedWork(wtPath, baseBranch);
+    if (work.keep) {
+      console.warn(`[worktree] PRESERVING agent worktree with unintegrated work: ${wtPath} (${work.detail})`);
+      informGod(
+        `[agent worktree preserved] ${agentId}`,
+        `Agent ${agentId} was torn down but its isolated worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
+        + `Worktree: ${wtPath}\nBranch: ${work.branch}\nState: ${work.detail}\n`
+        + `Review/merge it, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`
+      );
+      return;
+    }
+    const r = await removeWorktree(origCwd, wtPath);
+    if (!r.ok) console.error('[worktree] removeWorktree failed:', r.error);
+  } catch (e) {
+    console.error('[worktree] finalizeAgentWorktree threw (worktree left in place):', e);
   }
 }
 
@@ -3462,6 +3496,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           opts.cwd = wtPath;
           worktreePaths.set(opts.id, wtPath);
           worktreeOrigins.set(opts.id, origCwd);
+          worktreeBaseBranches.set(opts.id, baseBranch);
         } else {
           console.error('[worktree] addWorktree failed:', wt.error);
         }

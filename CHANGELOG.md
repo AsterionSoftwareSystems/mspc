@@ -25,6 +25,12 @@ All notable changes to this project are documented here. The format is based on
   `DISABLE_AUTOUPDATER=1`, para que el propio auto-updater de una sesión viva no choque con
   las de las demás — esto también apaga el auto-update nativo de `claude.exe`, no sólo el de
   npm (t-2029, Kevin).
+- Al cerrar un agente aislado (worktree propio) que NO es un worker efímero, MSPC hacía
+  `git worktree remove --force` de inmediato — si tenía cambios sin commitear o commits sin
+  integrar, se descartaban sin aviso. Ahora pasa por el mismo chequeo que ya tenían los
+  workers: si el árbol está sucio o adelantado a su rama base, el worktree se preserva (no se
+  borra) y se avisa a god con la ruta y el comando para recuperarlo a mano; sólo se borra
+  cuando está limpio e integrado, igual que antes (t-2034, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -45,6 +51,12 @@ All notable changes to this project are documented here. The format is based on
   so one live session's own auto-updater can no longer collide with every other agent's
   running `claude.exe` — this also disables `claude.exe`'s own native self-update, not just
   the npm one (t-2029, Kevin).
+- Tearing down an isolated agent (its own worktree) that is NOT an ephemeral worker used to
+  `git worktree remove --force` it immediately — any uncommitted or unintegrated work was
+  discarded with no warning. It now goes through the same gate workers already had: a dirty
+  or ahead-of-base tree is PRESERVED (not removed), and god is told the path plus the command
+  to reclaim it by hand; it's still removed, same as before, once clean and integrated
+  (t-2034, Kevin).
 
 ## [0.4.676] — 2026-10-10
 
