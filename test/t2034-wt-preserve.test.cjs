@@ -132,6 +132,24 @@ test('t-2034: a CLEAN, fully-integrated agent worktree IS removed on teardown (n
   } finally { cleanup(repo, wtRoot, wtPath); }
 });
 
+test('t-2034 F1 (Jim\'s gate): a race-window write AFTER a false "clean" gate still survives — removeWorktree must not use --force', async () => {
+  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
+  try {
+    // Simulates exactly the window Jim measured: teardownPty's gate runs, reports
+    // clean (the real worktree WAS clean a moment ago) — but something (the agent,
+    // or a child it spawned) writes into the worktree between the gate check and
+    // the remove call, because kill() is not synchronous with the process actually
+    // stopping. The fake gate below reports "clean" no matter what; only a REAL,
+    // un-forced `git worktree remove` protects this agent's work now.
+    fs.writeFileSync(path.join(wtPath, 'written-after-gate.txt'), 'raced in after the gate said clean');
+    const fakeGate = async () => ({ keep: false, detail: 'fake: reported clean', branch: 'agent/agent-x' });
+    const { fn, calls } = loadFinalizeAgentWorktree({ worktreeHasUnintegratedWork: fakeGate });
+    await fn('agent-x', wtPath, repo, 'main');
+    assert.ok(fs.existsSync(wtPath), 'git itself must refuse the remove and the worktree must survive — a false "clean" gate must not be the only line of defense');
+    assert.equal(calls.length, 1, 'god must still be informed, exactly as the keep=true path informs');
+  } finally { cleanup(repo, wtRoot, wtPath); }
+});
+
 test('t-2034: when worktreeHasUnintegratedWork itself fails (fail-safe), the worktree is preserved', async () => {
   const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
   try {
@@ -144,14 +162,21 @@ test('t-2034: when worktreeHasUnintegratedWork itself fails (fail-safe), the wor
   } finally { cleanup(repo, wtRoot, wtPath); }
 });
 
-test('t-2034: if removeWorktree itself fails on a safe-to-remove worktree, it does not throw and does not inform god', async () => {
+test('t-2034 F1: if removeWorktree itself refuses on a SAFE-looking path, it does not throw — and now DOES inform god (same as keep)', async () => {
   const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
   try {
     const { fn, calls } = loadFinalizeAgentWorktree({
       removeWorktree: async () => ({ ok: false, error: 'boom' })
     });
     await assert.doesNotReject(fn('agent-x', wtPath, repo, 'main'));
-    assert.equal(calls.length, 0, 'a removeWorktree failure on the SAFE path is a log-and-move-on, not a god-inform');
+    // Jim's F1: a removeWorktree refusal on the gate's "safe" path is exactly the
+    // race-window case the gate cannot see — it must be treated as "unintegrated
+    // work found", not silently swallowed. Before the fix this asserted calls.length
+    // === 0 (log-and-move-on); that was the bug.
+    assert.equal(calls.length, 1, 'a removeWorktree refusal must preserve + inform god, same as the gate itself saying keep');
+    const [subject, body] = calls[0];
+    assert.match(subject, /agent-x/);
+    assert.match(body, /boom/);
   } finally { cleanup(repo, wtRoot, wtPath); }
 });
 

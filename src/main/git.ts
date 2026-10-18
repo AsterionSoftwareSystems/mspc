@@ -292,12 +292,22 @@ export async function addWorktree(
   return { ok: false, error: fallback.error };
 }
 
-/** Best-effort removal of an agent's worktree. Forced so a dirty tree doesn't
- *  block teardown; failures are surfaced but callers may ignore them. */
+/** Best-effort removal of an agent's worktree.
+ *
+ * `force` defaults to false on purpose (t-2034 gate, Jim's F1): every caller today
+ * gates this behind `worktreeHasUnintegratedWork`, but that check and this removal
+ * are NOT atomic — teardownPty runs right after `kill()`, before the process (or a
+ * child it spawned) has actually stopped, so something can still write into the
+ * worktree in between. Without `--force`, `git worktree remove` re-verifies
+ * atomically at removal time and REFUSES a tree that just became dirty or
+ * untracked (measured: exit 128, "contains modified or untracked files") — closing
+ * exactly the race window `--force` used to paper over. Callers must treat a
+ * refusal the same as the gate itself saying "keep": preserve, never retry forced. */
 export async function removeWorktree(
-  cwd: string, wtPath: string
+  cwd: string, wtPath: string, force = false
 ): Promise<{ ok: boolean; error?: string }> {
-  const res = await runGit(cwd, ['worktree', 'remove', '--force', wtPath]);
+  const args = force ? ['worktree', 'remove', '--force', wtPath] : ['worktree', 'remove', wtPath];
+  const res = await runGit(cwd, args);
   if (res.ok) return { ok: true };
   return { ok: false, error: res.error };
 }

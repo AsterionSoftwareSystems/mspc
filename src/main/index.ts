@@ -853,27 +853,34 @@ function informGod(subject: string, body: string, slack?: { channel: string; thr
  *  sole integrator. Async + best-effort; on any uncertainty it KEEPS the worktree
  *  (fail-safe — never auto-discard possibly-valuable work). */
 async function finalizeWorkerWorktree(wtPath: string, origCwd: string, worker: WorkerRec): Promise<void> {
+  // Shared by the gate ("keep") and a race-window refusal at remove time (t-2034
+  // F1, Jim): both mean "there is unintegrated work in here", so both preserve and
+  // inform god the same way. Only the detail/branch strings differ by call site.
+  const preserve = (detail: string, branch: string): void => {
+    console.warn(`[worker] PRESERVING worktree with unintegrated work: ${wtPath} (${detail})`);
+    // Track it so the GC sweep can reclaim it (+ scratch dir) once integrated —
+    // the worker is gone from liveWorkers by now, so its identity lives here.
+    preservedWorktrees.set(wtPath, {
+      workerId: worker.workerId, wtPath, origCwd, baseBranch: worker.baseBranch,
+      scratchDir: workerScratchDir(worker.workerId), slack: worker.slack, preservedAt: Date.now()
+    });
+    informGod(
+      `[worker worktree preserved] ${worker.workerId}`,
+      `Ephemeral worker ${worker.workerId} ended but its worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
+      + `Worktree: ${wtPath}\nBranch: ${branch}\nState: ${detail}\n`
+      + `Review/merge it — it will be auto-reclaimed once its work lands in ${worker.baseBranch}, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`,
+      worker.slack
+    );
+  };
   try {
     const work = await worktreeHasUnintegratedWork(wtPath, worker.baseBranch);
-    if (work.keep) {
-      console.warn(`[worker] PRESERVING worktree with unintegrated work: ${wtPath} (${work.detail})`);
-      // Track it so the GC sweep can reclaim it (+ scratch dir) once integrated —
-      // the worker is gone from liveWorkers by now, so its identity lives here.
-      preservedWorktrees.set(wtPath, {
-        workerId: worker.workerId, wtPath, origCwd, baseBranch: worker.baseBranch,
-        scratchDir: workerScratchDir(worker.workerId), slack: worker.slack, preservedAt: Date.now()
-      });
-      informGod(
-        `[worker worktree preserved] ${worker.workerId}`,
-        `Ephemeral worker ${worker.workerId} ended but its worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
-        + `Worktree: ${wtPath}\nBranch: ${work.branch}\nState: ${work.detail}\n`
-        + `Review/merge it — it will be auto-reclaimed once its work lands in ${worker.baseBranch}, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`,
-        worker.slack
-      );
-      return;
-    }
+    if (work.keep) { preserve(work.detail, work.branch); return; }
+    // t-2034 F1: removeWorktree (no --force, see git.ts) re-verifies atomically at
+    // remove time — if the agent or a child wrote into the worktree in the window
+    // between the gate above and this call, git itself refuses rather than --force
+    // discarding it. A refusal here is the SAME "unintegrated work" case as `keep`.
     const r = await removeWorktree(origCwd, wtPath);
-    if (!r.ok) { console.error('[worker] removeWorktree failed:', r.error); return; }
+    if (!r.ok) { preserve(r.error ?? 'git refused to remove the worktree', work.branch); return; }
     // Worktree is gone (clean/integrated at teardown), but DEFER its scratch-dir
     // cleanup to the throttled GC sweep rather than deleting it synchronously here:
     // HIVE_ROOT/agents/<id> holds the worker's memory.md and the MemPalace miner
@@ -901,20 +908,27 @@ async function finalizeWorkerWorktree(wtPath: string, origCwd: string, worker: W
  *  (which would eventually delete that scratch dir once "integrated") — a human
  *  reclaims the worktree by hand, per the message. Async + best-effort. */
 async function finalizeAgentWorktree(agentId: string, wtPath: string, origCwd: string, baseBranch: string): Promise<void> {
+  // Shared by the gate ("keep") and a race-window refusal at remove time (t-2034
+  // F1, Jim): both mean "there is unintegrated work in here", so both preserve and
+  // inform god the same way. Only the detail/branch strings differ by call site.
+  const preserve = (detail: string, branch: string): void => {
+    console.warn(`[worktree] PRESERVING agent worktree with unintegrated work: ${wtPath} (${detail})`);
+    informGod(
+      `[agent worktree preserved] ${agentId}`,
+      `Agent ${agentId} was torn down but its isolated worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
+      + `Worktree: ${wtPath}\nBranch: ${branch}\nState: ${detail}\n`
+      + `Review/merge it, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`
+    );
+  };
   try {
     const work = await worktreeHasUnintegratedWork(wtPath, baseBranch);
-    if (work.keep) {
-      console.warn(`[worktree] PRESERVING agent worktree with unintegrated work: ${wtPath} (${work.detail})`);
-      informGod(
-        `[agent worktree preserved] ${agentId}`,
-        `Agent ${agentId} was torn down but its isolated worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
-        + `Worktree: ${wtPath}\nBranch: ${work.branch}\nState: ${work.detail}\n`
-        + `Review/merge it, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`
-      );
-      return;
-    }
+    if (work.keep) { preserve(work.detail, work.branch); return; }
+    // t-2034 F1: removeWorktree (no --force, see git.ts) re-verifies atomically at
+    // remove time — if the agent or a child wrote into the worktree in the window
+    // between the gate above and this call, git itself refuses rather than --force
+    // discarding it. A refusal here is the SAME "unintegrated work" case as `keep`.
     const r = await removeWorktree(origCwd, wtPath);
-    if (!r.ok) console.error('[worktree] removeWorktree failed:', r.error);
+    if (!r.ok) preserve(r.error ?? 'git refused to remove the worktree', work.branch);
   } catch (e) {
     console.error('[worktree] finalizeAgentWorktree threw (worktree left in place):', e);
   }
