@@ -2455,7 +2455,10 @@
     "engineCliBrokenHeader": "Engine CLI install is broken: {{cli}} ({{label}})",
     "engineCliBrokenDetail": "Found `{{path}}` with no matching `.cmd`/`.exe` next to it — likely a half-finished npm update.",
     "engineCliBrokenDetailConfirmed": "Found `{{path}}` with no matching `.cmd`/`.exe` next to it, and npm's own leftover temp file confirms an update was interrupted.",
-    "engineCliBrokenFixHeader": "Close every running {{cli}} process, then:"
+    "engineCliBrokenFixHeader": "Close every running {{cli}} process, then:",
+    "scmAstralUnavailableHeader": "ASTRAL backend requested but unavailable — {{agent}} was not started",
+    "scmAstralUnavailableDetail": "{{reason}}",
+    "scmAstralUnavailableFix": "Install or build ASTRAL at the configured location, or switch sourceControl.mode to \"git\" or \"auto\" in config.json."
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",

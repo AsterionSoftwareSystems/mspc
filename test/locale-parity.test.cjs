@@ -552,7 +552,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // ({{cli}}/{{label}}), `engineCliBrokenDetail`/`engineCliBrokenDetailConfirmed` ({{path}}) and
   // `engineCliBrokenFix` ({{cli}}/{{command}}) — the frame of the new engine-cli-broken card,
   // same split as t-2016's engineCliMissing* pair above.
-  assert.equal(EN_KEYS.length, 2838, 'the key count is pinned so a silent gain or loss is visible');
+  // 2838 -> 2841 (t-2036, god's W1 follow-up): `mainUi.scmAstralUnavailableHeader` ({{agent}}),
+  // `scmAstralUnavailableDetail` ({{reason}}), `scmAstralUnavailableFix` — the card shown when
+  // sourceControl.mode:'astral' is requested but select()/allocateWorkspace can't deliver it, so
+  // the spawn fails closed instead of silently falling back to an un-isolated shared cwd.
+  assert.equal(EN_KEYS.length, 2841, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

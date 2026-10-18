@@ -2455,7 +2455,10 @@
     "engineCliBrokenHeader": "引擎 CLI 安装损坏：{{cli}}（{{label}}）",
     "engineCliBrokenDetail": "找到了 `{{path}}`，但旁边没有对应的 `.cmd`/`.exe` 文件——可能是一次未完成的 npm 更新。",
     "engineCliBrokenDetailConfirmed": "找到了 `{{path}}`，但旁边没有对应的 `.cmd`/`.exe` 文件，并且 npm 留下的临时文件确认更新曾被中断。",
-    "engineCliBrokenFixHeader": "关闭所有正在运行的 {{cli}} 进程，然后："
+    "engineCliBrokenFixHeader": "关闭所有正在运行的 {{cli}} 进程，然后：",
+    "scmAstralUnavailableHeader": "请求了 ASTRAL 后端，但它不可用 —— {{agent}} 未启动",
+    "scmAstralUnavailableDetail": "{{reason}}",
+    "scmAstralUnavailableFix": "请在配置的位置安装或构建 ASTRAL，或在 config.json 中将 sourceControl.mode 切换为 \"git\" 或 \"auto\"。"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

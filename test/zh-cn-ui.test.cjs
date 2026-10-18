@@ -168,7 +168,8 @@ test('no Chinese string is left as its English source', () => {
     'triggerHistory.sectionSlack',  // t-588s S2: product name, same convention
     'inboxScreen.repeatCount',                // "{{count}}×" — pure interpolation + symbol, same convention
     'pairingConfirm.osLinux',                 // t-651: an OS product name, never translated
-    'pairingConfirm.osWindows'                // t-651: same as osLinux
+    'pairingConfirm.osWindows',               // t-651: same as osLinux
+    'mainUi.scmAstralUnavailableDetail'       // t-2036: "{{reason}}" — pure interpolation, same convention as floorBackup.accountMatched
   ]);
   // PENDING HUMAN TRANSLATION, declared (t-437 / t-411). The English was fixed
   // at the source for all four locales at once, and the new or changed keys

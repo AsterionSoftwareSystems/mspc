@@ -2455,7 +2455,10 @@
     "engineCliBrokenHeader": "تثبيت واجهة سطر أوامر المحرك معطّل: {{cli}} ({{label}})",
     "engineCliBrokenDetail": "تم العثور على `{{path}}` بدون ملف `.cmd`/`.exe` مطابق بجانبه — من المحتمل أن تحديث npm لم يكتمل.",
     "engineCliBrokenDetailConfirmed": "تم العثور على `{{path}}` بدون ملف `.cmd`/`.exe` مطابق بجانبه، وملف npm المؤقت المتبقي يؤكد أن التحديث تمّ مقاطعته.",
-    "engineCliBrokenFixHeader": "أغلق كل عمليات {{cli}} الجارية، ثم:"
+    "engineCliBrokenFixHeader": "أغلق كل عمليات {{cli}} الجارية، ثم:",
+    "scmAstralUnavailableHeader": "تم طلب واجهة ASTRAL الخلفية لكنها غير متوفرة — لم يتم تشغيل {{agent}}",
+    "scmAstralUnavailableDetail": "{{reason}}",
+    "scmAstralUnavailableFix": "ثبّت أو ابنِ ASTRAL في المسار المُهيّأ، أو بدّل sourceControl.mode إلى \"git\" أو \"auto\" في config.json."
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

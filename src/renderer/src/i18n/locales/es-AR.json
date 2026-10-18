@@ -2455,7 +2455,10 @@
     "engineCliBrokenHeader": "La instalación de la CLI del motor quedó rota: {{cli}} ({{label}})",
     "engineCliBrokenDetail": "Se encontró `{{path}}` sin su `.cmd`/`.exe` correspondiente — probablemente un update de npm quedó a medias.",
     "engineCliBrokenDetailConfirmed": "Se encontró `{{path}}` sin su `.cmd`/`.exe` correspondiente, y quedó un archivo temporal de npm que confirma que un update se interrumpió.",
-    "engineCliBrokenFixHeader": "Cerrá todos los procesos de {{cli}} que estén corriendo, y después:"
+    "engineCliBrokenFixHeader": "Cerrá todos los procesos de {{cli}} que estén corriendo, y después:",
+    "scmAstralUnavailableHeader": "Se pidió el backend ASTRAL pero no está disponible — {{agent}} no arrancó",
+    "scmAstralUnavailableDetail": "{{reason}}",
+    "scmAstralUnavailableFix": "Instalá o compilá ASTRAL en la ruta configurada, o cambiá sourceControl.mode a \"git\" o \"auto\" en config.json."
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

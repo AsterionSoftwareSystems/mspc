@@ -199,7 +199,7 @@ import { pastePayloadFor } from '../shared/providerAutomation';
 import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
-import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage } from './enginePreflight';
+import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard } from './enginePreflight';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
@@ -3512,23 +3512,22 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // Isolation: when requested and the cwd is a real repo, give this agent its own
   // workspace (a git worktree on an `agent/<id>` branch, or an ASTRAL-managed one
   // — t-2036: select()+allocateWorkspace, never git.ts directly) so it can't
-  // clobber other agents' (or the user's) working tree. Best-effort — a failure
-  // falls back to the shared cwd rather than blocking the spawn.
+  // clobber other agents' (or the user's) working tree.
   // NOTE (tracked, not yet hardened): the restore flow passes isolate:false and
   // re-enters the existing worktree by cwd, so it never reaches here. But a stale
   // `isolate:true` recipe spawned against an already-existing worktree path would
   // make allocateWorkspace below conflict (path/branch exists) and fall back to the
   // base cwd — reuse-existing-worktree handling here is the follow-up.
   if (opts.isolate === true && await isRepo(opts.cwd)) {
+    const origCwd = opts.cwd;
+    const agentId = opts.hive?.id ?? opts.id;
+    const mode = readConfig().sourceControl?.mode ?? 'git';
     try {
-      const origCwd = opts.cwd;
-      const agentId = opts.hive?.id ?? opts.id;
       // Renderer-supplied (validated only as a string). Slugified so a crafted id
       // can't inject path separators; the git backend re-checks containment itself
       // (safeJoin against its own worktreesRoot) — defends against a bare '..'
       // that this slugify leaves intact.
       const seg = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
-      const mode = readConfig().sourceControl?.mode ?? 'git';
       const { opts: selectOpts, setFallback } = scmSelectOptions(mode);
       const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
       setFallback(fallback);
@@ -3541,6 +3540,28 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       worktreePaths.set(opts.id, ws.path);
       scmWorkspaces.set(opts.id, { backend, workspace: ws, mode, fallback });
     } catch (e) {
+      // t-2036 (god's W1, from angela's review): 'git'/'auto' keep the pre-existing
+      // best-effort posture — a failure here falls back to the shared cwd rather
+      // than blocking the spawn. 'astral' was asked for EXPLICITLY (not a default),
+      // so failing all the way open to an UN-isolated shared cwd would silently
+      // give up exactly the guarantee the operator asked for. Fail the spawn
+      // closed instead, with an actionable card naming what's missing and how to
+      // fix it — never a bare, unexplained "spawn failed".
+      if (mode === 'astral') {
+        const reason = e instanceof Error ? e.message : String(e);
+        if (opts.hive?.id) {
+          try {
+            const name = hive.registry().agents[agentId]?.name ?? agentId;
+            hive.markDegraded({
+              agentId, name, reason: 'scm-astral-unavailable',
+              message: scmAstralUnavailableCard(mainT, { agentId: name, reason })
+            });
+          } catch (markErr) { console.error('[hive] markDegraded (scm-astral-unavailable) failed:', markErr); }
+        }
+        analytics.track('agent_spawn_failed', { provider, reason: 'scm_astral_unavailable' });
+        syncKeepAwake();
+        return { ok: false, error: `ASTRAL backend requested but unavailable: ${reason}` };
+      }
       console.error('[worktree] isolation failed:', e);
     }
   }

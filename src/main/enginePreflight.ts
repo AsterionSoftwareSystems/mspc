@@ -183,6 +183,23 @@ export function brokenShimCard(
   return lines.join('\n');
 }
 
+/** t-2036 (god's W1 follow-up, from angela's review): `sourceControl.mode: 'astral'`
+ *  was asked for EXPLICITLY, not defaulted into — unlike 'git'/'auto', which keep
+ *  the existing best-effort "fall back to the shared cwd" posture on any isolation
+ *  failure, 'astral' failing (select() rejecting, or allocateWorkspace throwing
+ *  afterward) fails the SPAWN closed instead of silently giving up the isolation
+ *  the operator asked for. This is that card's text. */
+export function scmAstralUnavailableCard(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  input: { agentId: string; reason: string }
+): string {
+  return [
+    t('mainUi.scmAstralUnavailableHeader', { agent: input.agentId }),
+    t('mainUi.scmAstralUnavailableDetail', { reason: input.reason }),
+    t('mainUi.scmAstralUnavailableFix')
+  ].join('\n');
+}
+
 /** The last maxLines non-empty lines of a dead PTY's merged output, ANSI-stripped,
  *  for the failed-start card. Empty/whitespace-only input → '' (the caller then
  *  omits the section rather than printing a dangling header). Line endings are
