@@ -175,6 +175,21 @@ test('t-2033: releaseWorkspace removes a CLEAN, integrated isolated workspace (n
   assert.equal(fs.existsSync(ws.path), false);
 }));
 
+test('t-2033/t-2036: releaseWorkspace treats a removeWorktree REFUSAL as preserved, same as the gate itself saying keep (Jim\'s F1 principle, generalized into the backend)', () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  // A clean-but-LOCKED worktree: the gate (git status --porcelain) reports clean,
+  // but `git worktree remove` (no --force) refuses anyway — a REAL, deterministic
+  // stand-in for Jim's race-window scenario (something wrote in between), without
+  // needing to mock git.ts.
+  git(repo, 'worktree', 'lock', ws.path);
+  const r = await backend.releaseWorkspace(ws, ctx());
+  assert.equal(r.removed, false);
+  assert.equal(r.preserved, true, 'a remove refusal must be reported as preserved, never as a silent no-op the caller might miss');
+  assert.ok(fs.existsSync(ws.path), 'the worktree must survive the refusal');
+  git(repo, 'worktree', 'unlock', ws.path);
+}));
+
 test('t-2033: releaseWorkspace is a no-op for a NON-isolated workspace — it must never touch the shared repoPath', () => withRepo(async (repo) => {
   const backend = createGitBackend();
   const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'agent-x' }, ctx());

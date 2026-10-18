@@ -114,9 +114,11 @@ import { skillRevealTarget } from './skillReveal';
 import { normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import {
   getBranch, getStatus, getLog, getBranches, getAheadBehind, isRepo, getDiff, mainRepoRoot,
-  addWorktree, removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
+  removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
+import { selectBackend } from './scm/select';
+import type { OpContext, SourceControlBackend, Workspace } from './scm/types';
 import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer, activitySecAgo } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
@@ -639,15 +641,16 @@ let floorSeq = 0;
 /** When true, skip the quit interceptor (user already confirmed). */
 let allowQuit = false;
 
-/** Agents spawned with `isolate: true` get a dedicated git worktree; this maps
- *  the agent/pty id → the worktree path so we can tear it down on kill. */
+/** Agents spawned with `isolate: true` get a dedicated workspace (git worktree,
+ *  or an ASTRAL-managed one); this maps the agent/pty id → its path so other code
+ *  (hasWorktree, the renderer's worktreePath echo) keeps working unchanged. */
 const worktreePaths = new Map<string, string>();
-/** id → the original repo cwd the worktree was created from (needed to run
- *  `git worktree remove` from the parent tree, not the worktree itself). */
-const worktreeOrigins = new Map<string, string>();
-/** id → the branch the worktree was cut from, so teardown can re-check
- *  "ahead of base" the same way the ephemeral-worker gate does (t-2034). */
-const worktreeBaseBranches = new Map<string, string>();
+/** id → the backend that allocated this id's workspace, and the Workspace record
+ *  itself (t-2036). Teardown releases through `backend.releaseWorkspace(workspace,
+ *  ctx)` — the SAME backend the workspace was allocated with, never re-selected
+ *  (§4.2: "backend fixed per workspace, no mid-flight switch"). Replaces the old
+ *  worktreeOrigins/worktreeBaseBranches maps, whose only reader was teardownPty. */
+const scmWorkspaces = new Map<string, { backend: SourceControlBackend; workspace: Workspace }>();
 
 /** A live god-triggered ephemeral worker, tracked from spawn to teardown. */
 interface WorkerRec {
@@ -796,25 +799,23 @@ function teardownPty(id: string, opts: { naturalExit?: boolean; exitCode?: numbe
       }
     }
   }
-  // 2) Remove the isolated worktree, if any. Non-blocking; errors are logged.
-  const wtPath = worktreePaths.get(id);
-  if (wtPath) {
-    const origCwd = worktreeOrigins.get(id) ?? wtPath;
-    const baseBranch = worktreeBaseBranches.get(id) ?? 'main';
+  // 2) Release the isolated workspace, if any, through the SAME backend it was
+  //    allocated with (t-2036). Non-blocking; errors are logged.
+  const scmEntry = scmWorkspaces.get(id);
+  if (scmEntry) {
     worktreePaths.delete(id);
-    worktreeOrigins.delete(id);
-    worktreeBaseBranches.delete(id);
+    scmWorkspaces.delete(id);
     // Ephemeral workers AND normal isolated agents get the SAME safety-gated
-    // teardown: never auto-remove a worktree that holds unintegrated work (t-2034
+    // teardown: never auto-remove a workspace that holds unintegrated work (t-2034
     // — a normal agent's `--force` remove used to discard uncommitted/untracked
     // work unconditionally). This sits INSIDE teardownPty so it covers ALL teardown
     // routes — killed, crashed, idle-reaped, or the app closing all land here.
     const worker = liveWorkers.get(id);
     if (worker) {
       liveWorkers.delete(id);
-      void finalizeWorkerWorktree(wtPath, origCwd, worker);
+      void finalizeWorkerWorktree(scmEntry.backend, scmEntry.workspace, worker);
     } else {
-      void finalizeAgentWorktree(id, wtPath, origCwd, baseBranch);
+      void finalizeAgentWorktree(id, scmEntry.backend, scmEntry.workspace);
     }
   }
   // A worker whose isolation failed (non-repo cwd) has no worktree to gate above —
@@ -848,89 +849,97 @@ function informGod(subject: string, body: string, slack?: { channel: string; thr
   }
 }
 
-/** Gated worktree teardown for an ephemeral worker: remove it ONLY when it holds no
- *  unintegrated work; otherwise leave it (and its branch) in place and ping god, the
- *  sole integrator. Async + best-effort; on any uncertainty it KEEPS the worktree
- *  (fail-safe — never auto-discard possibly-valuable work). */
-async function finalizeWorkerWorktree(wtPath: string, origCwd: string, worker: WorkerRec): Promise<void> {
-  // Shared by the gate ("keep") and a race-window refusal at remove time (t-2034
-  // F1, Jim): both mean "there is unintegrated work in here", so both preserve and
-  // inform god the same way. Only the detail/branch strings differ by call site.
-  const preserve = (detail: string, branch: string): void => {
-    console.warn(`[worker] PRESERVING worktree with unintegrated work: ${wtPath} (${detail})`);
+/** The options every `selectBackend()` call in this file shares (t-2036): the
+ *  worktree root for the git backend, where ASTRAL keeps its own store (kept
+ *  under this app's userData, never inside the hive repo or any project repo —
+ *  Jim's t-2031 audit §5), the configured ASTRAL module override if any, and the
+ *  `kind: 'scm'` logger. Read fresh each call so a config change takes effect on
+ *  the next spawn without a restart. */
+function scmSelectOptions(): import('./scm/select').SelectOptions {
+  const cfg = readConfig();
+  return {
+    git: { worktreesRoot: join(cfg.harnessHome ?? app.getPath('userData'), 'worktrees') },
+    astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
+    astralStoreDir: join(app.getPath('userData'), 'astral'),
+    log: (e) => { try { hive.appendLog(e); } catch { /* best-effort */ } }
+  };
+}
+
+/** Gated workspace teardown for an ephemeral worker: release it through the SAME
+ *  backend it was allocated with (t-2036), remove it ONLY when nothing is lost;
+ *  otherwise leave it in place and ping god, the sole integrator. Async +
+ *  best-effort; on any uncertainty it KEEPS the workspace (fail-safe).
+ *
+ *  Scope note: the GC sweep below (`gcPreservedWorktrees`) still calls git.ts
+ *  directly to reclaim a PRESERVED entry later (`worktreeIsGcSafe`/`removeWorktree`)
+ *  — that path assumes git semantics and is not generalized to ASTRAL in this card.
+ *  It is correct today because ASTRAL isn't live; the one path that IS backend-
+ *  agnostic and exercised either way is the deferred-scratch-dir case right below
+ *  (existsSync(wtPath) is false for a workspace EITHER backend already removed). */
+async function finalizeWorkerWorktree(backend: SourceControlBackend, workspace: Workspace, worker: WorkerRec): Promise<void> {
+  const wtPath = workspace.path;
+  const origCwd = workspace.repoPath;
+  const preserve = (detail: string): void => {
+    console.warn(`[worker] PRESERVING workspace with unintegrated work: ${wtPath} (${detail})`);
     // Track it so the GC sweep can reclaim it (+ scratch dir) once integrated —
     // the worker is gone from liveWorkers by now, so its identity lives here.
     preservedWorktrees.set(wtPath, {
       workerId: worker.workerId, wtPath, origCwd, baseBranch: worker.baseBranch,
       scratchDir: workerScratchDir(worker.workerId), slack: worker.slack, preservedAt: Date.now()
     });
+    const reclaim = backend.id === 'git'
+      ? ` — it will be auto-reclaimed once its work lands in ${worker.baseBranch}, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`
+      : '.';
     informGod(
       `[worker worktree preserved] ${worker.workerId}`,
-      `Ephemeral worker ${worker.workerId} ended but its worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
-      + `Worktree: ${wtPath}\nBranch: ${branch}\nState: ${detail}\n`
-      + `Review/merge it — it will be auto-reclaimed once its work lands in ${worker.baseBranch}, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`,
+      `Ephemeral worker ${worker.workerId} ended but its workspace holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
+      + `Workspace (${backend.id}): ${wtPath}${workspace.branch ? `\nBranch: ${workspace.branch}` : ''}\nState: ${detail}\n`
+      + `Review/merge it${reclaim}`,
       worker.slack
     );
   };
   try {
-    const work = await worktreeHasUnintegratedWork(wtPath, worker.baseBranch);
-    if (work.keep) { preserve(work.detail, work.branch); return; }
-    // t-2034 F1: removeWorktree (no --force, see git.ts) re-verifies atomically at
-    // remove time — if the agent or a child wrote into the worktree in the window
-    // between the gate above and this call, git itself refuses rather than --force
-    // discarding it. A refusal here is the SAME "unintegrated work" case as `keep`.
-    const r = await removeWorktree(origCwd, wtPath);
-    if (!r.ok) { preserve(r.error ?? 'git refused to remove the worktree', work.branch); return; }
-    // Worktree is gone (clean/integrated at teardown), but DEFER its scratch-dir
+    const r = await backend.releaseWorkspace(workspace, { opId: randomUUID(), agentId: worker.workerId, actor: 'system' });
+    if (r.preserved || !r.removed) { preserve(r.detail); return; }
+    // Workspace is gone (clean/integrated at teardown), but DEFER its scratch-dir
     // cleanup to the throttled GC sweep rather than deleting it synchronously here:
     // HIVE_ROOT/agents/<id> holds the worker's memory.md and the MemPalace miner
     // ingests it asynchronously, so an immediate delete can beat the miner and
     // permanently lose the worker's durable notes from the shared palace. Register
-    // it (its worktree path is now absent) so the sweep's path-gone branch reclaims
+    // it (its workspace path is now absent) so the sweep's path-gone branch reclaims
     // the scratch after a window — same throttled path the preserved case uses.
     preservedWorktrees.set(wtPath, {
       workerId: worker.workerId, wtPath, origCwd, baseBranch: worker.baseBranch,
       scratchDir: workerScratchDir(worker.workerId), slack: worker.slack, preservedAt: Date.now()
     });
   } catch (e) {
-    console.error('[worker] finalizeWorkerWorktree threw (worktree left in place):', e);
+    console.error('[worker] finalizeWorkerWorktree threw (workspace left in place):', e);
   }
 }
 
-/** Gated worktree teardown for a NORMAL (non-ephemeral) isolated agent — the
- *  counterpart to finalizeWorkerWorktree, added by t-2034 (Jim's t-2031 audit §2/§6:
- *  a normal agent's isolated worktree used to `git worktree remove --force`
- *  unconditionally on teardown, discarding any uncommitted/untracked work). Removes
- *  it ONLY when it holds no unintegrated work; otherwise leaves it (and its branch)
- *  in place and pings god, the sole integrator — same gate, same fail-safe posture
- *  as the worker case. Unlike a worker, a normal agent's hive scratch dir (memory,
- *  inbox) is NOT ephemeral, so this never registers it with the worker GC sweep
- *  (which would eventually delete that scratch dir once "integrated") — a human
- *  reclaims the worktree by hand, per the message. Async + best-effort. */
-async function finalizeAgentWorktree(agentId: string, wtPath: string, origCwd: string, baseBranch: string): Promise<void> {
-  // Shared by the gate ("keep") and a race-window refusal at remove time (t-2034
-  // F1, Jim): both mean "there is unintegrated work in here", so both preserve and
-  // inform god the same way. Only the detail/branch strings differ by call site.
-  const preserve = (detail: string, branch: string): void => {
-    console.warn(`[worktree] PRESERVING agent worktree with unintegrated work: ${wtPath} (${detail})`);
+/** Gated workspace teardown for a NORMAL (non-ephemeral) isolated agent — the
+ *  counterpart to finalizeWorkerWorktree. Releases through the SAME backend the
+ *  workspace was allocated with (t-2036). Removes it ONLY when nothing is lost;
+ *  otherwise leaves it in place and pings god, the sole integrator. Unlike a
+ *  worker, a normal agent's hive scratch dir (memory, inbox) is NOT ephemeral, so
+ *  this never registers it with the worker GC sweep — a human reclaims the
+ *  workspace by hand, per the message. Async + best-effort. */
+async function finalizeAgentWorktree(agentId: string, backend: SourceControlBackend, workspace: Workspace): Promise<void> {
+  try {
+    const r = await backend.releaseWorkspace(workspace, { opId: randomUUID(), agentId, actor: 'system' });
+    if (!r.preserved) return;
+    console.warn(`[worktree] PRESERVING agent workspace with unintegrated work: ${workspace.path} (${r.detail})`);
+    const reclaim = backend.id === 'git'
+      ? `, or remove it now with: git -C "${workspace.repoPath}" worktree remove "${workspace.path}"`
+      : '.';
     informGod(
       `[agent worktree preserved] ${agentId}`,
-      `Agent ${agentId} was torn down but its isolated worktree holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
-      + `Worktree: ${wtPath}\nBranch: ${branch}\nState: ${detail}\n`
-      + `Review/merge it, or remove it now with: git -C "${origCwd}" worktree remove "${wtPath}"`
+      `Agent ${agentId} was torn down but its isolated workspace holds unintegrated work, so it was NOT auto-removed (you are the sole integrator).\n`
+      + `Workspace (${backend.id}): ${workspace.path}${workspace.branch ? `\nBranch: ${workspace.branch}` : ''}\nState: ${r.detail}\n`
+      + `Review/merge it${reclaim}`
     );
-  };
-  try {
-    const work = await worktreeHasUnintegratedWork(wtPath, baseBranch);
-    if (work.keep) { preserve(work.detail, work.branch); return; }
-    // t-2034 F1: removeWorktree (no --force, see git.ts) re-verifies atomically at
-    // remove time — if the agent or a child wrote into the worktree in the window
-    // between the gate above and this call, git itself refuses rather than --force
-    // discarding it. A refusal here is the SAME "unintegrated work" case as `keep`.
-    const r = await removeWorktree(origCwd, wtPath);
-    if (!r.ok) preserve(r.error ?? 'git refused to remove the worktree', work.branch);
   } catch (e) {
-    console.error('[worktree] finalizeAgentWorktree threw (worktree left in place):', e);
+    console.error('[worktree] finalizeAgentWorktree threw (workspace left in place):', e);
   }
 }
 
@@ -3481,40 +3490,35 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       return res;
     }
   }
-  // Git isolation: when requested and the cwd is a real repo, give this agent
-  // its own worktree on an `agent/<id>` branch so it can't clobber other agents'
-  // (or the user's) working tree. Best-effort — a failure falls back to the
-  // shared cwd rather than blocking the spawn.
+  // Isolation: when requested and the cwd is a real repo, give this agent its own
+  // workspace (a git worktree on an `agent/<id>` branch, or an ASTRAL-managed one
+  // — t-2036: select()+allocateWorkspace, never git.ts directly) so it can't
+  // clobber other agents' (or the user's) working tree. Best-effort — a failure
+  // falls back to the shared cwd rather than blocking the spawn.
   // NOTE (tracked, not yet hardened): the restore flow passes isolate:false and
   // re-enters the existing worktree by cwd, so it never reaches here. But a stale
   // `isolate:true` recipe spawned against an already-existing worktree path would
-  // make addWorktree below conflict (path/branch exists) and fall back to the base
-  // cwd — reuse-existing-worktree handling here is the follow-up.
+  // make allocateWorkspace below conflict (path/branch exists) and fall back to the
+  // base cwd — reuse-existing-worktree handling here is the follow-up.
   if (opts.isolate === true && await isRepo(opts.cwd)) {
     try {
       const origCwd = opts.cwd;
-      const wtRoot = join(readConfig().harnessHome ?? origCwd, 'worktrees');
-      // The id is renderer-supplied (validated only as a string). Slugify it so a
-      // crafted id can't inject path separators, then assert the resolved path
-      // stays under the worktrees root (defends against bare '..' that slugify
-      // leaves intact). If it would escape, bail isolation → fall back to cwd.
-      const seg = (opts.hive?.id ?? opts.id).replace(/[^A-Za-z0-9._-]/g, '-');
-      const wtPath = join(wtRoot, seg);
-      if (!resolve(wtPath).startsWith(resolve(wtRoot) + sep)) {
-        console.error('[worktree] refusing unsafe worktree path for id:', opts.hive?.id ?? opts.id);
-      } else {
-        const br = await getBranch(origCwd);
-        const baseBranch = 'current' in br && br.current ? br.current : 'main';
-        const wt = await addWorktree(origCwd, wtPath, baseBranch);
-        if (wt.ok) {
-          opts.cwd = wtPath;
-          worktreePaths.set(opts.id, wtPath);
-          worktreeOrigins.set(opts.id, origCwd);
-          worktreeBaseBranches.set(opts.id, baseBranch);
-        } else {
-          console.error('[worktree] addWorktree failed:', wt.error);
-        }
-      }
+      const agentId = opts.hive?.id ?? opts.id;
+      // Renderer-supplied (validated only as a string). Slugified so a crafted id
+      // can't inject path separators; the git backend re-checks containment itself
+      // (safeJoin against its own worktreesRoot) — defends against a bare '..'
+      // that this slugify leaves intact.
+      const seg = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
+      const mode = readConfig().sourceControl?.mode ?? 'git';
+      const { backend, fallback } = await selectBackend(mode, origCwd, scmSelectOptions());
+      if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);
+      const ws = await backend.allocateWorkspace(
+        { repoPath: origCwd, isolate: true, slug: seg },
+        { opId: randomUUID(), agentId, actor: 'system' }
+      );
+      opts.cwd = ws.path;
+      worktreePaths.set(opts.id, ws.path);
+      scmWorkspaces.set(opts.id, { backend, workspace: ws });
     } catch (e) {
       console.error('[worktree] isolation failed:', e);
     }

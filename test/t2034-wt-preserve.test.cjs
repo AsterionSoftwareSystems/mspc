@@ -3,16 +3,20 @@
 /**
  * t-2034 (Jim's t-2031 audit §2/§6): teardownPty's non-worker branch for a NORMAL
  * isolated agent did `git worktree remove --force` unconditionally — the same bug the
- * ephemeral-worker path already has a fix for (`finalizeWorkerWorktree`, which gates on
- * `worktreeHasUnintegratedWork` and PRESERVES a dirty/ahead-of-base worktree instead of
- * discarding it). `finalizeAgentWorktree` is the normal-agent counterpart, wired into
- * teardownPty's else-branch in place of the bare `removeWorktree` call.
+ * ephemeral-worker path already has a fix for (`finalizeWorkerWorktree`). Both got a
+ * gate (preserve dirty/ahead-of-base work instead of discarding it) and later (Jim's
+ * F1 re-gate) a fix for the race window between the gate and the actual removal.
  *
- * These tests run the REAL `worktreeHasUnintegratedWork`/`removeWorktree`/`addWorktree`
- * from git.ts against real throwaway git repos — no app, no window — and the REAL
- * `finalizeAgentWorktree` body lifted straight from index.ts's AST (so a future edit to
- * the function is exercised here, not a hand-copied restatement of it). Only `informGod`
- * is a spy, since it would otherwise reach the hive's outbox.
+ * t-2036 moved the gate+removal logic ITSELF into the generic `SourceControlBackend`
+ * contract (`gitBackend.releaseWorkspace`, tested exhaustively in
+ * test/t2033-scm-adapter.test.cjs, including the exact race-window scenario via a
+ * REAL locked worktree). `finalizeAgentWorktree`/`finalizeWorkerWorktree` in index.ts
+ * are now thin wrappers: call `backend.releaseWorkspace(workspace, ctx)`, and if the
+ * result says `preserved`, do the hive-specific bookkeeping (informGod, GC-sweep
+ * registration) on top. These tests focus on THAT wrapping — lifted straight from
+ * index.ts's AST (t-799b's pattern) — plus one real end-to-end sanity check against
+ * a real git backend and a real throwaway repo, to prove the two pieces still fit
+ * together after being split.
  */
 
 const test = require('node:test');
@@ -34,7 +38,7 @@ const ROOT = path.join(__dirname, '..');
 const INDEX = path.join(ROOT, 'src/main/index.ts');
 const SOURCE = fs.readFileSync(INDEX, 'utf8');
 
-const { addWorktree, removeWorktree, worktreeHasUnintegratedWork } = loadTs('src/main/git.ts');
+const { createGitBackend } = loadTs('src/main/scm/gitBackend.ts');
 
 /** The named function declaration, straight from the real AST (t-799b's pattern). */
 function fnText(name, source = SOURCE) {
@@ -53,15 +57,32 @@ const transpile = (src) => ts.transpileModule(src, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }
 }).outputText;
 
+/** A minimal SourceControlBackend double: every method is overridable, defaults
+ *  throw so a test that forgets to stub a call it actually reaches fails loudly. */
+function fakeBackend(id, overrides = {}) {
+  const unexpected = (name) => async () => { throw new Error(`fakeBackend.${name} unexpectedly called`); };
+  return {
+    id,
+    health: overrides.health ?? unexpected('health'),
+    allocateWorkspace: overrides.allocateWorkspace ?? unexpected('allocateWorkspace'),
+    releaseWorkspace: overrides.releaseWorkspace ?? unexpected('releaseWorkspace'),
+    status: overrides.status ?? unexpected('status')
+  };
+}
+
+const workspace = (over = {}) => ({
+  workspaceId: '/fake/wt/agent-x', backend: 'git', path: '/fake/wt/agent-x', repoPath: '/fake/repo',
+  baseCommit: 'a'.repeat(40), branch: 'agent/agent-x', isolated: true, ...over
+});
+
 /** Lift the real `finalizeAgentWorktree` out of index.ts and run it in a vm context
- *  wired to the REAL git.ts functions (or test doubles passed in `overrides`) plus a
- *  spy `informGod`. Returns the callable async function. */
+ *  with a spy `informGod` and a real-ish `randomUUID` (a free variable `finalizeAgentWorktree`
+ *  reads from index.ts's own top-level import). Returns the callable async function. */
 function loadFinalizeAgentWorktree(overrides = {}) {
   const calls = [];
   const context = createIndexContext({
-    worktreeHasUnintegratedWork,
-    removeWorktree,
     informGod: (...args) => calls.push(args),
+    randomUUID: () => 'op-test',
     console,
     ...overrides,
     __ref: {}
@@ -71,18 +92,15 @@ function loadFinalizeAgentWorktree(overrides = {}) {
   return { fn: context.__ref.fn, calls };
 }
 
-/** Same lift as above, for `finalizeWorkerWorktree` (Jim's re-gate, MK2: the worker
- *  path had the identical --force window and fix, but no behavioral test of its
- *  own — only `finalizeAgentWorktree` had one). `preservedWorktrees` is a REAL Map
- *  so the test can see whether the worker actually got registered for GC;
+/** Same lift as above, for `finalizeWorkerWorktree`. `preservedWorktrees` is a REAL
+ *  Map so the test can see whether the worker actually got registered for GC;
  *  `workerScratchDir` is stubbed since it reaches the hive singleton in production. */
 function loadFinalizeWorkerWorktree(overrides = {}) {
   const calls = [];
   const preservedWorktrees = new Map();
   const context = createIndexContext({
-    worktreeHasUnintegratedWork,
-    removeWorktree,
     informGod: (...args) => calls.push(args),
+    randomUUID: () => 'op-test',
     workerScratchDir: (id) => `/fake/scratch/${id}`,
     preservedWorktrees,
     console,
@@ -94,180 +112,184 @@ function loadFinalizeWorkerWorktree(overrides = {}) {
   return { fn: context.__ref.fn, calls, preservedWorktrees };
 }
 
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
-
-/** A real repo + a real isolated worktree on it, via the real addWorktree. */
-async function makeRepoWithWorktree() {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 't2034-repo-'));
-  git(repo, 'init', '-q', '-b', 'main');
-  git(repo, 'config', 'user.email', 'test@example.com');
-  git(repo, 'config', 'user.name', 'Test');
-  git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
-  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 't2034-wt-'));
-  const wtPath = path.join(wtRoot, 'agent-x');
-  const added = await addWorktree(repo, wtPath, 'main');
-  assert.ok(added.ok, `addWorktree must succeed: ${added.error}`);
-  return { repo, wtRoot, wtPath };
-}
-
-function cleanup(repo, wtRoot, wtPath) {
-  // Best-effort: the worktree may already be gone (that's the point of half these tests).
-  try { git(repo, 'worktree', 'remove', '--force', wtPath); } catch { /* already removed */ }
-  fs.rmSync(repo, { recursive: true, force: true });
-  fs.rmSync(wtRoot, { recursive: true, force: true });
-}
-
-test('t-2034: a DIRTY (untracked file) agent worktree survives teardown — not force-removed', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    fs.writeFileSync(path.join(wtPath, 'in-progress.txt'), 'uncommitted work');
-    const { fn, calls } = loadFinalizeAgentWorktree();
-    await fn('agent-x', wtPath, repo, 'main');
-    assert.ok(fs.existsSync(wtPath), 'the worktree directory must still exist — uncommitted work was not discarded');
-    assert.equal(calls.length, 1, 'god must be informed exactly once that the worktree was preserved');
-    const [subject, body] = calls[0];
-    assert.match(subject, /agent-x/);
-    assert.match(body, /agent-x/);
-    assert.match(body, new RegExp(wtPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  } finally { cleanup(repo, wtRoot, wtPath); }
-});
-
-test('t-2034: a worktree with COMMITS AHEAD OF BASE survives teardown even with a clean tree', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    fs.writeFileSync(path.join(wtPath, 'feature.txt'), 'done');
-    git(wtPath, 'add', 'feature.txt');
-    git(wtPath, 'commit', '-q', '-m', 'unintegrated feature commit');
-    const { fn, calls } = loadFinalizeAgentWorktree();
-    await fn('agent-x', wtPath, repo, 'main');
-    assert.ok(fs.existsSync(wtPath), 'a clean tree with un-integrated commits must still be preserved');
-    assert.equal(calls.length, 1, 'god must be informed once');
-  } finally { cleanup(repo, wtRoot, wtPath); }
-});
-
-test('t-2034: a CLEAN, fully-integrated agent worktree IS removed on teardown (no regression)', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    const { fn, calls } = loadFinalizeAgentWorktree();
-    await fn('agent-x', wtPath, repo, 'main');
-    assert.equal(fs.existsSync(wtPath), false, 'a clean, non-ahead worktree must still be removed — this is not a no-op gate');
-    assert.equal(calls.length, 0, 'god is not informed when nothing was preserved');
-  } finally { cleanup(repo, wtRoot, wtPath); }
-});
-
-test('t-2034 F1 (Jim\'s gate): a race-window write AFTER a false "clean" gate still survives — removeWorktree must not use --force', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    // Simulates exactly the window Jim measured: teardownPty's gate runs, reports
-    // clean (the real worktree WAS clean a moment ago) — but something (the agent,
-    // or a child it spawned) writes into the worktree between the gate check and
-    // the remove call, because kill() is not synchronous with the process actually
-    // stopping. The fake gate below reports "clean" no matter what; only a REAL,
-    // un-forced `git worktree remove` protects this agent's work now.
-    fs.writeFileSync(path.join(wtPath, 'written-after-gate.txt'), 'raced in after the gate said clean');
-    const fakeGate = async () => ({ keep: false, detail: 'fake: reported clean', branch: 'agent/agent-x' });
-    const { fn, calls } = loadFinalizeAgentWorktree({ worktreeHasUnintegratedWork: fakeGate });
-    await fn('agent-x', wtPath, repo, 'main');
-    assert.ok(fs.existsSync(wtPath), 'git itself must refuse the remove and the worktree must survive — a false "clean" gate must not be the only line of defense');
-    assert.equal(calls.length, 1, 'god must still be informed, exactly as the keep=true path informs');
-  } finally { cleanup(repo, wtRoot, wtPath); }
-});
-
-test('t-2034: when worktreeHasUnintegratedWork itself fails (fail-safe), the worktree is preserved', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    // git.ts's own gate already fails safe (ahead unknown → keep) when a query can't
-    // run; a bogus base branch makes rev-list fail, exercising that path end to end.
-    const { fn, calls } = loadFinalizeAgentWorktree();
-    await fn('agent-x', wtPath, repo, 'this-branch-does-not-exist');
-    assert.ok(fs.existsSync(wtPath), 'an unresolvable base branch must fail safe to PRESERVE, never to remove');
-    assert.equal(calls.length, 1);
-  } finally { cleanup(repo, wtRoot, wtPath); }
-});
-
-test('t-2034 F1: if removeWorktree itself refuses on a SAFE-looking path, it does not throw — and now DOES inform god (same as keep)', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    const { fn, calls } = loadFinalizeAgentWorktree({
-      removeWorktree: async () => ({ ok: false, error: 'boom' })
-    });
-    await assert.doesNotReject(fn('agent-x', wtPath, repo, 'main'));
-    // Jim's F1: a removeWorktree refusal on the gate's "safe" path is exactly the
-    // race-window case the gate cannot see — it must be treated as "unintegrated
-    // work found", not silently swallowed. Before the fix this asserted calls.length
-    // === 0 (log-and-move-on); that was the bug.
-    assert.equal(calls.length, 1, 'a removeWorktree refusal must preserve + inform god, same as the gate itself saying keep');
-    const [subject, body] = calls[0];
-    assert.match(subject, /agent-x/);
-    assert.match(body, /boom/);
-  } finally { cleanup(repo, wtRoot, wtPath); }
-});
-
 function makeWorker(over = {}) {
   return { workerId: 'worker-x', reqId: 'req-x', baseBranch: 'main', spawnedAt: Date.now(), ...over };
 }
 
-// ── Jim's re-gate, MK2: the worker path has the identical fix, but had no
-// behavioral test of its own (only finalizeAgentWorktree did) — closing that gap. ──
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
-test('t-2034 F1 (worker path, Jim\'s MK2): a race-window write AFTER a false "clean" gate still survives for a WORKER too', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    fs.writeFileSync(path.join(wtPath, 'written-after-gate.txt'), 'raced in after the gate said clean');
-    const fakeGate = async () => ({ keep: false, detail: 'fake: reported clean', branch: 'agent/agent-x' });
-    const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree({ worktreeHasUnintegratedWork: fakeGate });
-    await fn(wtPath, repo, makeWorker());
-    assert.ok(fs.existsSync(wtPath), 'git itself must refuse the remove and the worker worktree must survive');
-    assert.equal(calls.length, 1, 'god must be informed, exactly as the keep=true path informs');
-    assert.ok(preservedWorktrees.has(wtPath), 'a refused remove must register for the GC sweep, same as a real keep=true');
-  } finally { cleanup(repo, wtRoot, wtPath); }
+// ── finalizeAgentWorktree: the wrapping, against a FAKE backend ─────────────────
+
+test('t-2034: a releaseWorkspace result of preserved:true informs god and names the backend/path/branch/detail', async () => {
+  const backend = fakeBackend('git', {
+    releaseWorkspace: async () => ({ removed: false, preserved: true, detail: 'dirty=true, commitsAheadOf(...)=0' })
+  });
+  const ws = workspace();
+  const { fn, calls } = loadFinalizeAgentWorktree();
+  await fn('agent-x', backend, ws);
+  assert.equal(calls.length, 1, 'god must be informed exactly once');
+  const [subject, body] = calls[0];
+  assert.match(subject, /agent-x/);
+  assert.match(body, /agent-x/);
+  assert.match(body, /\(git\)/, 'must name which backend holds the workspace');
+  assert.match(body, new RegExp(ws.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(body, /agent\/agent-x/, 'must include the branch');
+  assert.match(body, /dirty=true/, 'must include the backend\'s own detail string');
+  assert.match(body, /worktree remove/, 'a git-backed preserved workspace gets the manual git remove hint');
 });
 
-test('t-2034 F1 (worker path): if removeWorktree itself refuses on a SAFE-looking path, it preserves + registers for GC, same as keep', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
-  try {
-    const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree({
-      removeWorktree: async () => ({ ok: false, error: 'boom' })
-    });
-    await assert.doesNotReject(fn(wtPath, repo, makeWorker()));
-    assert.equal(calls.length, 1, 'a removeWorktree refusal must preserve + inform god for a worker too');
-    assert.ok(preservedWorktrees.has(wtPath));
-  } finally { cleanup(repo, wtRoot, wtPath); }
+test('t-2034: a releaseWorkspace result of preserved:false/removed:true does NOT inform god (no regression)', async () => {
+  const backend = fakeBackend('git', {
+    releaseWorkspace: async () => ({ removed: true, preserved: false, detail: 'clean' })
+  });
+  const { fn, calls } = loadFinalizeAgentWorktree();
+  await fn('agent-x', backend, workspace());
+  assert.equal(calls.length, 0, 'a clean removal is silent — this is not a chatty gate');
 });
 
-test('t-2034: a worker worktree that IS cleanly removed still gets registered for the DEFERRED scratch-dir GC sweep (no regression)', async () => {
-  const { repo, wtRoot, wtPath } = await makeRepoWithWorktree();
+test('t-2034: an ASTRAL-backed preserved workspace does NOT get the git-specific remove hint', async () => {
+  const backend = fakeBackend('astral', {
+    releaseWorkspace: async () => ({ removed: false, preserved: true, detail: 'unverified checkpoint pending' })
+  });
+  const { fn, calls } = loadFinalizeAgentWorktree();
+  await fn('agent-x', backend, workspace({ backend: 'astral' }));
+  assert.equal(calls.length, 1);
+  const [, body] = calls[0];
+  assert.match(body, /\(astral\)/);
+  assert.doesNotMatch(body, /worktree remove/, 'the manual-reclaim hint is git-specific and must not appear for another backend');
+});
+
+test('t-2034: finalizeAgentWorktree never throws if releaseWorkspace itself throws — the workspace is left exactly as-is', async () => {
+  const backend = fakeBackend('git', { releaseWorkspace: async () => { throw new Error('backend exploded'); } });
+  const { fn, calls } = loadFinalizeAgentWorktree();
+  await assert.doesNotReject(fn('agent-x', backend, workspace()));
+  assert.equal(calls.length, 0, 'a thrown release is a log-and-move-on at this layer — the backend owns its own fail-safe semantics');
+});
+
+test('t-2034: finalizeAgentWorktree calls releaseWorkspace with an OpContext carrying the agentId', async () => {
+  let seen = null;
+  const backend = fakeBackend('git', {
+    releaseWorkspace: async (ws, ctx) => { seen = ctx; return { removed: true, preserved: false, detail: '' }; }
+  });
+  const { fn } = loadFinalizeAgentWorktree();
+  await fn('agent-x', backend, workspace());
+  assert.equal(seen.agentId, 'agent-x');
+  assert.equal(seen.actor, 'system');
+  assert.equal(typeof seen.opId, 'string');
+  assert.ok(seen.opId.length > 0);
+});
+
+// ── finalizeAgentWorktree: ONE real end-to-end sanity check, real git backend ───
+
+test('t-2034 (end-to-end): a DIRTY real workspace survives teardown through the real git backend — not force-removed', async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 't2034-repo-'));
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 't2034-wt-'));
   try {
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 'test@example.com');
+    git(repo, 'config', 'user.name', 'Test');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
+    const backend = createGitBackend({ worktreesRoot: wtRoot });
+    const ws = await backend.allocateWorkspace(
+      { repoPath: repo, isolate: true, slug: 'agent-x' },
+      { opId: 'op-1', agentId: 'agent-x', actor: 'system' }
+    );
+    fs.writeFileSync(path.join(ws.path, 'in-progress.txt'), 'uncommitted work');
+    const { fn, calls } = loadFinalizeAgentWorktree();
+    await fn('agent-x', backend, ws);
+    assert.ok(fs.existsSync(ws.path), 'the worktree directory must still exist — uncommitted work was not discarded');
+    assert.equal(calls.length, 1, 'god must be informed exactly once that the workspace was preserved');
+  } finally {
+    try { git(repo, 'worktree', 'remove', '--force', path.join(wtRoot, 'agent-x')); } catch { /* already gone or never created */ }
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(wtRoot, { recursive: true, force: true });
+  }
+});
+
+// ── finalizeWorkerWorktree: the wrapping, against a FAKE backend ────────────────
+
+test('t-2034 (worker): preserved:true registers for the GC sweep AND informs god, with the git-specific reclaim line', async () => {
+  const backend = fakeBackend('git', {
+    releaseWorkspace: async () => ({ removed: false, preserved: true, detail: 'dirty' })
+  });
+  const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree();
+  await fn(backend, workspace(), makeWorker());
+  assert.equal(calls.length, 1);
+  assert.ok(preservedWorktrees.has(workspace().path), 'must register for the GC sweep, same as a real keep=true');
+  const [, body] = calls[0];
+  assert.match(body, /lands in main/, 'the worker message still points at the base branch it will land in once merged');
+  assert.match(body, /worktree remove/);
+});
+
+test('t-2034 (worker): a clean removal (preserved:false/removed:true) still registers for the DEFERRED scratch-dir GC sweep (no regression)', async () => {
+  const backend = fakeBackend('git', {
+    releaseWorkspace: async () => ({ removed: true, preserved: false, detail: 'clean' })
+  });
+  const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree();
+  await fn(backend, workspace(), makeWorker());
+  assert.equal(calls.length, 0, 'a clean removal does not inform god');
+  assert.ok(preservedWorktrees.has(workspace().path), 'still registered — for the DEFERRED scratch-dir reclaim (the MemPalace-miner race), not because anything was preserved');
+});
+
+test('t-2034 (worker): an ASTRAL-backed preserved workspace does NOT get the git-specific reclaim line either', async () => {
+  const backend = fakeBackend('astral', {
+    releaseWorkspace: async () => ({ removed: false, preserved: true, detail: 'checkpoint pending' })
+  });
+  const { fn, calls } = loadFinalizeWorkerWorktree();
+  await fn(backend, workspace({ backend: 'astral' }), makeWorker());
+  assert.equal(calls.length, 1);
+  const [, body] = calls[0];
+  assert.doesNotMatch(body, /worktree remove/);
+});
+
+// ── finalizeWorkerWorktree: ONE real end-to-end sanity check, real git backend ──
+
+test('t-2034 (worker, end-to-end): a DIRTY real workspace survives teardown through the real git backend', async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 't2034-wrepo-'));
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 't2034-wwt-'));
+  try {
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 'test@example.com');
+    git(repo, 'config', 'user.name', 'Test');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
+    const backend = createGitBackend({ worktreesRoot: wtRoot });
+    const ws = await backend.allocateWorkspace(
+      { repoPath: repo, isolate: true, slug: 'worker-x' },
+      { opId: 'op-1', agentId: 'worker-x', actor: 'system' }
+    );
+    fs.writeFileSync(path.join(ws.path, 'wip.txt'), 'uncommitted');
     const { fn, calls, preservedWorktrees } = loadFinalizeWorkerWorktree();
-    await fn(wtPath, repo, makeWorker());
-    assert.equal(fs.existsSync(wtPath), false, 'a clean, non-ahead worktree must still be removed');
-    assert.equal(calls.length, 0, 'a clean removal does not inform god');
-    assert.ok(preservedWorktrees.has(wtPath), 'still registered — for the DEFERRED scratch-dir reclaim, not because anything was preserved');
-  } finally { cleanup(repo, wtRoot, wtPath); }
+    await fn(backend, ws, makeWorker());
+    assert.ok(fs.existsSync(ws.path));
+    assert.equal(calls.length, 1);
+    assert.ok(preservedWorktrees.has(ws.path));
+  } finally {
+    try { git(repo, 'worktree', 'remove', '--force', path.join(wtRoot, 'worker-x')); } catch { /* already gone */ }
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(wtRoot, { recursive: true, force: true });
+  }
 });
 
 // ── Wiring pins: the regression this card fixes is specifically that teardownPty's
-// normal-agent branch called `removeWorktree` DIRECTLY and unconditionally. ─────────────
-test('t-2034: teardownPty routes the worker path through finalizeWorkerWorktree and the normal-agent path through finalizeAgentWorktree — not a bare removeWorktree', () => {
+// normal-agent branch called `removeWorktree` DIRECTLY and unconditionally; t-2036
+// moved both paths onto `backend.releaseWorkspace`. ─────────────────────────────
+
+test('t-2034/t-2036: teardownPty routes BOTH paths through the backend each workspace was allocated with — never git.ts directly', () => {
   const teardown = fnText('teardownPty');
-  assert.match(teardown, /void finalizeWorkerWorktree\(wtPath, origCwd, worker\)/, 'the worker branch must still gate through finalizeWorkerWorktree');
-  assert.match(teardown, /void finalizeAgentWorktree\(id, wtPath, origCwd, baseBranch\)/, 'the normal-agent branch must gate through finalizeAgentWorktree, not call removeWorktree directly');
-  assert.doesNotMatch(
-    teardown.replace(/void finalizeAgentWorktree\(id, wtPath, origCwd, baseBranch\);/, ''),
-    /removeWorktree\(/,
-    'teardownPty itself must not call removeWorktree directly anymore — that bypassed the gate'
-  );
+  assert.match(teardown, /void finalizeWorkerWorktree\(scmEntry\.backend, scmEntry\.workspace, worker\)/, 'the worker branch must still gate through finalizeWorkerWorktree, now backend-generic');
+  assert.match(teardown, /void finalizeAgentWorktree\(id, scmEntry\.backend, scmEntry\.workspace\)/, 'the normal-agent branch must gate through finalizeAgentWorktree, now backend-generic');
+  assert.doesNotMatch(teardown, /removeWorktree\(/, 'teardownPty itself must never call removeWorktree directly — that bypassed the gate');
 });
 
-test('t-2034: the worktree base branch is tracked at spawn and cleared at teardown, alongside worktreePaths/worktreeOrigins', () => {
-  assert.match(SOURCE, /const worktreeBaseBranches = new Map<string, string>\(\);/);
-  assert.match(SOURCE, /worktreeBaseBranches\.set\(opts\.id, baseBranch\);/, 'must be recorded at the same spawn site that records worktreePaths/worktreeOrigins');
+test('t-2034/t-2036: the isolated workspace is tracked (scmWorkspaces) and cleared at teardown, alongside worktreePaths', () => {
+  assert.match(SOURCE, /const scmWorkspaces = new Map<string, \{ backend: SourceControlBackend; workspace: Workspace \}>\(\);/);
+  assert.match(SOURCE, /scmWorkspaces\.set\(opts\.id, \{ backend, workspace: ws \}\);/, 'must be recorded at the same spawn site that records worktreePaths');
   const teardown = fnText('teardownPty');
-  assert.match(teardown, /const baseBranch = worktreeBaseBranches\.get\(id\) \?\? 'main';/);
-  assert.match(teardown, /worktreeBaseBranches\.delete\(id\);/, 'must be cleared at teardown so a later id reuse never reads a stale branch');
+  assert.match(teardown, /const scmEntry = scmWorkspaces\.get\(id\);/);
+  assert.match(teardown, /scmWorkspaces\.delete\(id\);/, 'must be cleared at teardown so a later id reuse never reads a stale workspace');
 });
 
-test('t-2034: finalizeAgentWorktree never registers a normal agent worktree with the worker GC sweep (that would eventually delete its durable hive scratch dir)', () => {
+test('t-2034: finalizeAgentWorktree never registers a normal agent workspace with the worker GC sweep (that would eventually delete its durable hive scratch dir)', () => {
   const fn = fnText('finalizeAgentWorktree');
   assert.doesNotMatch(fn, /preservedWorktrees\.set/, 'a normal agent is not ephemeral — its memory/inbox must never be handed to removeWorkerScratch via the worker GC path');
   assert.doesNotMatch(fn, /removeWorkerScratch/);

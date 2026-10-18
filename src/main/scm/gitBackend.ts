@@ -132,10 +132,14 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
       return r;
     }
     const removed = await removeWorktree(ws.repoPath, ws.path);
-    const r: ReleaseResult = {
-      removed: removed.ok, preserved: false,
-      detail: removed.ok ? work.detail : (removed.error ?? 'removeWorktree failed')
-    };
+    // t-2034 F1 (Jim): removeWorktree (no --force) re-verifies atomically at
+    // remove time. A refusal here, even though the gate above just said "clean",
+    // means something wrote into the worktree in the race window between the two —
+    // the SAME "unintegrated work" case as `work.keep`, not a different failure
+    // mode. Treat it as preserved, never as a silent no-op.
+    const r: ReleaseResult = removed.ok
+      ? { removed: true, preserved: false, detail: work.detail }
+      : { removed: false, preserved: true, detail: removed.error ?? 'removeWorktree failed' };
     logResult(r);
     return r;
   }
