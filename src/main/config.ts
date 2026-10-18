@@ -301,11 +301,14 @@ export interface HarnessConfig {
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
   knowledgeGraph?: KnowledgeGraphConfig;
-  /** t-2033 (ASTRAL adapter, stage 1): which source-control backend new workspaces
+  /** t-2033/t-2036 (ASTRAL adapter): which source-control backend new workspaces
    *  use. Default 'git' = today's behaviour, unchanged. 'astral'/'auto' only do
-   *  anything once an ASTRAL package is actually installed (src/main/scm/select.ts) —
-   *  this field alone never pulls in a dependency. */
-  sourceControl?: { mode: BackendMode };
+   *  anything once an ASTRAL package is actually loadable (src/main/scm/select.ts) —
+   *  this field alone never pulls in a dependency. `astralModulePath` points at a
+   *  local, un-published ASTRAL build (e.g. `~/Escritorio/ASTRAL/dist/index.js`);
+   *  unset tries the real package name (`astral-scm`) as a bare specifier, which
+   *  only resolves if something actually installed or linked it. */
+  sourceControl?: { mode: BackendMode; astralModulePath?: string };
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
   notifications?: boolean;
   /** Opt-in "strong keep-alive": while ≥1 agent PTY is live, escalate the power

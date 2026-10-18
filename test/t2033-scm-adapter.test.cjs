@@ -7,9 +7,10 @@
  * invents a fallback the way t-2016/t-2029 both had to fix elsewhere.
  *
  * All of this runs against REAL throwaway git repos — no app, no window, no mocked
- * git.ts. `astral` mode is exercised against the GENUINE absence of `@astral/core`
- * in this repo (nothing to stub: `import('@astral/core')` really does reject here),
- * plus a tiny real fixture module (loaded via a real dynamic import by its absolute
+ * git.ts. `astral` mode is exercised against the GENUINE absence of the real package
+ * (`astral-scm`, t-2032) from this repo's node_modules (nothing to stub: `import('astral-scm')`
+ * really does reject here), plus a tiny real fixture module mirroring its real export
+ * shape (a class `AstralBackend`) — loaded via a real dynamic import by its absolute
  * path — a plain path, not a `file://` URL: this harness's `ts.transpileModule`
  * compiles `import()` down to `require()`, which does not understand file:// URLs,
  * and a plain absolute path is exactly what both `require()` and the real runtime's
@@ -126,6 +127,17 @@ test('t-2033: allocateWorkspace on a non-repo path fails with not-a-repo, not a 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('t-2033/t-2036 N2: allocateWorkspace with an already-aborted signal refuses BEFORE creating anything, like ASTRAL\'s own adapter does', () => withRepo(async (repo, wtRoot) => {
+  const controller = new AbortController();
+  controller.abort();
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  await assert.rejects(
+    backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx({ signal: controller.signal })),
+    (e) => e instanceof ScmError && e.code === 'interrupted'
+  );
+  assert.equal(fs.existsSync(path.join(wtRoot, 'agent-x')), false, 'nothing must be created once the signal was already aborted');
+}));
+
 test('t-2033: every allocateWorkspace call logs exactly one kind:scm/op:allocate event, success or failure', () => withRepo(async (repo, wtRoot) => {
   const events = [];
   const backend = createGitBackend({ worktreesRoot: wtRoot, log: (e) => events.push(e) });
@@ -209,7 +221,7 @@ test("t-2033: select('git', …) returns the git backend untouched — identical
   assert.equal(wsDirect.baseCommit, wsViaSelect.baseCommit);
 }));
 
-// ── select(): 'auto'/'astral' against the GENUINE absence of @astral/core ──────
+// ── select(): 'auto'/'astral' against the GENUINE absence of astral-scm ────────
 
 test("t-2033: select('auto', …) with astral genuinely not installed falls back to git, logged, never throws", () => withRepo(async (repo) => {
   const events = [];
@@ -229,7 +241,7 @@ test("t-2033: select('astral', …) with astral genuinely not installed is an AC
   const events = [];
   await assert.rejects(
     selectBackend('astral', repo, { log: (e) => events.push(e) }),
-    (e) => e instanceof ScmError && e.code === 'unavailable' && /astral unavailable/.test(e.message) && /@astral\/core/.test(e.message)
+    (e) => e instanceof ScmError && e.code === 'unavailable' && /astral unavailable/.test(e.message) && /astral-scm/.test(e.message)
   );
   assert.equal(events.length, 1);
   assert.equal(events[0].ok, false);
@@ -239,24 +251,29 @@ test("t-2033: select('astral', …) with astral genuinely not installed is an AC
 
 // ── select(): a REAL (fixture) astral module, to prove the happy path isn't just theoretical ──
 
+/** Mirrors the REAL astral-scm package's export shape (a class `AstralBackend`,
+ *  constructed `new AstralBackend(storeDir)`) — not a factory function. Matched
+ *  against ~/Escritorio/ASTRAL/src/index.ts's real export, t-2036. */
 function astralFixturePath(dir, overrides = {}) {
   const file = path.join(dir, 'astral-fixture.cjs');
   const body = `
-    module.exports.createAstralBackend = async () => ({
-      id: 'astral',
+    class AstralBackend {
+      constructor(storeDir) { this.id = 'astral'; this.storeDir = storeDir; }
       async health(repoPath) {
+        ${overrides.healthThrows ? "throw new Error('health exploded');" : ''}
         return {
           backend: 'astral', ok: ${overrides.ok !== false}, contractVersion: ${overrides.contractVersion ?? SCM_CONTRACT_VERSION},
           repo: { path: repoPath, isRepo: true, compatible: ${overrides.compatible !== false}, reasons: ${JSON.stringify(overrides.reasons ?? [])} },
           capabilities: { checkpoints: true, cuts: true, provenance: true, publish: false }
         };
-      },
+      }
       async allocateWorkspace(req) {
         return { workspaceId: 'astral:' + req.slug, backend: 'astral', path: req.repoPath, repoPath: req.repoPath, baseCommit: 'deadbeef', isolated: req.isolate };
-      },
-      async releaseWorkspace() { return { removed: false, preserved: true, detail: 'fixture' }; },
+      }
+      async releaseWorkspace() { return { removed: false, preserved: true, detail: 'fixture' }; }
       async status() { return { workspaceId: 'x', backend: 'astral', dirty: false, aheadOfBase: 0, preserved: false, pending: [] }; }
-    });
+    }
+    module.exports.AstralBackend = AstralBackend;
   `;
   fs.writeFileSync(file, body, 'utf8');
   return file;
@@ -304,6 +321,30 @@ test("t-2033: select('auto', …) with the SAME incompatible fixture falls back 
     const { backend, fallback } = await selectBackend('auto', repo, { astralModule: url });
     assert.equal(backend.id, 'git');
     assert.match(fallback, /no worktree support/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+// ── select(): N1 (angela's t-2033 review, closed in t-2036) — a THIRD-PARTY
+// health() that throws instead of reporting must never crash select() itself. ──
+
+test("t-2033/t-2036 N1: select('auto', …) with a fixture whose health() THROWS falls back to git instead of crashing", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture5-'));
+  try {
+    const modPath = astralFixturePath(dir, { healthThrows: true });
+    const { backend, fallback } = await selectBackend('auto', repo, { astralModule: modPath });
+    assert.equal(backend.id, 'git');
+    assert.match(fallback, /health\(\) threw/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2033/t-2036 N1: select('astral', …) with a fixture whose health() THROWS raises a ScmError, not the raw Error", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture6-'));
+  try {
+    const modPath = astralFixturePath(dir, { healthThrows: true });
+    await assert.rejects(
+      selectBackend('astral', repo, { astralModule: modPath }),
+      (e) => e instanceof ScmError && e.code === 'incompatible' && /health\(\) threw/.test(e.message)
+    );
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 

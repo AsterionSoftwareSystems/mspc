@@ -62,6 +62,11 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
       });
     };
     try {
+      // N2 (angela's t-2033 review, closed here): respect OpContext.signal the same
+      // way ASTRAL's own adapter does — cancel BEFORE any mutation, never halfway.
+      if (ctx.signal?.aborted) {
+        throw new ScmError('interrupted', 'aborted before any mutation', ctx.opId);
+      }
       if (!(await isRepo(req.repoPath))) {
         throw new ScmError('not-a-repo', `${req.repoPath} is not a git repository`, ctx.opId, false);
       }
