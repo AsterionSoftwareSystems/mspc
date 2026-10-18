@@ -36,9 +36,15 @@ All notable changes to this project are documented here. The format is based on
   sin cambiar su comportamiento, y un `select(git|astral|auto)` que elige el backend UNA sola
   vez y nunca lo cambia a mitad de camino). El modo por defecto sigue siendo `git` — ningún
   comportamiento cambia para nadie que no lo pida. ASTRAL se carga sólo si está instalado (un
-  import dinámico opcional, nunca una dependencia del paquete); hoy no hay ningún paquete
-  ASTRAL instalado, así que pedir el modo `astral` da un error accionable (dice qué paquete
-  buscó) y el modo `auto` cae a `git`, registrado en el log. Sin UI nueva. (t-2033, Kevin).
+  import dinámico opcional, nunca una dependencia del paquete); si no está presente, pedir el
+  modo `astral` da un error accionable (dice qué paquete buscó) y el modo `auto` cae a `git`,
+  registrado en el log. Sin UI nueva. (t-2033, Kevin).
+- Ese adaptador ya está cableado: cuando un agente aislado o un worker arranca, MSPC elige el
+  backend (git por defecto, configurable) y asigna el workspace a través de él — el camino
+  `git` sigue siendo exactamente el de siempre (mismo gate de t-2034 incluido, ahora dentro del
+  adaptador). El evento `kind:"scm"` de cada asignación/liberación llega al log del hive, con el
+  modo y el motivo de cualquier caída a `git` incluidos; la tarjeta de un worker (`HiveTask.scm`)
+  queda enlazada cuando el pedido de spawn corresponde a una tarjeta real. (t-2036, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -70,9 +76,15 @@ All notable changes to this project are documented here. The format is based on
   behaviour change, and a `select(git|astral|auto)` that picks the backend ONCE and never
   switches mid-flight). The default mode stays `git` — nobody's behaviour changes unless they
   opt in. ASTRAL loads only if it's actually installed (an optional dynamic import, never a
-  package dependency); no ASTRAL package exists yet, so requesting `astral` mode today gives
-  an actionable error (names the package it looked for) and `auto` falls back to `git`, logged.
-  No new UI. (t-2033, Kevin).
+  package dependency); when it isn't present, requesting `astral` mode gives an actionable
+  error (names the package it looked for) and `auto` falls back to `git`, logged. No new UI.
+  (t-2033, Kevin).
+- That adapter is now wired in: when an isolated agent or a worker starts, MSPC picks the
+  backend (git by default, configurable) and allocates its workspace through it — the `git`
+  path is exactly the same as always (t-2034's gate included, now living inside the adapter).
+  Every allocation/release's `kind: "scm"` event reaches the hive log, carrying the mode and
+  the reason for any fallback to `git`; a worker's card (`HiveTask.scm`) gets linked when its
+  spawn request happens to correspond to a real card. (t-2036, Kevin).
 
 ## [0.4.676] — 2026-10-10
 
