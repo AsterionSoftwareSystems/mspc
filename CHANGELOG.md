@@ -44,7 +44,10 @@ All notable changes to this project are documented here. The format is based on
   `git` sigue siendo exactamente el de siempre (mismo gate de t-2034 incluido, ahora dentro del
   adaptador). El evento `kind:"scm"` de cada asignación/liberación llega al log del hive, con el
   modo y el motivo de cualquier caída a `git` incluidos; la tarjeta de un worker (`HiveTask.scm`)
-  queda enlazada cuando el pedido de spawn corresponde a una tarjeta real. (t-2036, Kevin).
+  queda enlazada cuando el pedido de spawn corresponde a una tarjeta real. Si se pidió el modo
+  `astral` puntualmente y no se puede entregar, el agente NO arranca en el cwd compartido sin
+  aislar — el spawn falla con una tarjeta accionable que dice qué falta y cómo arreglarlo; los
+  modos `git`/`auto` no cambian. (t-2036, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -84,7 +87,10 @@ All notable changes to this project are documented here. The format is based on
   path is exactly the same as always (t-2034's gate included, now living inside the adapter).
   Every allocation/release's `kind: "scm"` event reaches the hive log, carrying the mode and
   the reason for any fallback to `git`; a worker's card (`HiveTask.scm`) gets linked when its
-  spawn request happens to correspond to a real card. (t-2036, Kevin).
+  spawn request happens to correspond to a real card. If `astral` mode was asked for
+  specifically and can't be delivered, the agent does NOT start in the shared, un-isolated cwd
+  instead — the spawn fails with an actionable card naming what's missing and how to fix it;
+  `git`/`auto` are unchanged. (t-2036, Kevin).
 
 ## [0.4.676] — 2026-10-10
 
