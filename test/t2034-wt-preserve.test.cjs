@@ -294,3 +294,53 @@ test('t-2034: finalizeAgentWorktree never registers a normal agent workspace wit
   assert.doesNotMatch(fn, /preservedWorktrees\.set/, 'a normal agent is not ephemeral — its memory/inbox must never be handed to removeWorkerScratch via the worker GC path');
   assert.doesNotMatch(fn, /removeWorkerScratch/);
 });
+
+// ── scmSelectOptions (Kelly's N5): the git backend's OWN log events must reach
+// hive.appendLog too (not just select()'s own 'select' event), enriched with the
+// mode it was resolved under and the fallback reason once one is known. ─────────
+
+function loadScmSelectOptions() {
+  const calls = [];
+  const context = createIndexContext({
+    hive: { appendLog: (e) => calls.push(e) },
+    readConfig: () => ({}),
+    app: { getPath: () => '/fake/userData' },
+    expandTilde: (p) => p,
+    join: (...parts) => parts.join('/'),
+    console,
+    __ref: {}
+  });
+  vm.runInContext(transpile(fnText('scmSelectOptions')) + '\n__ref.fn = scmSelectOptions;', context);
+  assert.equal(typeof context.__ref.fn, 'function', 'scmSelectOptions must still be a function declaration');
+  return { fn: context.__ref.fn, calls };
+}
+
+test("t-2034/t-2036 N5: the git backend's own log events reach hive.appendLog (not just select()'s), tagged with mode", () => {
+  const { fn, calls } = loadScmSelectOptions();
+  const { opts } = fn('auto');
+  opts.git.log({ kind: 'scm', op: 'allocate' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].mode, 'auto');
+  assert.equal(calls[0].op, 'allocate');
+  assert.equal('fallback' in calls[0], false, 'no fallback has been set yet — must not appear as undefined/null noise');
+});
+
+test("t-2034/t-2036 N5: once setFallback() runs (right after selectBackend() resolves), LATER backend log events are enriched with it too", () => {
+  const { fn, calls } = loadScmSelectOptions();
+  const { opts, setFallback } = fn('auto');
+  setFallback('astral unavailable: package not found');
+  opts.git.log({ kind: 'scm', op: 'release' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].mode, 'auto');
+  assert.equal(calls[0].fallback, 'astral unavailable: package not found');
+});
+
+test("t-2034/t-2036 N5: select()'s own event, which already carries mode/fallback directly, is never overwritten by the enrichment merge", () => {
+  const { fn, calls } = loadScmSelectOptions();
+  const { opts, setFallback } = fn('auto');
+  setFallback('astral unavailable: package not found');
+  // select() logs ITS OWN event with explicit mode/fallback fields already set —
+  // the merge order in scmSelectOptions must let those win over the injected ones.
+  opts.log({ kind: 'scm', op: 'select', backend: 'git', mode: 'auto', fallback: 'a DIFFERENT, more specific reason' });
+  assert.equal(calls[0].fallback, 'a DIFFERENT, more specific reason');
+});

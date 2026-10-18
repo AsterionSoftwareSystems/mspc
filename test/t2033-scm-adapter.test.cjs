@@ -29,7 +29,7 @@ const loadTs = require('./load-ts.cjs');
 const { createGitBackend } = loadTs('src/main/scm/gitBackend.ts');
 const { selectBackend } = loadTs('src/main/scm/select.ts');
 const { ScmError, SCM_CONTRACT_VERSION } = loadTs('src/main/scm/types.ts');
-const { resolveRev, agentBranchFor } = loadTs('src/main/git.ts');
+const { resolveRev, agentBranchFor, addWorktree } = loadTs('src/main/git.ts');
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 const ctx = (over = {}) => ({ opId: 'op-1', agentId: 'agent-x', actor: 'agent', ...over });
@@ -99,6 +99,23 @@ test('t-2033: allocateWorkspace(isolate:true) creates a REAL worktree, same bran
   assert.equal(git(ws.path, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), ws.branch, 'the worktree must actually be checked out on that branch');
   const realHead = await resolveRev(repo, 'HEAD');
   assert.equal(ws.baseCommit, realHead);
+}));
+
+test("t-2033 (Kelly's gate, N4): when addWorktree falls back to checking out the base branch directly (agent/<slug> already exists), ws.branch reports what's REALLY checked out, not the intended name", () => withRepo(async (repo, wtRoot) => {
+  // A base ref that is NOT checked out anywhere else, so addWorktree's fallback
+  // (`worktree add <path> <baseBranch>`, no -b) succeeds by checking it out
+  // directly rather than failing with "already used by worktree".
+  git(repo, 'branch', 'rel');
+  const slug = 'agent-x';
+  const wtPath = path.join(wtRoot, slug);
+  // Pre-create the branch addWorktree would have wanted for a FRESH allocation,
+  // forcing it down the fallback path on the real call below.
+  git(repo, 'worktree', 'add', path.join(wtRoot, 'throwaway'), '-b', agentBranchFor(wtPath), 'main');
+  git(repo, 'worktree', 'remove', '--force', path.join(wtRoot, 'throwaway'));
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, baseRef: 'rel', isolate: true, slug }, ctx());
+  assert.equal(git(ws.path, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'rel', 'addWorktree really did fall back to checking out rel directly');
+  assert.equal(ws.branch, 'rel', 'Workspace.branch must report reality (getBranch), not the agent/<slug> name that was never actually checked out');
 }));
 
 test('t-2033: allocateWorkspace(isolate:true) without a configured worktreesRoot is an actionable error, not a silent fallback', () => withRepo(async (repo) => {
@@ -199,7 +216,33 @@ test('t-2033: releaseWorkspace is a no-op for a NON-isolated workspace — it mu
   assert.ok(fs.existsSync(repo), 'the shared repo itself must still exist');
 }));
 
+test("t-2033 (Kelly's gate, K2): the !ws.isolated guard matters for real — a non-isolated repoPath pointing at a LINKED worktree must survive releaseWorkspace", () => withRepo(async (repo, wtRoot) => {
+  // Kelly's point: the MAIN worktree can't be `git worktree remove`'d even with
+  // --force, so a non-isolated test fixture rooted at the main repo can't tell
+  // the guard apart from git's own refusal. A LINKED worktree (our own wt-kevin
+  // is exactly this shape) has no such protection — if the `!ws.isolated` guard
+  // were ever removed, a clean+integrated one would be genuinely deleted.
+  const linkedPath = path.join(wtRoot, 'linked');
+  const added = await addWorktree(repo, linkedPath, 'main');
+  assert.ok(added.ok, `addWorktree must succeed: ${added.error}`);
+  const backend = createGitBackend();
+  const ws = { workspaceId: linkedPath, backend: 'git', path: linkedPath, repoPath: linkedPath, baseCommit: await resolveRev(linkedPath, 'HEAD'), isolated: false };
+  const r = await backend.releaseWorkspace(ws, ctx());
+  assert.equal(r.removed, false);
+  assert.equal(r.preserved, false);
+  assert.ok(fs.existsSync(linkedPath), 'a non-isolated linked worktree must survive — the guard is the ONLY thing stopping it from being deleted');
+}));
+
 // ── gitBackend: status() ─────────────────────────────────────────────────────────
+
+test("t-2033 (Kelly's gate, K3): status() never reports preserved:true for a non-isolated workspace, even when the SAME dirty-tree gate would say keep for an isolated one", () => withRepo(async (repo) => {
+  const backend = createGitBackend();
+  fs.writeFileSync(path.join(repo, 'wip.txt'), 'uncommitted');
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'agent-x' }, ctx());
+  const s = await backend.status(ws);
+  assert.equal(s.dirty, true, 'the tree genuinely is dirty');
+  assert.equal(s.preserved, false, 'a non-isolated workspace has no worktree of its own to preserve — dirty is not the same question');
+}));
 
 test('t-2033: status() reports aheadOfBase as null (not 0) when the query genuinely cannot answer', () => withRepo(async (repo, wtRoot) => {
   const backend = createGitBackend({ worktreesRoot: wtRoot });
@@ -304,6 +347,17 @@ test("t-2033: select('astral', …) uses a REAL healthy fixture backend when one
     assert.equal(fallback, undefined);
     const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'x' }, ctx());
     assert.equal(ws.backend, 'astral');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2033 (Kelly's gate, K5): select('astral', …) with health() reporting ok:false must still be refused, even though version matches and compatible:true", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture-k5-'));
+  try {
+    const modPath = astralFixturePath(dir, { ok: false });
+    await assert.rejects(
+      selectBackend('astral', repo, { astralModule: modPath }),
+      (e) => e instanceof ScmError && e.code === 'incompatible' && /not ok/.test(e.message)
+    );
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 

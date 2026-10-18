@@ -97,9 +97,17 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
       if (!added.ok) {
         throw new ScmError('internal', added.error ?? 'git worktree add failed', ctx.opId);
       }
+      // Kelly's N4: addWorktree's OWN fallback (the intended agent/<slug> branch
+      // already exists) checks out baseBranch directly instead — reporting
+      // agentBranchFor(wtPath) here regardless would claim a branch the worktree
+      // was never actually put on. Ask git what it REALLY checked out; the
+      // intended name is only a fallback for the (should-never-happen) case where
+      // that query itself fails.
+      const realBranch = await getBranch(wtPath);
+      const branch = 'current' in realBranch && realBranch.current ? realBranch.current : agentBranchFor(wtPath);
       const ws: Workspace = {
         workspaceId: wtPath, backend: ID, path: wtPath, repoPath: req.repoPath,
-        baseCommit, branch: agentBranchFor(wtPath), isolated: true
+        baseCommit, branch, isolated: true
       };
       logResult(ws);
       return ws;

@@ -857,15 +857,31 @@ function informGod(subject: string, body: string, slack?: { channel: string; thr
  *  under this app's userData, never inside the hive repo or any project repo —
  *  Jim's t-2031 audit §5), the configured ASTRAL module override if any, and the
  *  `kind: 'scm'` logger. Read fresh each call so a config change takes effect on
- *  the next spawn without a restart. */
-function scmSelectOptions(): import('./scm/select').SelectOptions {
+ *  the next spawn without a restart.
+ *
+ *  Kelly's N5 (t-2033 gate): §4.3 says every `scm` event carries `mode` and
+ *  `fallback` — but a backend (git or astral) has no idea which mode or fallback
+ *  reason it was selected under, by design (it is select-agnostic). The SAME log
+ *  function is handed to both `select()` itself (as the top-level `log`) and to
+ *  the chosen backend (as `git: { log }`), closing over `mode` (known by the
+ *  caller up front) and a mutable `fallback` box this returns a setter for — the
+ *  caller fills it in right after `selectBackend()` resolves, BEFORE any
+ *  allocate/release call reaches the backend, so every one of ITS OWN events is
+ *  enriched too, not just select's own 'select' op (whose event already carries
+ *  both fields directly and is never overwritten by the merge below). */
+function scmSelectOptions(mode: BackendMode): { opts: import('./scm/select').SelectOptions; setFallback: (fallback: string | undefined) => void } {
   const cfg = readConfig();
-  return {
-    git: { worktreesRoot: join(cfg.harnessHome ?? app.getPath('userData'), 'worktrees') },
+  const box: { fallback?: string } = {};
+  const log = (e: Record<string, unknown>): void => {
+    try { hive.appendLog({ mode, ...(box.fallback !== undefined ? { fallback: box.fallback } : {}), ...e }); } catch { /* best-effort */ }
+  };
+  const opts: import('./scm/select').SelectOptions = {
+    git: { worktreesRoot: join(cfg.harnessHome ?? app.getPath('userData'), 'worktrees'), log },
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
     astralStoreDir: join(app.getPath('userData'), 'astral'),
-    log: (e) => { try { hive.appendLog(e); } catch { /* best-effort */ } }
+    log
   };
+  return { opts, setFallback: (fallback) => { box.fallback = fallback; } };
 }
 
 /** Gated workspace teardown for an ephemeral worker: release it through the SAME
@@ -3513,7 +3529,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // that this slugify leaves intact.
       const seg = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
       const mode = readConfig().sourceControl?.mode ?? 'git';
-      const { backend, fallback } = await selectBackend(mode, origCwd, scmSelectOptions());
+      const { opts: selectOpts, setFallback } = scmSelectOptions(mode);
+      const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
+      setFallback(fallback);
       if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);
       const ws = await backend.allocateWorkspace(
         { repoPath: origCwd, isolate: true, slug: seg },
