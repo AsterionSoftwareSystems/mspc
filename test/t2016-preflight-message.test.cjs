@@ -20,7 +20,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { planMissingCliMessage, missingCliCard, stripAnsi, lastOutputLines, CLAUDE_NPM_NOTE } = loadTs('src/main/enginePreflight.ts');
+const { planMissingCliMessage, missingCliCard, stripAnsi, lastOutputLines, CLAUDE_NPM_NOTE, scmAstralUnavailableCard } = loadTs('src/main/enginePreflight.ts');
 
 // ---- the missing-CLI plan: which CLI, install steps per OS, login ----
 
@@ -107,6 +107,22 @@ test('missingCliCard omits the Docs line when the preset has none', () => {
   const plan = planMissingCliMessage({ bin: 'myagent', provider: 'custom', platform: 'linux', nodeUsable: true });
   const card = missingCliCard((k, v) => `${k}:${v?.command ?? v?.cli ?? ''}`, plan);
   assert.ok(!card.includes('Docs:'), card);
+});
+
+// ---- t-2036 (Kelly's gate, N6): scmAstralUnavailableCard — the fail-closed card
+// when mode:'astral' can't be delivered. Unlike missingCliCard, there is no
+// "steps" ladder here (nothing OS/provider-specific to pick between); all three
+// lines are localized frame sentences, including the fix line. ----
+
+test('scmAstralUnavailableCard frames the real reason through t(), including the fix line', () => {
+  const seen = [];
+  const t = (key, vars) => { seen.push([key, vars]); return `${key}=${JSON.stringify(vars)}`; };
+  const card = scmAstralUnavailableCard(t, { agentId: 'Agent 7', reason: 'astral unavailable: package not found ("astral-scm")' });
+  assert.deepEqual(seen[0], ['mainUi.scmAstralUnavailableHeader', { agent: 'Agent 7' }]);
+  assert.deepEqual(seen[1], ['mainUi.scmAstralUnavailableDetail', { reason: 'astral unavailable: package not found ("astral-scm")' }]);
+  assert.deepEqual(seen[2], ['mainUi.scmAstralUnavailableFix', undefined]);
+  assert.equal(seen.length, 3, 'every line of this card is localized — there is no ladder of literal, untranslated steps here');
+  assert.ok(card.includes('mainUi.scmAstralUnavailableFix='), 'the fix line must actually be IN the card text, not just computed and discarded');
 });
 
 // ---- the failed-start detail: last lines of a dead PTY's merged output ----
