@@ -48,6 +48,12 @@ All notable changes to this project are documented here. The format is based on
   `astral` puntualmente y no se puede entregar, el agente NO arranca en el cwd compartido sin
   aislar — el spawn falla con una tarjeta accionable que dice qué falta y cómo arreglarlo; los
   modos `git`/`auto` no cambian. (t-2036, Kevin).
+- Ese fail-closed del modo `astral` tenía un agujero: si el cwd NO era un repo git en
+  absoluto, el chequeo entero se saltaba (incluido el fail-closed) y el agente arrancaba igual
+  en el cwd compartido, sin aislar — el único caso que el guardia anterior no veía. Ahora un
+  cwd sin repo también cuenta como motivo para fallar cerrado cuando se pidió `astral`
+  puntualmente; los modos `git`/`auto` siguen exactamente igual (seguir sin intentar aislar en
+  un cwd sin repo, sin ninguna línea nueva en el log) (t-2042, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -91,6 +97,11 @@ All notable changes to this project are documented here. The format is based on
   specifically and can't be delivered, the agent does NOT start in the shared, un-isolated cwd
   instead — the spawn fails with an actionable card naming what's missing and how to fix it;
   `git`/`auto` are unchanged. (t-2036, Kevin).
+- That `astral` fail-closed guard had a gap: a cwd that wasn't a git repository AT ALL used to
+  skip the whole check (fail-closed included), so the agent still started on the shared,
+  un-isolated cwd — the one case the earlier guard never saw. A non-repo cwd now also fails
+  closed when `astral` was requested specifically; `git`/`auto` are unchanged (still no
+  isolation attempted outside a repo, no new log line either) (t-2042, Kevin).
 
 ## [0.4.676] — 2026-10-10
 

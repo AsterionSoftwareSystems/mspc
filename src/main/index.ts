@@ -3524,51 +3524,66 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // `isolate:true` recipe spawned against an already-existing worktree path would
   // make allocateWorkspace below conflict (path/branch exists) and fall back to the
   // base cwd — reuse-existing-worktree handling here is the follow-up.
-  if (opts.isolate === true && await isRepo(opts.cwd)) {
+  if (opts.isolate === true) {
     const origCwd = opts.cwd;
     const agentId = opts.hive?.id ?? opts.id;
     const mode = readConfig().sourceControl?.mode ?? 'git';
-    try {
-      // Renderer-supplied (validated only as a string). Slugified so a crafted id
-      // can't inject path separators; the git backend re-checks containment itself
-      // (safeJoin against its own worktreesRoot) — defends against a bare '..'
-      // that this slugify leaves intact.
-      const seg = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
-      const { opts: selectOpts, setFallback } = scmSelectOptions(mode, origCwd);
-      const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
-      setFallback(fallback);
-      if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);
-      const ws = await backend.allocateWorkspace(
-        { repoPath: origCwd, isolate: true, slug: seg },
-        { opId: randomUUID(), agentId, actor: 'system' }
-      );
-      opts.cwd = ws.path;
-      worktreePaths.set(opts.id, ws.path);
-      scmWorkspaces.set(opts.id, { backend, workspace: ws, mode, fallback });
-    } catch (e) {
-      // t-2036 (god's W1, from angela's review): 'git'/'auto' keep the pre-existing
-      // best-effort posture — a failure here falls back to the shared cwd rather
-      // than blocking the spawn. 'astral' was asked for EXPLICITLY (not a default),
-      // so failing all the way open to an UN-isolated shared cwd would silently
-      // give up exactly the guarantee the operator asked for. Fail the spawn
-      // closed instead, with an actionable card naming what's missing and how to
-      // fix it — never a bare, unexplained "spawn failed".
-      if (mode === 'astral') {
-        const reason = e instanceof Error ? e.message : String(e);
-        if (opts.hive?.id) {
-          try {
-            const name = hive.registry().agents[agentId]?.name ?? agentId;
-            hive.markDegraded({
-              agentId, name, reason: 'scm-astral-unavailable',
-              message: scmAstralUnavailableCard(mainT, { agentId: name, reason })
-            });
-          } catch (markErr) { console.error('[hive] markDegraded (scm-astral-unavailable) failed:', markErr); }
+    const repoHere = await isRepo(origCwd);
+    // t-2042 (Kelly's N7, t-2036 follow-up): this used to be a single condition,
+    // `opts.isolate === true && await isRepo(opts.cwd)`, so a non-repo cwd skipped
+    // the whole block — mode:'astral' spawned on the shared cwd exactly like
+    // 'git'/'auto' always have, the one case W1's fail-closed guard below never
+    // saw. 'astral' means "never a shared cwd", full stop, so it has to reach that
+    // SAME guard even when there's no repo at all. 'git'/'auto' + non-repo is
+    // UNCHANGED: still skip entirely, no try/catch entered, no log line — the
+    // same silent, intentional no-op as before (isolation simply isn't attempted
+    // outside a repo for those modes).
+    if (repoHere || mode === 'astral') {
+      try {
+        if (!repoHere) {
+          throw new Error('cwd is not a git repository (ASTRAL requires one to manage workspaces)');
         }
-        analytics.track('agent_spawn_failed', { provider, reason: 'scm_astral_unavailable' });
-        syncKeepAwake();
-        return { ok: false, error: `ASTRAL backend requested but unavailable: ${reason}` };
+        // Renderer-supplied (validated only as a string). Slugified so a crafted id
+        // can't inject path separators; the git backend re-checks containment itself
+        // (safeJoin against its own worktreesRoot) — defends against a bare '..'
+        // that this slugify leaves intact.
+        const seg = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
+        const { opts: selectOpts, setFallback } = scmSelectOptions(mode, origCwd);
+        const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
+        setFallback(fallback);
+        if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);
+        const ws = await backend.allocateWorkspace(
+          { repoPath: origCwd, isolate: true, slug: seg },
+          { opId: randomUUID(), agentId, actor: 'system' }
+        );
+        opts.cwd = ws.path;
+        worktreePaths.set(opts.id, ws.path);
+        scmWorkspaces.set(opts.id, { backend, workspace: ws, mode, fallback });
+      } catch (e) {
+        // t-2036 (god's W1, from angela's review): 'git'/'auto' keep the pre-existing
+        // best-effort posture — a failure here falls back to the shared cwd rather
+        // than blocking the spawn. 'astral' was asked for EXPLICITLY (not a default),
+        // so failing all the way open to an UN-isolated shared cwd would silently
+        // give up exactly the guarantee the operator asked for. Fail the spawn
+        // closed instead, with an actionable card naming what's missing and how to
+        // fix it — never a bare, unexplained "spawn failed".
+        if (mode === 'astral') {
+          const reason = e instanceof Error ? e.message : String(e);
+          if (opts.hive?.id) {
+            try {
+              const name = hive.registry().agents[agentId]?.name ?? agentId;
+              hive.markDegraded({
+                agentId, name, reason: 'scm-astral-unavailable',
+                message: scmAstralUnavailableCard(mainT, { agentId: name, reason })
+              });
+            } catch (markErr) { console.error('[hive] markDegraded (scm-astral-unavailable) failed:', markErr); }
+          }
+          analytics.track('agent_spawn_failed', { provider, reason: 'scm_astral_unavailable' });
+          syncKeepAwake();
+          return { ok: false, error: `ASTRAL backend requested but unavailable: ${reason}` };
+        }
+        console.error('[worktree] isolation failed:', e);
       }
-      console.error('[worktree] isolation failed:', e);
     }
   }
   // Proxy-tier CLIs (qwen/crush) route their LLM traffic through a loopback sidecar
