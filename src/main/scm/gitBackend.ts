@@ -80,7 +80,7 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
       if (!req.isolate) {
         const ws: Workspace = {
           workspaceId: req.repoPath, backend: ID, path: req.repoPath, repoPath: req.repoPath,
-          baseCommit, isolated: false
+          baseCommit, baseRef: baseBranch, isolated: false
         };
         logResult(ws);
         return ws;
@@ -107,7 +107,7 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
       const branch = 'current' in realBranch && realBranch.current ? realBranch.current : agentBranchFor(wtPath);
       const ws: Workspace = {
         workspaceId: wtPath, backend: ID, path: wtPath, repoPath: req.repoPath,
-        baseCommit, branch, isolated: true
+        baseCommit, baseRef: baseBranch, branch, isolated: true
       };
       logResult(ws);
       return ws;
@@ -133,7 +133,12 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
       logResult(r);
       return r;
     }
-    const work = await worktreeHasUnintegratedWork(ws.path, ws.baseCommit);
+    // Kelly's F1 (t-2036 gate): gate against the LIVE base branch, not the frozen
+    // OID — a workspace whose commits already landed in base (e.g. a fast-forward
+    // merge while the agent was still running) must read as integrated, which only
+    // the branch's CURRENT tip can answer. ws.baseCommit alone would call that
+    // commit "still ahead" forever, since the OID itself never moves.
+    const work = await worktreeHasUnintegratedWork(ws.path, ws.baseRef ?? ws.baseCommit);
     if (work.keep) {
       const r: ReleaseResult = { removed: false, preserved: true, detail: work.detail };
       logResult(r);
@@ -153,7 +158,9 @@ export function createGitBackend(opts: GitBackendOptions = {}): SourceControlBac
   }
 
   async function status(ws: Workspace): Promise<WorkspaceStatus> {
-    const work = await worktreeHasUnintegratedWork(ws.path, ws.baseCommit);
+    // Same reasoning as releaseWorkspace's F1 fix: the live branch answers
+    // "integrated yet", not the frozen OID.
+    const work = await worktreeHasUnintegratedWork(ws.path, ws.baseRef ?? ws.baseCommit);
     return {
       workspaceId: ws.workspaceId,
       backend: ID,

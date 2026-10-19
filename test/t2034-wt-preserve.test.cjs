@@ -299,14 +299,14 @@ test('t-2034: finalizeAgentWorktree never registers a normal agent workspace wit
 // hive.appendLog too (not just select()'s own 'select' event), enriched with the
 // mode it was resolved under and the fallback reason once one is known. ─────────
 
-function loadScmSelectOptions() {
+function loadScmSelectOptions(configOverrides = {}) {
   const calls = [];
   const context = createIndexContext({
     hive: { appendLog: (e) => calls.push(e) },
-    readConfig: () => ({}),
+    readConfig: () => configOverrides,
     app: { getPath: () => '/fake/userData' },
     expandTilde: (p) => p,
-    join: (...parts) => parts.join('/'),
+    join: path.join, // the REAL node:path join — a fake one would hide an undefined arg (Kelly's F2)
     console,
     __ref: {}
   });
@@ -317,7 +317,7 @@ function loadScmSelectOptions() {
 
 test("t-2034/t-2036 N5: the git backend's own log events reach hive.appendLog (not just select()'s), tagged with mode", () => {
   const { fn, calls } = loadScmSelectOptions();
-  const { opts } = fn('auto');
+  const { opts } = fn('auto', '/fake/origCwd');
   opts.git.log({ kind: 'scm', op: 'allocate' });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].mode, 'auto');
@@ -327,7 +327,7 @@ test("t-2034/t-2036 N5: the git backend's own log events reach hive.appendLog (n
 
 test("t-2034/t-2036 N5: once setFallback() runs (right after selectBackend() resolves), LATER backend log events are enriched with it too", () => {
   const { fn, calls } = loadScmSelectOptions();
-  const { opts, setFallback } = fn('auto');
+  const { opts, setFallback } = fn('auto', '/fake/origCwd');
   setFallback('astral unavailable: package not found');
   opts.git.log({ kind: 'scm', op: 'release' });
   assert.equal(calls.length, 1);
@@ -337,10 +337,87 @@ test("t-2034/t-2036 N5: once setFallback() runs (right after selectBackend() res
 
 test("t-2034/t-2036 N5: select()'s own event, which already carries mode/fallback directly, is never overwritten by the enrichment merge", () => {
   const { fn, calls } = loadScmSelectOptions();
-  const { opts, setFallback } = fn('auto');
+  const { opts, setFallback } = fn('auto', '/fake/origCwd');
   setFallback('astral unavailable: package not found');
   // select() logs ITS OWN event with explicit mode/fallback fields already set —
   // the merge order in scmSelectOptions must let those win over the injected ones.
   opts.log({ kind: 'scm', op: 'select', backend: 'git', mode: 'auto', fallback: 'a DIFFERENT, more specific reason' });
   assert.equal(calls[0].fallback, 'a DIFFERENT, more specific reason');
+});
+
+test("t-2036 (Kelly's gate, F2): with no harnessHome configured (the default), worktreesRoot falls back to <origCwd>/worktrees — NOT <userData>/worktrees", () => {
+  const { fn } = loadScmSelectOptions({ harnessHome: null });
+  const { opts } = fn('git', '/home/someone/myrepo');
+  assert.equal(opts.git.worktreesRoot, path.join('/home/someone/myrepo', 'worktrees'), 'this is the pre-t-2036 behaviour — the git path must stay exactly the same, per the CHANGELOG\'s own claim');
+});
+
+test("t-2036 (Kelly's gate, F2): when harnessHome IS configured, it still wins over origCwd", () => {
+  const { fn } = loadScmSelectOptions({ harnessHome: '/configured/harness/home' });
+  const { opts } = fn('git', '/home/someone/myrepo');
+  assert.equal(opts.git.worktreesRoot, path.join('/configured/harness/home', 'worktrees'));
+});
+
+// ── Kelly's T1 (recommended): two wiring mutants her own battery found
+// unpinned — N5c (setFallback dropped from the real isolate block) and W4
+// (the HiveTask.scm patch block disabled). ─────────────────────────────────
+
+test("t-2036 (Kelly's gate, N5c): the real isolate block calls setFallback(fallback) BEFORE allocateWorkspace, so the backend's own events get enriched", () => {
+  const callSite = SOURCE.indexOf('setFallback(fallback);');
+  assert.ok(callSite >= 0, 'setFallback(fallback) must be called in the real isolate block — dropping it silently loses fallback on every later allocate/release log event');
+  const selectAt = SOURCE.indexOf('await selectBackend(mode, origCwd, selectOpts);');
+  const allocateAt = SOURCE.indexOf('await backend.allocateWorkspace(');
+  assert.ok(selectAt >= 0 && allocateAt >= 0);
+  assert.ok(selectAt < callSite && callSite < allocateAt, 'setFallback must run strictly between selectBackend resolving and the first allocateWorkspace call — any later and the allocate event itself would miss the enrichment');
+});
+
+/** Brace-balanced slice, t-562j's pattern again: anchored on the fixed opening
+ *  of the HiveTask.scm patch block. */
+function sliceW4Guard(src) {
+  // `if (scmEntry) {` ALSO appears in teardownPty (a different variable, same
+  // name) — anchor on enough of the next line to land on THIS one, uniquely.
+  const anchor = 'if (scmEntry) {\n    try {\n      hive.patchTask(reqId,';
+  const start = src.indexOf(anchor);
+  assert.ok(start >= 0, 't-2036 E6: the HiveTask.scm patch block must exist in processSpawnRequest, patching reqId');
+  let depth = 0;
+  for (let j = src.indexOf('{', start); j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(start, j + 1);
+  }
+  throw new Error('unbalanced t-2036 E6 guard block');
+}
+
+function runW4Guard(scmEntry, reqId) {
+  const patchTaskCalls = [];
+  const hive = { patchTask: (...args) => patchTaskCalls.push(args) };
+  const fn = new Function('scmEntry', 'reqId', 'hive', sliceW4Guard(SOURCE));
+  fn(scmEntry, reqId, hive);
+  return patchTaskCalls;
+}
+
+test("t-2036 (Kelly's gate, W4): a worker's HiveTask.scm gets patched with the real backend/mode/fallback/workspaceId/baseCommit", () => {
+  const scmEntry = {
+    backend: { id: 'git' }, mode: 'auto', fallback: 'astral unavailable',
+    workspace: { workspaceId: '/fake/wt/worker-x', baseCommit: 'a'.repeat(40) }
+  };
+  const calls = runW4Guard(scmEntry, 't-9999');
+  assert.equal(calls.length, 1);
+  const [id, patch] = calls[0];
+  assert.equal(id, 't-9999');
+  assert.deepEqual(patch, {
+    scm: { backend: 'git', mode: 'auto', fallback: 'astral unavailable', workspaceId: '/fake/wt/worker-x', baseCommit: 'a'.repeat(40) }
+  });
+});
+
+test("t-2036 (Kelly's gate, W4): no fallback field at all when 'auto' never fell back — not a bare `fallback: undefined`", () => {
+  const scmEntry = {
+    backend: { id: 'git' }, mode: 'git', fallback: undefined,
+    workspace: { workspaceId: '/fake/wt/worker-x', baseCommit: 'a'.repeat(40) }
+  };
+  const calls = runW4Guard(scmEntry, 't-9999');
+  assert.equal('fallback' in calls[0][1].scm, false);
+});
+
+test("t-2036 (Kelly's gate, W4): no scmWorkspaces entry (isolation never ran, or isn't isolated) — patchTask is never called at all", () => {
+  const calls = runW4Guard(undefined, 't-9999');
+  assert.equal(calls.length, 0);
 });

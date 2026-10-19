@@ -79,6 +79,7 @@ const ALLOWED_IDENTICAL = new Set([
   'integrations.failed',
   'kanban.listId',
   'knightRider.roles.director',
+  'mainUi.scmAstralUnavailableDetail', // t-2036: "{{reason}}" — pure interpolation, same convention as floorBackup.accountMatched
   'mcpDefaults.toggleNote',
   'officeTheme.experimental',
   'onboarding.providerBlurb.antigravity',

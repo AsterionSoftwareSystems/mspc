@@ -192,6 +192,38 @@ test('t-2033: releaseWorkspace removes a CLEAN, integrated isolated workspace (n
   assert.equal(fs.existsSync(ws.path), false);
 }));
 
+test("t-2036 (Kelly's gate, F1): a commit that gets fast-forward merged into the LIVE base branch before teardown is removed, not preserved forever", () => withRepo(async (repo, wtRoot) => {
+  // Kelly's exact probe shape: allocate, commit in the worktree, fast-forward
+  // the agent's work into the base branch (as if a human/god merged it while the
+  // agent was still running), THEN release. Gating against the frozen baseCommit
+  // OID would still see "1 commit ahead of the OID from allocation time" forever,
+  // since the OID never moves even once main absorbs exactly that commit — the
+  // LIVE base branch is what must answer "is this integrated yet".
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  assert.equal(ws.baseRef, 'main', 'allocateWorkspace must report the live base branch name alongside the frozen OID');
+  fs.writeFileSync(path.join(ws.path, 'feature.txt'), 'done');
+  git(ws.path, 'add', 'feature.txt');
+  git(ws.path, 'commit', '-q', '-m', 'agent work');
+  git(repo, 'merge', '--ff-only', ws.branch);
+  const r = await backend.releaseWorkspace(ws, ctx());
+  assert.equal(r.removed, true, 'the work is now integrated into the LIVE main — it must be reclaimed, not preserved forever');
+  assert.equal(r.preserved, false);
+  assert.equal(fs.existsSync(ws.path), false);
+}));
+
+test("t-2036 (Kelly's gate, F1): status() agrees — aheadOfBase is 0 against the LIVE base, even though it's 1 against the frozen baseCommit OID", () => withRepo(async (repo, wtRoot) => {
+  const backend = createGitBackend({ worktreesRoot: wtRoot });
+  const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
+  fs.writeFileSync(path.join(ws.path, 'feature.txt'), 'done');
+  git(ws.path, 'add', 'feature.txt');
+  git(ws.path, 'commit', '-q', '-m', 'agent work');
+  git(repo, 'merge', '--ff-only', ws.branch);
+  const s = await backend.status(ws);
+  assert.equal(s.aheadOfBase, 0, 'against the LIVE base branch, there is nothing left un-integrated');
+  assert.equal(s.preserved, false);
+}));
+
 test('t-2033/t-2036: releaseWorkspace treats a removeWorktree REFUSAL as preserved, same as the gate itself saying keep (Jim\'s F1 principle, generalized into the backend)', () => withRepo(async (repo, wtRoot) => {
   const backend = createGitBackend({ worktreesRoot: wtRoot });
   const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
@@ -247,9 +279,11 @@ test("t-2033 (Kelly's gate, K3): status() never reports preserved:true for a non
 test('t-2033: status() reports aheadOfBase as null (not 0) when the query genuinely cannot answer', () => withRepo(async (repo, wtRoot) => {
   const backend = createGitBackend({ worktreesRoot: wtRoot });
   const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'agent-x' }, ctx());
-  // Poison baseCommit so the ahead-of-base rev-list query fails — status must say
-  // "unknown" (null), never a bare 0 that would misleadingly read as "not ahead".
-  const broken = { ...ws, baseCommit: '0'.repeat(40) };
+  // Poison baseRef (what status() actually gates against now, per Kelly's F1 fix
+  // — baseCommit alone is no longer enough since baseRef wins when present) so
+  // the ahead-of-base rev-list query fails — status must say "unknown" (null),
+  // never a bare 0 that would misleadingly read as "not ahead".
+  const broken = { ...ws, baseCommit: '0'.repeat(40), baseRef: 'this-branch-does-not-exist' };
   const s = await backend.status(broken);
   assert.equal(s.aheadOfBase, null);
   assert.equal(s.preserved, true, 'an unknown ahead-count must fail safe to preserved:true');

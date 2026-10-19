@@ -859,6 +859,12 @@ function informGod(subject: string, body: string, slack?: { channel: string; thr
  *  `kind: 'scm'` logger. Read fresh each call so a config change takes effect on
  *  the next spawn without a restart.
  *
+ *  Kelly's F2 (t-2036 gate): `origCwd` is the pre-t-2036 fallback for
+ *  `worktreesRoot` when `harnessHome` is unset (the default) — `<origCwd>/
+ *  worktrees`, exactly what the old direct `addWorktree` call site used. An
+ *  earlier draft fell back to `app.getPath('userData')` instead, a real
+ *  behaviour change on the git path the CHANGELOG claims doesn't exist.
+ *
  *  Kelly's N5 (t-2033 gate): §4.3 says every `scm` event carries `mode` and
  *  `fallback` — but a backend (git or astral) has no idea which mode or fallback
  *  reason it was selected under, by design (it is select-agnostic). The SAME log
@@ -869,14 +875,14 @@ function informGod(subject: string, body: string, slack?: { channel: string; thr
  *  allocate/release call reaches the backend, so every one of ITS OWN events is
  *  enriched too, not just select's own 'select' op (whose event already carries
  *  both fields directly and is never overwritten by the merge below). */
-function scmSelectOptions(mode: BackendMode): { opts: import('./scm/select').SelectOptions; setFallback: (fallback: string | undefined) => void } {
+function scmSelectOptions(mode: BackendMode, origCwd: string): { opts: import('./scm/select').SelectOptions; setFallback: (fallback: string | undefined) => void } {
   const cfg = readConfig();
   const box: { fallback?: string } = {};
   const log = (e: Record<string, unknown>): void => {
     try { hive.appendLog({ mode, ...(box.fallback !== undefined ? { fallback: box.fallback } : {}), ...e }); } catch { /* best-effort */ }
   };
   const opts: import('./scm/select').SelectOptions = {
-    git: { worktreesRoot: join(cfg.harnessHome ?? app.getPath('userData'), 'worktrees'), log },
+    git: { worktreesRoot: join(cfg.harnessHome ?? origCwd, 'worktrees'), log },
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
     astralStoreDir: join(app.getPath('userData'), 'astral'),
     log
@@ -3528,7 +3534,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // (safeJoin against its own worktreesRoot) — defends against a bare '..'
       // that this slugify leaves intact.
       const seg = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
-      const { opts: selectOpts, setFallback } = scmSelectOptions(mode);
+      const { opts: selectOpts, setFallback } = scmSelectOptions(mode, origCwd);
       const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
       setFallback(fallback);
       if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);

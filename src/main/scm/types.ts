@@ -60,8 +60,19 @@ export interface Workspace {
   path: string;
   repoPath: string;
   /** The resolved OID, never the branch name — a branch can move; the commit a
-   *  workspace was cut from can't. */
+   *  workspace was cut from can't. This is the PROVENANCE anchor: what the
+   *  workspace was literally cut from, at allocation time, forever. */
   baseCommit: string;
+  /** Kelly's F1 (t-2036 gate): the base branch's NAME, when the backend has one —
+   *  additive and optional, so an implementation that doesn't track it (or
+   *  ASTRAL, which may not need it) just omits it. Unlike `baseCommit`, this is
+   *  meant to be RE-RESOLVED live: "has this workspace's work already landed in
+   *  the base branch's CURRENT tip" is a different question from "what did it
+   *  fork from", and answering it against the frozen OID instead would call an
+   *  agent's own fast-forward-merged commit "still ahead" forever, because the
+   *  OID never moves even after the branch absorbs exactly that commit. Callers
+   *  doing an "is this integrated yet" check should prefer `baseRef ?? baseCommit`. */
+  baseRef?: string;
   branch?: string;
   isolated: boolean;
 }

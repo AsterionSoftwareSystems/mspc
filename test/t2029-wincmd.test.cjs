@@ -396,7 +396,7 @@ test('index.ts: a respawn clears the engine-cli-broken card the same way clearEn
 });
 
 test('index.ts: imports brokenShimCard + planBrokenShimMessage from enginePreflight alongside the missing-CLI pair', () => {
-  assert.match(idx, /import \{ lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage \} from '\.\/enginePreflight';/);
+  assert.match(idx, /import \{ lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard \} from '\.\/enginePreflight';/);
 });
 
 test("index.ts: N1 (angela) — the headless spawn-request door names a broken shim instead of the generic 'not installed'", () => {
