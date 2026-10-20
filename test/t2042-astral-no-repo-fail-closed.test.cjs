@@ -78,21 +78,29 @@ function runIsolateBlock({ repo, mode, agentId = 'agent-1', hiveId = 'agent-1', 
     markDegraded: (arg) => markDegradedCalls.push(arg)
   };
   const mainT = (key, vars) => `${key}(${JSON.stringify(vars)})`;
-  const scmAstralUnavailableCard = (t, input) => `CARD[${input.agentId}]: ${input.reason}`;
+  // Echoes `input.cause` into the rendered card so a test can see whether index.ts
+  // actually tagged the non-repo throw (t-2042, Kelly's N1) — not just that SOME
+  // card got built.
+  const scmAstralUnavailableCard = (t, input) => `CARD[${input.agentId}]${input.cause ? `[cause=${input.cause}]` : ''}: ${input.reason}`;
   const analytics = { track: (...args) => analyticsCalls.push(args) };
   const syncKeepAwake = () => { syncKeepAwakeCalls++; };
   const realConsoleError = console.error;
   const realConsoleWarn = console.warn;
   console.error = (...args) => consoleErrorCalls.push(args);
   console.warn = (...args) => consoleWarnCalls.push(args);
+  // The real sentinel class (src/main/index.ts) is module-private and the slice
+  // below references it as a free variable — any stand-in works, since the SAME
+  // injected value is used for both the `new ScmNoRepoCwd(...)` throw and the
+  // `e instanceof ScmNoRepoCwd` check inside the slice.
+  class ScmNoRepoCwd extends Error {}
 
   const fn = new AsyncFunction(
     'opts', 'isRepo', 'readConfig', 'scmSelectOptions', 'selectBackend', 'randomUUID',
-    'worktreePaths', 'scmWorkspaces', 'hive', 'mainT', 'scmAstralUnavailableCard', 'analytics', 'syncKeepAwake', 'provider',
+    'worktreePaths', 'scmWorkspaces', 'hive', 'mainT', 'scmAstralUnavailableCard', 'analytics', 'syncKeepAwake', 'provider', 'ScmNoRepoCwd',
     `${BLOCK_SRC}\nreturn undefined;`
   );
 
-  return fn(opts, isRepo, readConfig, scmSelectOptions, selectBackend, randomUUID, worktreePaths, scmWorkspaces, hive, mainT, scmAstralUnavailableCard, analytics, syncKeepAwake, provider)
+  return fn(opts, isRepo, readConfig, scmSelectOptions, selectBackend, randomUUID, worktreePaths, scmWorkspaces, hive, mainT, scmAstralUnavailableCard, analytics, syncKeepAwake, provider, ScmNoRepoCwd)
     .finally(() => { console.error = realConsoleError; console.warn = realConsoleWarn; })
     .then((result) => ({
       result, opts, markDegradedCalls, analyticsCalls, consoleErrorCalls, consoleWarnCalls,
@@ -118,7 +126,16 @@ test('t-2042 N7: a hive-registered agent still gets the actionable degraded card
   const call = r.markDegradedCalls[0];
   assert.equal(call.agentId, 'agent-7');
   assert.equal(call.reason, 'scm-astral-unavailable');
-  assert.match(call.message, /CARD\[Agent agent-7\]:.*not a git repository/);
+  assert.match(call.message, /CARD\[Agent agent-7\].*:.*not a git repository/);
+});
+
+test("t-2042 (Kelly's N1): the non-repo refusal tags the card with cause:'no-repo' — a real select()/allocateWorkspace failure must NOT", async () => {
+  const noRepo = await runIsolateBlock({ repo: false, mode: 'astral', agentId: 'agent-7', hiveId: 'agent-7' });
+  assert.match(noRepo.markDegradedCalls[0].message, /\[cause=no-repo\]/, 'the no-repo cause must reach the card, so it gets the right fix line (not "switch mode")');
+
+  const realRepo = await runIsolateBlock({ repo: true, mode: 'astral', agentId: 'agent-8', hiveId: 'agent-8' });
+  assert.equal(realRepo.markDegradedCalls.length, 1);
+  assert.ok(!/\[cause=/.test(realRepo.markDegradedCalls[0].message), 'a real backend failure (repo present, selectBackend throwing) must NOT be mistaken for the no-repo cause');
 });
 
 for (const mode of ['git', 'auto']) {

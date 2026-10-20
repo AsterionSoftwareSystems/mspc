@@ -125,6 +125,26 @@ test('scmAstralUnavailableCard frames the real reason through t(), including the
   assert.ok(card.includes('mainUi.scmAstralUnavailableFix='), 'the fix line must actually be IN the card text, not just computed and discarded');
 });
 
+// ---- t-2042 (Kelly's N1): cause:'no-repo' swaps the fix line — "switch
+// sourceControl.mode" is wrong advice when the real problem is that the cwd
+// isn't a git repository at all (switching mode would just silently un-isolate).
+
+test("scmAstralUnavailableCard: cause:'no-repo' picks the no-repo-specific fix line, not the generic one", () => {
+  const seen = [];
+  const t = (key, vars) => { seen.push([key, vars]); return `${key}=${JSON.stringify(vars)}`; };
+  const card = scmAstralUnavailableCard(t, { agentId: 'Agent 7', reason: 'cwd is not a git repository (ASTRAL requires one to manage workspaces)', cause: 'no-repo' });
+  assert.deepEqual(seen[2], ['mainUi.scmAstralUnavailableFixNoRepo', undefined]);
+  assert.equal(seen.length, 3);
+  assert.ok(card.includes('mainUi.scmAstralUnavailableFixNoRepo='), 'the no-repo fix line must be IN the card text');
+  assert.ok(!card.includes('mainUi.scmAstralUnavailableFix='), 'and the generic fix key must NOT also appear');
+});
+
+test("scmAstralUnavailableCard: no cause (or any other value) keeps the generic fix line — this must stay the default", () => {
+  const t = (key) => key;
+  assert.ok(scmAstralUnavailableCard(t, { agentId: 'a', reason: 'r' }).includes('mainUi.scmAstralUnavailableFix'));
+  assert.ok(!scmAstralUnavailableCard(t, { agentId: 'a', reason: 'r' }).includes('NoRepo'));
+});
+
 // ---- the failed-start detail: last lines of a dead PTY's merged output ----
 
 test('stripAnsi is t-2017\'s own (loginRequired.ts): CSI + OSC gone, C0 kept', () => {

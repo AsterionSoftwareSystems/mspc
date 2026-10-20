@@ -188,15 +188,22 @@ export function brokenShimCard(
  *  the existing best-effort "fall back to the shared cwd" posture on any isolation
  *  failure, 'astral' failing (select() rejecting, or allocateWorkspace throwing
  *  afterward) fails the SPAWN closed instead of silently giving up the isolation
- *  the operator asked for. This is that card's text. */
+ *  the operator asked for. This is that card's text.
+ *
+ *  t-2042 (Kelly's N1): the generic fix line ("install ASTRAL, or switch mode to
+ *  git/auto") is actively WRONG advice for the cwd-isn't-a-repo cause (t-2042's own
+ *  N7 fix) — switching mode there would just silently un-isolate onto the shared
+ *  cwd, the exact outcome 'astral' failing closed exists to prevent. `cause:
+ *  'no-repo'` swaps in the real fix (run the agent against an actual git repo)
+ *  instead; every other cause keeps the original generic line. */
 export function scmAstralUnavailableCard(
   t: (key: string, vars?: Record<string, string | number>) => string,
-  input: { agentId: string; reason: string }
+  input: { agentId: string; reason: string; cause?: 'no-repo' }
 ): string {
   return [
     t('mainUi.scmAstralUnavailableHeader', { agent: input.agentId }),
     t('mainUi.scmAstralUnavailableDetail', { reason: input.reason }),
-    t('mainUi.scmAstralUnavailableFix')
+    t(input.cause === 'no-repo' ? 'mainUi.scmAstralUnavailableFixNoRepo' : 'mainUi.scmAstralUnavailableFix')
   ].join('\n');
 }
 

@@ -2458,7 +2458,8 @@
     "engineCliBrokenFixHeader": "关闭所有正在运行的 {{cli}} 进程，然后：",
     "scmAstralUnavailableHeader": "请求了 ASTRAL 后端，但它不可用 —— {{agent}} 未启动",
     "scmAstralUnavailableDetail": "{{reason}}",
-    "scmAstralUnavailableFix": "请在配置的位置安装或构建 ASTRAL，或在 config.json 中将 sourceControl.mode 切换为 \"git\" 或 \"auto\"。"
+    "scmAstralUnavailableFix": "请在配置的位置安装或构建 ASTRAL，或在 config.json 中将 sourceControl.mode 切换为 \"git\" 或 \"auto\"。",
+    "scmAstralUnavailableFixNoRepo": "在一个 Git 仓库中启动该代理，或在该文件夹中运行 `git init`——切换 sourceControl.mode 只会恢复共享、未隔离的工作目录。"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

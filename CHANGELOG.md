@@ -53,7 +53,11 @@ All notable changes to this project are documented here. The format is based on
   en el cwd compartido, sin aislar — el único caso que el guardia anterior no veía. Ahora un
   cwd sin repo también cuenta como motivo para fallar cerrado cuando se pidió `astral`
   puntualmente; los modos `git`/`auto` siguen exactamente igual (seguir sin intentar aislar en
-  un cwd sin repo, sin ninguna línea nueva en el log) (t-2042, Kevin).
+  un cwd sin repo, sin ninguna línea nueva en el log). La línea de arreglo de esa tarjeta
+  decía "instalá ASTRAL o cambiá a git/auto" para TODOS los motivos — para este en particular
+  es el consejo equivocado (cambiar de modo sólo trae de vuelta el cwd compartido sin aislar,
+  en silencio); ahora este motivo tiene su propia línea ("arrancá el agente en un repo Git")
+  (t-2042, Kevin; N1 de Kelly).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -101,7 +105,11 @@ All notable changes to this project are documented here. The format is based on
   skip the whole check (fail-closed included), so the agent still started on the shared,
   un-isolated cwd — the one case the earlier guard never saw. A non-repo cwd now also fails
   closed when `astral` was requested specifically; `git`/`auto` are unchanged (still no
-  isolation attempted outside a repo, no new log line either) (t-2042, Kevin).
+  isolation attempted outside a repo, no new log line either). That card's fix line said
+  "install ASTRAL or switch to git/auto" for EVERY cause — wrong advice for this one
+  specifically (switching mode would just silently bring back the un-isolated shared cwd);
+  this cause now gets its own line ("start the agent in a Git repository") (t-2042, Kevin;
+  Kelly's N1).
 
 ## [0.4.676] — 2026-10-10
 

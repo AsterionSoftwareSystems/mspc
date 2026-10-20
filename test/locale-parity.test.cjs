@@ -556,7 +556,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `scmAstralUnavailableDetail` ({{reason}}), `scmAstralUnavailableFix` — the card shown when
   // sourceControl.mode:'astral' is requested but select()/allocateWorkspace can't deliver it, so
   // the spawn fails closed instead of silently falling back to an un-isolated shared cwd.
-  assert.equal(EN_KEYS.length, 2841, 'the key count is pinned so a silent gain or loss is visible');
+  // 2841 -> 2842 (t-2042, Kelly's N1): `mainUi.scmAstralUnavailableFixNoRepo` — the
+  // degraded card's fix line specific to the cwd-isn't-a-repo cause, since the
+  // generic "switch sourceControl.mode" line is wrong advice for that one.
+  assert.equal(EN_KEYS.length, 2842, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
