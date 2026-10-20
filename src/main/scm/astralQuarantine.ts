@@ -44,9 +44,16 @@ export interface ConfirmDeleteResult {
 }
 
 interface AstralHandle {
-  /** Global, repo-agnostic, synchronous (Stanley: "no lock") — every entry in the
-   *  whole store, newest first. Each entry already carries its own `repoPath`. */
-  listQuarantine(): QuarantineEntry[];
+  /** Global, repo-agnostic — every entry in the whole store, newest first. Each
+   *  entry already carries its own `repoPath`.
+   *
+   *  Jim's F2 (t-2045 re-pass): Stanley's first signature message described this
+   *  as synchronous ("no lock") — his own mistake, corrected once committed: it is
+   *  ALWAYS async (the dry run scans directories on disk), confirmed final at
+   *  ASTRAL d829b23. `.find()` on the raw, un-awaited return value used to throw,
+   *  so the real delete path never actually ran against the real build
+   *  (fail-closed, no data lost, but silently dead). */
+  listQuarantine(): Promise<QuarantineEntry[]>;
 }
 
 interface AstralBackendWithQuarantine extends SourceControlBackend {
@@ -74,12 +81,13 @@ export async function loadQuarantineHandle(opts: QuarantineLoadOptions = {}): Pr
 /** Never throws: a non-astral backend, a `null` handle (ASTRAL not loadable), or
  *  an astral build that doesn't carry this method yet, all answer with an empty
  *  list — indistinguishable from "nothing in quarantine anywhere", which is also
- *  true today either way. */
-export function listQuarantine(backend: SourceControlBackend | null): QuarantineEntry[] {
+ *  true today either way. Always `async` (Jim's F2): the real ASTRAL build
+ *  returns a Promise here, not a plain array — awaiting is required, not optional. */
+export async function listQuarantine(backend: SourceControlBackend | null): Promise<QuarantineEntry[]> {
   if (!backend || backend.id !== 'astral') return [];
   const astral = (backend as AstralBackendWithQuarantine).astral;
   if (!astral || typeof astral.listQuarantine !== 'function') return [];
-  return astral.listQuarantine();
+  return await astral.listQuarantine();
 }
 
 /** `ctx.actor` MUST be `'human'` — this is a one-off, explicitly confirmed deletion,
@@ -97,9 +105,15 @@ export async function confirmDeleteQuarantine(
   if (ctx.actor !== 'human') {
     throw new Error('confirmDeleteQuarantine requires a human-confirmed OpContext (ctx.actor must be "human")');
   }
-  const confirmDelete = backend && backend.id === 'astral' ? (backend as AstralBackendWithQuarantine).confirmDeleteQuarantine : undefined;
-  if (typeof confirmDelete !== 'function') {
+  // Jim's F2 (caught by the real end-to-end test, not a mock): the real
+  // AstralBackend method relies on its own `this` internally (idempotency
+  // bookkeeping via `this.once(...)`). Extracting the method into a bare
+  // reference and calling THAT loses the binding (`this` becomes `undefined`
+  // inside it) — it has to be called AS a method on `b`, never de-referenced
+  // first, however harmless that looked against every mocked test double here.
+  const b = backend && backend.id === 'astral' ? (backend as AstralBackendWithQuarantine) : undefined;
+  if (!b || typeof b.confirmDeleteQuarantine !== 'function') {
     return { deleted: false, reason: 'this ASTRAL build does not support quarantine management yet' };
   }
-  return confirmDelete(repoPath, id, ctx);
+  return b.confirmDeleteQuarantine(repoPath, id, ctx);
 }

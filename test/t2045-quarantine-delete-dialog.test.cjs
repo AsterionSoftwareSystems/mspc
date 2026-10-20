@@ -71,8 +71,14 @@ const DEFAULT_ENTRY = {
  *    1 is "Cancel", by the real handler's own button order. `undefined` if the
  *    dialog is never expected to be shown at all.
  *  - `entries`: what `listQuarantine(backend)` returns — defaults to one entry
- *    matching `id`/`repoPath`. Pass `[]` to simulate "no such entry". */
-function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse, entries = [DEFAULT_ENTRY] }) {
+ *    matching `id`/`repoPath`. Pass `[]` to simulate "no such entry".
+ *  - `asyncList` (Jim's F2): when true, `listQuarantine` returns a PROMISE of
+ *    `entries` instead of `entries` directly — the real committed ASTRAL shape
+ *    (stanley/2045-quarantine @ b39175f is async, under its own store lock),
+ *    not the synchronous one Stanley's own earlier description assumed. The
+ *    handler MUST await this or `.find()` throws a TypeError and the whole
+ *    delete path dies (fail-closed, but silently). */
+function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse, entries = [DEFAULT_ENTRY], asyncList = false }) {
   const showMessageBoxCalls = [];
   const loadQuarantineHandleCalls = [];
   const listQuarantineCalls = [];
@@ -91,7 +97,10 @@ function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse,
   const app = { getPath: () => '/userData' };
   const backendStub = { id: 'astral-backend-stub' };
   const loadQuarantineHandle = async (opts) => { loadQuarantineHandleCalls.push(opts); return backendStub; };
-  const listQuarantine = (backend) => { listQuarantineCalls.push(backend); return entries; };
+  const listQuarantine = (backend) => {
+    listQuarantineCalls.push(backend);
+    return asyncList ? Promise.resolve(entries) : entries;
+  };
   const confirmDeleteQuarantine = async (backend, rp, qid, ctx) => {
     confirmDeleteQuarantineCalls.push({ backend, repoPath: rp, id: qid, ctx });
     return { deleted: true, capturedAs: undefined };
@@ -218,4 +227,24 @@ test('F1: the backend is loaded, and the entry resolved, BEFORE the dialog is sh
   resolveDialog();
   const result = await pending;
   assert.equal(result.deleted, true);
+});
+
+// ---- F2 (Jim's re-pass of F1): the REAL committed ASTRAL build returns a
+// PROMISE from listQuarantine(), under its own store lock — not the plain array
+// Stanley's earlier description assumed. The handler must await it; `.find()`
+// on a bare Promise throws, and the whole delete path dies silently (fail-
+// closed, but dead) otherwise. ----
+
+test('F2: works identically when listQuarantine(backend) returns a Promise of the entries, not the entries directly', async () => {
+  const entry = { ...DEFAULT_ENTRY, originalPath: '/repo/a/async-ws' };
+  const r = await runHandler({ dialogResponse: 0, entries: [entry], asyncList: true });
+  assert.equal(r.confirmDeleteQuarantineCalls.length, 1, 'the real entry must still resolve and reach the backend, not throw on an un-awaited Promise');
+  assert.deepEqual(r.result, { deleted: true, capturedAs: undefined });
+});
+
+test("F2: the dialog still names the real entry's originalPath even when listQuarantine is async", async () => {
+  const entry = { ...DEFAULT_ENTRY, originalPath: '/repo/a/async-named-ws' };
+  const r = await runHandler({ dialogResponse: 1, entries: [entry], asyncList: true });
+  const opts = r.showMessageBoxCalls[0][r.showMessageBoxCalls[0].length - 1];
+  assert.match(opts.detail, /\/repo\/a\/async-named-ws/);
 });

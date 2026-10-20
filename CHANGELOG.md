@@ -67,8 +67,11 @@ All notable changes to this project are documented here. The format is based on
   un humano haya clickeado realmente "Borrar". Ese diálogo ahora nombra la entrada real que va a
   borrar (ubicación original, ruta en cuarentena, fecha) en vez de texto fijo igual para cualquier
   id — y una entrada que ASTRAL ya sabe que no puede borrar (`deletable:'no'`) ni siquiera abre el
-  diálogo, porque preguntar "¿estás seguro?" sobre algo que se va a rechazar igual no es honesto
-  (t-2045, Kevin; N4 de Jim, F1 de su re-pase).
+  diálogo, porque preguntar "¿estás seguro?" sobre algo que se va a rechazar igual no es honesto.
+  Arreglo interno chico: MSPC esperaba que listar la cuarentena fuera sincrónico, pero el ASTRAL
+  committeado en el otro lado es asincrónico (toma el lock del store) — sin el `await`, el borrado
+  moría en silencio (sin perder nada, pero sin funcionar) (t-2045, Kevin; N4 de Jim, F1 y F2 de su
+  re-pase).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -130,8 +133,10 @@ All notable changes to this project are documented here. The format is based on
   the actual entry it's about to delete (original location, quarantine path, date) instead of
   identical fixed text for any id — and an entry ASTRAL already knows it can't delete
   (`deletable:'no'`) never even opens the dialog, since asking "are you sure?" about something
-  that's going to be refused regardless isn't an honest confirmation (t-2045, Kevin; Jim's N4,
-  F1 from his re-pass).
+  that's going to be refused regardless isn't an honest confirmation. Small internal fix: MSPC
+  assumed listing the quarantine was synchronous, but the committed ASTRAL side is async (it
+  takes the store's own lock) — without the `await`, the delete died silently (nothing lost, it
+  just didn't work) (t-2045, Kevin; Jim's N4, F1 and F2 from his re-pass).
 
 ## [0.4.676] — 2026-10-10
 

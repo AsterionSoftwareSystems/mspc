@@ -9311,7 +9311,7 @@ ipcMain.handle('scm:quarantineList', async (): Promise<QuarantineEntry[]> => {
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
     astralStoreDir: join(app.getPath('userData'), 'astral')
   });
-  return listQuarantine(backend);
+  return await listQuarantine(backend);
 });
 
 /** t-2045: a human-confirmed, one-off delete of a single quarantine entry.
@@ -9350,7 +9350,8 @@ ipcMain.handle('scm:quarantineConfirmDelete', async (evt, repoPath: unknown, id:
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
     astralStoreDir: join(app.getPath('userData'), 'astral')
   });
-  const entry = listQuarantine(backend).find((e) => e.id === id);
+  const entries = await listQuarantine(backend);
+  const entry = entries.find((e) => e.id === id);
   if (!entry) {
     return { deleted: false, reason: 'no such quarantine entry' };
   }

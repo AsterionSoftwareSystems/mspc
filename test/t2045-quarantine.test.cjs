@@ -27,32 +27,44 @@ function ctx(actor) {
   return { opId: 'op-1', agentId: 'agent-1', actor };
 }
 
-// ---- listQuarantine: never throws, duck-types, global (no repoPath needed) ----
+// ---- listQuarantine: never throws, duck-types, global (no repoPath needed),
+// and (Jim's F2) ALWAYS async — the committed ASTRAL build (stanley/2045-
+// quarantine @ b39175f) returns a Promise here, under its own store lock, not a
+// plain array as Stanley's own earlier description said. `await`ing a sync
+// double still just resolves immediately, so both shapes are covered below. ----
 
-test('listQuarantine(null) is empty — no backend at all', () => {
-  assert.deepEqual(listQuarantine(null), []);
+test('listQuarantine(null) is empty — no backend at all', async () => {
+  assert.deepEqual(await listQuarantine(null), []);
 });
 
-test("listQuarantine: a git backend is always empty — git has no quarantine concept", () => {
-  assert.deepEqual(listQuarantine({ id: 'git' }), []);
+test("listQuarantine: a git backend is always empty — git has no quarantine concept", async () => {
+  assert.deepEqual(await listQuarantine({ id: 'git' }), []);
 });
 
-test('listQuarantine: an astral backend with no `.astral` field is empty (older/incompatible shape)', () => {
-  assert.deepEqual(listQuarantine({ id: 'astral' }), []);
+test('listQuarantine: an astral backend with no `.astral` field is empty (older/incompatible shape)', async () => {
+  assert.deepEqual(await listQuarantine({ id: 'astral' }), []);
 });
 
-test("listQuarantine: an astral backend whose `.astral` doesn't carry listQuarantine yet is empty — today's REAL state, not a guess", () => {
-  assert.deepEqual(listQuarantine({ id: 'astral', astral: {} }), []);
-  assert.deepEqual(listQuarantine({ id: 'astral', astral: { listQuarantine: 'not a function' } }), []);
+test("listQuarantine: an astral backend whose `.astral` doesn't carry listQuarantine yet is empty — today's REAL state, not a guess", async () => {
+  assert.deepEqual(await listQuarantine({ id: 'astral', astral: {} }), []);
+  assert.deepEqual(await listQuarantine({ id: 'astral', astral: { listQuarantine: 'not a function' } }), []);
 });
 
-test('listQuarantine: once astral.listQuarantine exists, its result is returned verbatim — no transform, no repoPath filtering here', () => {
+test('listQuarantine: a SYNCHRONOUS astral.listQuarantine (Stanley\'s original "no lock" description) is returned verbatim', async () => {
   const entries = [
     { id: 'q1', workspaceId: 'w1', repoPath: '/repo/a', originalPath: '/repo/a/ws', path: '/store/q/q1', state: 'quarantined', createdAt: '2026-10-19T00:00:00Z', deletable: 'safe' },
     { id: 'q2', workspaceId: 'w2', repoPath: '/repo/b', originalPath: '/repo/b/ws', path: '/store/q/q2', state: 'preserved', createdAt: '2026-10-18T00:00:00Z', deletable: 'needs-capture', why: 'changed in quarantine' }
   ];
   const backend = { id: 'astral', astral: { listQuarantine: () => entries } };
-  assert.equal(listQuarantine(backend), entries);
+  assert.deepEqual(await listQuarantine(backend), entries);
+});
+
+test("listQuarantine: an ASYNCHRONOUS astral.listQuarantine (the REAL committed shape, b39175f) is awaited, not returned as a dangling Promise", async () => {
+  const entries = [{ id: 'q1', workspaceId: 'w1', repoPath: '/repo/a', originalPath: '/repo/a/ws', path: '/store/q/q1', state: 'quarantined', createdAt: '2026-10-19T00:00:00Z', deletable: 'safe' }];
+  const backend = { id: 'astral', astral: { listQuarantine: async () => entries } };
+  const result = await listQuarantine(backend);
+  assert.deepEqual(result, entries, 'the resolved array, not a Promise object, must come back');
+  assert.ok(Array.isArray(result), 'calling .find() on the result must be safe — this is exactly what broke before F2 (Jim)');
 });
 
 // ---- confirmDeleteQuarantine: the ctx.actor==='human' gate ----
@@ -121,11 +133,74 @@ test('t-2045: against the REAL local astral-scm build, listQuarantine/confirmDel
     const backend = await real.loadQuarantineHandle({ astralModule: ASTRAL_DIST, astralStoreDir: storeDir });
     assert.ok(backend, 'the real package must still load and construct fine');
     assert.equal(backend.id, 'astral');
-    assert.deepEqual(real.listQuarantine(backend), [], 'the real build does not carry listQuarantine yet');
+    assert.deepEqual(await real.listQuarantine(backend), [], 'the real build does not carry listQuarantine yet');
     const result = await real.confirmDeleteQuarantine(backend, '/some/repo', 'whatever-id', ctx('human'));
     assert.deepEqual(result, { deleted: false, reason: NOT_SUPPORTED });
   } finally {
     esm.cleanup();
+    fs.rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+// ---- End to end against Stanley's REAL committed quarantine methods (Jim's F2,
+// as he and Stanley both asked for): d829b23 on stanley/2045-quarantine, a
+// worktree at /tmp/claude/wt-astral-q — NOT yet merged to ASTRAL main
+// (~/Escritorio/ASTRAL, still ab5b208), so this is a SEPARATE, narrower target
+// than the "not supported yet" test above and skips independently once that
+// worktree is gone (it is Stanley's own WIP, not a permanent fixture). Proves
+// MSPC's wrapper genuinely lists and deletes a real quarantine entry, not just
+// that it degrades gracefully when the methods don't exist. ----
+
+const { execFileSync } = require('node:child_process');
+const ASTRAL_Q_DIST = '/tmp/claude/wt-astral-q/dist/index.js';
+const HAS_ASTRAL_Q = fs.existsSync(ASTRAL_Q_DIST);
+const SKIP_Q_REASON = HAS_ASTRAL_Q ? false : '/tmp/claude/wt-astral-q/dist/index.js not found — Stanley\'s quarantine worktree is gone or not built; see ASTRAL d829b23 (stanley/2045-quarantine)';
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+
+function makeRepo() {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-f2-repo-'));
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'config', 'user.name', 'Test');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
+  return repo;
+}
+
+test("t-2045 F2: lists and human-confirms a REAL quarantine entry end to end against ASTRAL d829b23 — the exact path Jim/Stanley asked for", { skip: SKIP_Q_REASON }, async () => {
+  const { loadAsEsm } = require('./load-ts-esm.cjs');
+  const repo = makeRepo();
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-f2-store-'));
+  const selectEsm = loadAsEsm('src/main/scm/select.ts');
+  const quarantineEsm = loadAsEsm('src/main/scm/astralQuarantine.ts');
+  try {
+    const { selectBackend } = await import(selectEsm.path);
+    const quarantine = await import(quarantineEsm.path);
+    const { backend } = await selectBackend('astral', repo, { astralModule: ASTRAL_Q_DIST, astralStoreDir: storeDir });
+    assert.equal(backend.id, 'astral');
+
+    const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'f2-e2e' }, { opId: 'op-alloc', agentId: 'agent-f2', actor: 'system' });
+    assert.ok(fs.existsSync(ws.path), 'ASTRAL must have created the workspace directory');
+
+    // releaseWorkspace ALWAYS moves to quarantine first (adapter.ts: "the directory
+    // is in quarantine until `astral gc` ... proves no process uses it") — no need
+    // to dirty it first.
+    const release = await backend.releaseWorkspace(ws, { opId: 'op-release', agentId: 'agent-f2', actor: 'system' });
+    assert.equal(release.removed, true);
+
+    const entries = await quarantine.listQuarantine(backend);
+    const entry = entries.find((e) => e.workspaceId === ws.workspaceId);
+    assert.ok(entry, `the released workspace must show up in listQuarantine() — got ${JSON.stringify(entries)}`);
+    assert.equal(entry.originalPath, ws.path);
+    assert.notEqual(entry.deletable, 'no', 'a just-released, unused workspace must be deletable');
+
+    const result = await quarantine.confirmDeleteQuarantine(backend, repo, entry.id, { opId: 'op-confirm', agentId: 'human', actor: 'human' });
+    assert.equal(result.deleted, true, `expected a real delete — got ${JSON.stringify(result)}`);
+    assert.ok(!fs.existsSync(entry.path), 'the quarantined directory must actually be gone from disk after a real confirmed delete');
+  } finally {
+    selectEsm.cleanup();
+    quarantineEsm.cleanup();
+    fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(storeDir, { recursive: true, force: true });
   }
 });
