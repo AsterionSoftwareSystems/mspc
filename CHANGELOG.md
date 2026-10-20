@@ -64,7 +64,11 @@ All notable changes to this project are documented here. The format is based on
   diálogo nativo del sistema operativo, mostrado y esperado desde el proceso principal ANTES de
   construir el contexto humano — nada en el renderer (consola del inspector, otro camino futuro)
   puede saltarse ese diálogo y conseguir un borrado marcado como confirmado por un humano sin que
-  un humano haya clickeado realmente "Borrar" (t-2045, Kevin; N4 de Jim).
+  un humano haya clickeado realmente "Borrar". Ese diálogo ahora nombra la entrada real que va a
+  borrar (ubicación original, ruta en cuarentena, fecha) en vez de texto fijo igual para cualquier
+  id — y una entrada que ASTRAL ya sabe que no puede borrar (`deletable:'no'`) ni siquiera abre el
+  diálogo, porque preguntar "¿estás seguro?" sobre algo que se va a rechazar igual no es honesto
+  (t-2045, Kevin; N4 de Jim, F1 de su re-pase).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -122,8 +126,12 @@ All notable changes to this project are documented here. The format is based on
   shared v1 contract. The delete confirmation moved into a NATIVE OS dialog, shown and awaited
   in the main process BEFORE it ever builds the human-actor context — nothing in the renderer
   (devtools, a future path) can click through that dialog on a human's behalf, so a delete can
-  never be tagged as human-confirmed without a real "Delete" click in it (t-2045, Kevin; Jim's
-  N4).
+  never be tagged as human-confirmed without a real "Delete" click in it. That dialog now names
+  the actual entry it's about to delete (original location, quarantine path, date) instead of
+  identical fixed text for any id — and an entry ASTRAL already knows it can't delete
+  (`deletable:'no'`) never even opens the dialog, since asking "are you sure?" about something
+  that's going to be refused regardless isn't an honest confirmation (t-2045, Kevin; Jim's N4,
+  F1 from his re-pass).
 
 ## [0.4.676] — 2026-10-10
 

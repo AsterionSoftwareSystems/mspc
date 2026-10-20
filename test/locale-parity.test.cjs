@@ -569,7 +569,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // quarantineConfirmDeleteBtn`/`quarantineConfirmDeleteMessage`/
   // `quarantineConfirmDeleteDetail`), the one thing no renderer JS can click
   // through. Net -2 +3 = +1.
-  assert.equal(EN_KEYS.length, 2863, 'the key count is pinned so a silent gain or loss is visible');
+  // 2863 -> 2866 (t-2045, Jim's F1 re-pass of N4): `mainUi.quarantineConfirmDeleteOriginal`
+  // ({{path}}), `quarantineConfirmDeleteCurrentPath` ({{path}}), `quarantineConfirmDeleteCreated`
+  // ({{date}}) — the dialog now names the real entry it's about to delete, instead of
+  // identical fixed text regardless of which id was requested.
+  assert.equal(EN_KEYS.length, 2866, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

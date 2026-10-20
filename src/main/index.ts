@@ -9328,6 +9328,16 @@ ipcMain.handle('scm:quarantineList', async (): Promise<QuarantineEntry[]> => {
  *  other outcome (Cancel, the dialog dismissed, no window to attach it to) returns
  *  `deleted:false` before the backend is ever touched.
  *
+ *  Jim's F1 (N4 re-pass): a fixed-text dialog doesn't say WHICH entry it is about
+ *  to delete — a non-UI caller of this exact channel (N4's own threat model) could
+ *  request id B while a human believes they are confirming A. ASTRAL's own
+ *  capture-before-delete still means no WORK is lost either way, but the human's
+ *  intent would be bound to the wrong entry. So: resolve `id` against the real
+ *  listing FIRST, and show its actual originalPath/quarantine path/creation date
+ *  in the dialog; an entry that's already provably un-deletable (`deletable:'no'`)
+ *  never even reaches the dialog — asking "are you sure" about something that is
+ *  going to be refused regardless is its own kind of dishonest confirmation.
+ *
  *  ASTRAL re-runs its own safety checks (clean/checkpoint-equal, then no live
  *  process) right before deleting; a human "yes" never skips them — `deleted:false`
  *  with a reason comes back exactly like any other refusal, never a thrown error. */
@@ -9335,23 +9345,36 @@ ipcMain.handle('scm:quarantineConfirmDelete', async (evt, repoPath: unknown, id:
   if (typeof repoPath !== 'string' || !repoPath || typeof id !== 'string' || !id) {
     return { deleted: false, reason: 'invalid args' };
   }
+  const cfg = readConfig();
+  const backend = await loadQuarantineHandle({
+    astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
+    astralStoreDir: join(app.getPath('userData'), 'astral')
+  });
+  const entry = listQuarantine(backend).find((e) => e.id === id);
+  if (!entry) {
+    return { deleted: false, reason: 'no such quarantine entry' };
+  }
+  if (entry.deletable === 'no') {
+    return { deleted: false, reason: entry.why ?? 'not safe to delete' };
+  }
   const win = BrowserWindow.fromWebContents(evt.sender);
   const DELETE_BTN = 0;
   const CANCEL_BTN = 1;
   const dialogButtons = [mainT('mainUi.quarantineConfirmDeleteBtn'), mainT('mainUi.cancel')];
   const dialogMessage = mainT('mainUi.quarantineConfirmDeleteMessage');
-  const dialogDetail = mainT('mainUi.quarantineConfirmDeleteDetail');
+  const dialogDetail = [
+    mainT('mainUi.quarantineConfirmDeleteOriginal', { path: entry.originalPath }),
+    mainT('mainUi.quarantineConfirmDeleteCurrentPath', { path: entry.path }),
+    mainT('mainUi.quarantineConfirmDeleteCreated', { date: entry.createdAt }),
+    ...(entry.why ? [entry.why] : []),
+    mainT('mainUi.quarantineConfirmDeleteDetail')
+  ].join('\n');
   const { response } = win
     ? await dialog.showMessageBox(win, { type: 'warning', buttons: dialogButtons, defaultId: CANCEL_BTN, cancelId: CANCEL_BTN, message: dialogMessage, detail: dialogDetail })
     : await dialog.showMessageBox({ type: 'warning', buttons: dialogButtons, defaultId: CANCEL_BTN, cancelId: CANCEL_BTN, message: dialogMessage, detail: dialogDetail });
   if (response !== DELETE_BTN) {
     return { deleted: false, reason: 'cancelled by the user' };
   }
-  const cfg = readConfig();
-  const backend = await loadQuarantineHandle({
-    astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
-    astralStoreDir: join(app.getPath('userData'), 'astral')
-  });
   return confirmDeleteQuarantine(backend, repoPath, id, { opId: randomUUID(), agentId: 'human', actor: 'human' });
 });
 

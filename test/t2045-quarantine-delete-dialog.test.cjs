@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * t-2045 (Jim's N4, gate on the quarantine UI): `confirmDeleteQuarantine`'s
+ * t-2045 (Jim's N4, gate on the quarantine UI, + his F1 re-pass): `confirmDeleteQuarantine`'s
  * `ctx.actor: 'human'` must come from a REAL, explicit click in a native
  * confirmation dialog — never asserted just because this one IPC channel's
  * handler happens to hardcode it. Before this card, `scm:quarantineConfirmDelete`
@@ -9,12 +9,16 @@
  * (devtools, a future renderer path, a compromised script) would get the same
  * tag with no human ever having clicked anything.
  *
- * The fix moves the confirmation into main: `dialog.showMessageBox` (native, OS-
+ * N4's fix moves the confirmation into main: `dialog.showMessageBox` (native, OS-
  * level, modal) is shown and awaited INSIDE the handler, before it ever builds
- * the human-actor ctx. These tests prove there is no way to reach that ctx
- * without the dialog resolving to the "Delete" button specifically — Cancel,
- * dismissal, or any other response all return `deleted:false` before the
- * backend is ever touched.
+ * the human-actor ctx. Jim's F1 re-pass found the dialog's text was still FIXED
+ * regardless of which entry — a non-UI caller (N4's own threat model) could
+ * request id B while a human believes they're confirming A; no WORK is lost
+ * either way (ASTRAL captures before deleting), but the human's intent would be
+ * bound to the wrong entry. The fix: resolve `id` against the real listing FIRST
+ * and name the actual entry (its original path, quarantine path, creation date)
+ * in the dialog; an entry already provably un-deletable (`deletable:'no'`) never
+ * reaches the dialog at all — there is nothing to honestly confirm about it.
  *
  * index.ts cannot be `require`d outside Electron, so (t-562j's pattern, reused
  * again) the handler's BODY is extracted and run via an AsyncFunction against
@@ -55,15 +59,23 @@ function sliceHandlerBody(src) {
 }
 
 const BODY_SRC = sliceHandlerBody(SRC);
+const DEFAULT_ENTRY = {
+  id: 'q1', workspaceId: 'w1', repoPath: '/repo/a', originalPath: '/repo/a/ws',
+  path: '/store/q/q1', state: 'quarantined', createdAt: '2026-10-19T00:00:00Z', deletable: 'safe'
+};
 
-/** Execute the real handler body against mocked dependencies. `win` controls
- *  whether `BrowserWindow.fromWebContents` resolves to a window (exercises the
- *  `dialog.showMessageBox(win, opts)` branch) or null (the no-window branch).
- *  `dialogResponse` is the index `showMessageBox` resolves with — 0 is the
- *  "Delete" button, 1 is "Cancel", by the real handler's own button order. */
-function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse }) {
+/** Execute the real handler body against mocked dependencies.
+ *  - `win`: what `BrowserWindow.fromWebContents` resolves to (a window object, or
+ *    null for the no-window overload).
+ *  - `dialogResponse`: the index `showMessageBox` resolves with — 0 is "Delete",
+ *    1 is "Cancel", by the real handler's own button order. `undefined` if the
+ *    dialog is never expected to be shown at all.
+ *  - `entries`: what `listQuarantine(backend)` returns — defaults to one entry
+ *    matching `id`/`repoPath`. Pass `[]` to simulate "no such entry". */
+function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse, entries = [DEFAULT_ENTRY] }) {
   const showMessageBoxCalls = [];
   const loadQuarantineHandleCalls = [];
+  const listQuarantineCalls = [];
   const confirmDeleteQuarantineCalls = [];
   const BrowserWindow = { fromWebContents: () => win };
   const dialog = {
@@ -72,13 +84,14 @@ function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse 
       return Promise.resolve({ response: dialogResponse });
     }
   };
-  const mainT = (key) => key;
+  const mainT = (key, vars) => (vars ? `${key}(${JSON.stringify(vars)})` : key);
   const readConfig = () => ({ sourceControl: { mode: 'astral' } });
   const expandTilde = (s) => s;
   const join = (...parts) => parts.join('/');
   const app = { getPath: () => '/userData' };
   const backendStub = { id: 'astral-backend-stub' };
   const loadQuarantineHandle = async (opts) => { loadQuarantineHandleCalls.push(opts); return backendStub; };
+  const listQuarantine = (backend) => { listQuarantineCalls.push(backend); return entries; };
   const confirmDeleteQuarantine = async (backend, rp, qid, ctx) => {
     confirmDeleteQuarantineCalls.push({ backend, repoPath: rp, id: qid, ctx });
     return { deleted: true, capturedAs: undefined };
@@ -88,17 +101,16 @@ function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse 
 
   const fn = new AsyncFunction(
     'evt', 'repoPath', 'id', 'BrowserWindow', 'dialog', 'mainT', 'readConfig', 'expandTilde', 'join', 'app',
-    'loadQuarantineHandle', 'confirmDeleteQuarantine', 'randomUUID',
+    'loadQuarantineHandle', 'listQuarantine', 'confirmDeleteQuarantine', 'randomUUID',
     BODY_SRC
   );
-  return fn(evt, repoPath, id, BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, confirmDeleteQuarantine, randomUUID)
-    .then((result) => ({ result, showMessageBoxCalls, loadQuarantineHandleCalls, confirmDeleteQuarantineCalls }));
+  return fn(evt, repoPath, id, BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, randomUUID)
+    .then((result) => ({ result, showMessageBoxCalls, loadQuarantineHandleCalls, listQuarantineCalls, confirmDeleteQuarantineCalls }));
 }
 
-test('N4: a Cancel response (1) refuses the delete WITHOUT ever touching the backend — no actor:\'human\' ctx is ever built', async () => {
+test('N4: a Cancel response (1) refuses the delete WITHOUT ever touching confirmDeleteQuarantine — no actor:\'human\' ctx is ever built', async () => {
   const r = await runHandler({ dialogResponse: 1 });
   assert.deepEqual(r.result, { deleted: false, reason: 'cancelled by the user' });
-  assert.equal(r.loadQuarantineHandleCalls.length, 0, 'the backend must never even be loaded on Cancel');
   assert.equal(r.confirmDeleteQuarantineCalls.length, 0);
 });
 
@@ -111,7 +123,8 @@ test('N4: any non-Delete response (dismissed, a 3rd button, etc.) is treated the
 });
 
 test('N4: ONLY response 0 ("Delete", the real button index) ever reaches confirmDeleteQuarantine, and ONLY then with ctx.actor:\'human\'', async () => {
-  const r = await runHandler({ repoPath: '/repo/x', id: 'q42', dialogResponse: 0 });
+  const entry = { ...DEFAULT_ENTRY, id: 'q42', repoPath: '/repo/x', originalPath: '/repo/x/ws' };
+  const r = await runHandler({ repoPath: '/repo/x', id: 'q42', dialogResponse: 0, entries: [entry] });
   assert.equal(r.confirmDeleteQuarantineCalls.length, 1);
   const call = r.confirmDeleteQuarantineCalls[0];
   assert.equal(call.repoPath, '/repo/x');
@@ -121,44 +134,88 @@ test('N4: ONLY response 0 ("Delete", the real button index) ever reaches confirm
   assert.deepEqual(r.result, { deleted: true, capturedAs: undefined });
 });
 
-test('N4: the dialog is shown and AWAITED before the backend is ever loaded — this is a real gate, not a race', async () => {
-  let dialogResolvedBeforeLoad = null;
-  const BrowserWindow = { fromWebContents: () => ({}) };
-  let resolveDialog;
-  const dialog = {
-    showMessageBox: () => new Promise((resolve) => { resolveDialog = () => resolve({ response: 0 }); })
-  };
-  const mainT = (k) => k;
-  const readConfig = () => ({ sourceControl: { mode: 'astral' } });
-  const expandTilde = (s) => s;
-  const join = (...p) => p.join('/');
-  const app = { getPath: () => '/userData' };
-  const loadQuarantineHandle = async () => { dialogResolvedBeforeLoad = true; return { id: 'astral' }; };
-  const confirmDeleteQuarantine = async () => ({ deleted: true });
-  const randomUUID = () => 'uuid';
-  const evt = { sender: {} };
-
-  const fn = new AsyncFunction(
-    'evt', 'repoPath', 'id', 'BrowserWindow', 'dialog', 'mainT', 'readConfig', 'expandTilde', 'join', 'app',
-    'loadQuarantineHandle', 'confirmDeleteQuarantine', 'randomUUID',
-    BODY_SRC
-  );
-  const pending = fn(evt, '/repo', 'q1', BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, confirmDeleteQuarantine, randomUUID);
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(dialogResolvedBeforeLoad, null, 'loadQuarantineHandle must NOT run while the dialog is still open');
-  resolveDialog();
-  await pending;
-  assert.equal(dialogResolvedBeforeLoad, true);
-});
-
 test('N4: works with no window to attach to (BrowserWindow.fromWebContents returns null) — the no-window dialog overload', async () => {
   const r = await runHandler({ win: null, dialogResponse: 0 });
   assert.equal(r.showMessageBoxCalls[0].length, 1, 'the no-window overload takes ONLY the options object, not (null, options)');
   assert.equal(r.confirmDeleteQuarantineCalls.length, 1);
 });
 
-test('N4: invalid args (bad repoPath/id) are refused before the dialog is ever shown', async () => {
+test('N4: invalid args (bad repoPath/id) are refused before the backend is ever touched', async () => {
   const r = await runHandler({ repoPath: '', id: 'q1', dialogResponse: 0 });
   assert.deepEqual(r.result, { deleted: false, reason: 'invalid args' });
+  assert.equal(r.loadQuarantineHandleCalls.length, 0);
   assert.equal(r.showMessageBoxCalls.length, 0);
+});
+
+// ---- F1 (Jim's N4 re-pass): the dialog must name the REAL entry it's about to
+// delete, resolved from the real listing — never fixed text regardless of id. ----
+
+test("F1: the dialog's detail names the resolved entry's originalPath, quarantine path and creation date", async () => {
+  const entry = { ...DEFAULT_ENTRY, originalPath: '/repo/a/original-ws', path: '/store/q/the-real-path', createdAt: '2026-10-18T12:00:00Z' };
+  const r = await runHandler({ dialogResponse: 1, entries: [entry] }); // Cancel is enough to inspect the shown dialog
+  assert.equal(r.showMessageBoxCalls.length, 1);
+  const opts = r.showMessageBoxCalls[0][r.showMessageBoxCalls[0].length - 1];
+  assert.match(opts.detail, /\/repo\/a\/original-ws/, 'originalPath must be in the dialog');
+  assert.match(opts.detail, /\/store\/q\/the-real-path/, 'the quarantine path must be in the dialog');
+  assert.match(opts.detail, /2026-10-18T12:00:00Z/, 'the creation date must be in the dialog');
+});
+
+test("F1: the dialog's detail includes a 'needs-capture' entry's `why`, shown AS-IS (Stanley's note)", async () => {
+  const entry = { ...DEFAULT_ENTRY, deletable: 'needs-capture', why: 'changed while in quarantine' };
+  const r = await runHandler({ dialogResponse: 1, entries: [entry] });
+  const opts = r.showMessageBoxCalls[0][r.showMessageBoxCalls[0].length - 1];
+  assert.match(opts.detail, /changed while in quarantine/, 'the raw why must appear verbatim, not re-worded');
+});
+
+test("F1: an entry that doesn't exist is refused WITHOUT ever showing a dialog or touching confirmDeleteQuarantine", async () => {
+  const r = await runHandler({ id: 'does-not-exist', dialogResponse: 0, entries: [] });
+  assert.deepEqual(r.result, { deleted: false, reason: 'no such quarantine entry' });
+  assert.equal(r.showMessageBoxCalls.length, 0);
+  assert.equal(r.confirmDeleteQuarantineCalls.length, 0);
+});
+
+test("F1: deletable:'no' is refused with the entry's own `why`, WITHOUT ever showing a dialog — asking \"are you sure\" about a refusal is dishonest", async () => {
+  const entry = { ...DEFAULT_ENTRY, deletable: 'no', why: 'in use by a process' };
+  const r = await runHandler({ dialogResponse: 0, entries: [entry] });
+  assert.deepEqual(r.result, { deleted: false, reason: 'in use by a process' });
+  assert.equal(r.showMessageBoxCalls.length, 0);
+  assert.equal(r.confirmDeleteQuarantineCalls.length, 0);
+});
+
+test("F1: deletable:'no' with no `why` at all still refuses, with a sane fallback reason — never a crash on a missing field", async () => {
+  const entry = { ...DEFAULT_ENTRY, deletable: 'no', why: undefined };
+  const r = await runHandler({ dialogResponse: 0, entries: [entry] });
+  assert.equal(r.result.deleted, false);
+  assert.ok(r.result.reason, 'some reason must still be given');
+  assert.equal(r.showMessageBoxCalls.length, 0);
+});
+
+test('F1: the backend is loaded, and the entry resolved, BEFORE the dialog is shown — this is a real gate, not a race', async () => {
+  let listedBeforeDialog = null;
+  const BrowserWindow = { fromWebContents: () => ({}) };
+  let resolveDialog;
+  const dialog = {
+    showMessageBox: () => { listedBeforeDialog = true; return new Promise((resolve) => { resolveDialog = () => resolve({ response: 0 }); }); }
+  };
+  const mainT = (k) => k;
+  const readConfig = () => ({ sourceControl: { mode: 'astral' } });
+  const expandTilde = (s) => s;
+  const join = (...p) => p.join('/');
+  const app = { getPath: () => '/userData' };
+  const loadQuarantineHandle = async () => ({ id: 'astral' });
+  const listQuarantine = () => { assert.equal(listedBeforeDialog, null, 'the entry must be resolved BEFORE the dialog opens'); return [DEFAULT_ENTRY]; };
+  const confirmDeleteQuarantine = async () => ({ deleted: true });
+  const randomUUID = () => 'uuid';
+  const evt = { sender: {} };
+
+  const fn = new AsyncFunction(
+    'evt', 'repoPath', 'id', 'BrowserWindow', 'dialog', 'mainT', 'readConfig', 'expandTilde', 'join', 'app',
+    'loadQuarantineHandle', 'listQuarantine', 'confirmDeleteQuarantine', 'randomUUID',
+    BODY_SRC
+  );
+  const pending = fn(evt, '/repo/a', 'q1', BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, randomUUID);
+  await new Promise((r) => setTimeout(r, 10));
+  resolveDialog();
+  const result = await pending;
+  assert.equal(result.deleted, true);
 });
