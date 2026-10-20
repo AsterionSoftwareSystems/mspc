@@ -137,7 +137,6 @@ export function WorkersTab() {
   // quarantine — empty on the default `git` mode, so this never shows for
   // anyone who hasn't opted into astral/auto.
   const [quarantine, setQuarantine] = useState<QuarantineEntry[]>([]);
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   /** Per-entry outcome of the LAST delete attempt — `deleted:false` is a normal,
    *  expected answer (ASTRAL re-checked and said no), not an error to retry blindly. */
@@ -155,11 +154,14 @@ export function WorkersTab() {
 
   /** Same verified-not-asserted shape as `stop` above: `confirmDeleteQuarantine`
    *  RESOLVES `{deleted:false, reason}` for every declared refusal (a live process,
-   *  undecidable, not supported yet) — that has to be read and shown, not treated
-   *  as the happy path just because the promise didn't reject. */
+   *  undecidable, not supported yet, or the user cancelling) — that has to be read
+   *  and shown, not treated as the happy path just because the promise didn't
+   *  reject. t-2045 (Jim's N4): there is no in-renderer confirm step anymore — the
+   *  click below asks main directly, and main itself shows a NATIVE confirmation
+   *  dialog before it ever builds a human-actor context. A second, bypassable
+   *  React-side confirm would be redundant at best. */
   const deleteEntry = useCallback((entry: QuarantineEntry) => {
     setDeletingId(entry.id);
-    setConfirmingDeleteId(null);
     window.cth.confirmDeleteQuarantine(entry.repoPath, entry.id)
       .then((r) => {
         const note = r.deleted
@@ -291,28 +293,12 @@ export function WorkersTab() {
                         {t(`workersTab.quarantineDeletable.${q.deletable === 'needs-capture' ? 'needsCapture' : q.deletable}`)}
                       </span>
                     </div>
-                    {deleteOffered && confirmingDeleteId !== q.id && (
-                      <PixelButton onClick={() => setConfirmingDeleteId(q.id)} disabled={deletingId === q.id}>
+                    {deleteOffered && (
+                      <PixelButton variant="destructive" onClick={() => deleteEntry(q)} disabled={deletingId === q.id}>
                         {deletingId === q.id ? t('workersTab.quarantineDeleting') : t('workersTab.quarantineDelete')}
                       </PixelButton>
                     )}
                   </div>
-
-                  {confirmingDeleteId === q.id && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <p style={{ margin: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)' }}>
-                        {t('workersTab.quarantineConfirmPrompt')}
-                      </p>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <PixelButton variant="secondary" onClick={() => setConfirmingDeleteId(null)}>
-                          {t('common.cancel')}
-                        </PixelButton>
-                        <PixelButton variant="destructive" onClick={() => deleteEntry(q)}>
-                          {t('workersTab.quarantineConfirmYes')}
-                        </PixelButton>
-                      </div>
-                    </div>
-                  )}
 
                   {deleteNote[q.id] && (
                     <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)' }}>

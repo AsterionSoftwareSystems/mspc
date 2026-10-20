@@ -9314,23 +9314,45 @@ ipcMain.handle('scm:quarantineList', async (): Promise<QuarantineEntry[]> => {
   return listQuarantine(backend);
 });
 
-/** t-2045: a human-confirmed, one-off delete of a single quarantine entry. `actor:
- *  'human'` is set HERE, unconditionally — this handler only exists behind a UI
- *  confirmation click, never an automated path, so it is never anything else.
+/** t-2045: a human-confirmed, one-off delete of a single quarantine entry.
+ *
+ *  Jim's N4: `ctx.actor: 'human'` has to come from a REAL, explicit click — never
+ *  just asserted because this one IPC channel's handler happens to hardcode it.
+ *  Any other caller of `scm:quarantineConfirmDelete` (devtools, a future renderer
+ *  path, a compromised script) could otherwise invoke this exact channel and get
+ *  the same unconditional `actor:'human'` with no actual human ever having clicked
+ *  anything. The fix is a NATIVE, OS-level confirmation dialog, shown and awaited
+ *  HERE, in main — the one thing no in-renderer JS can click through on a human's
+ *  behalf, no matter what called this channel or why. Only a real "Delete" click
+ *  in THAT dialog ever lets execution reach the `actor: 'human'` ctx below; every
+ *  other outcome (Cancel, the dialog dismissed, no window to attach it to) returns
+ *  `deleted:false` before the backend is ever touched.
+ *
  *  ASTRAL re-runs its own safety checks (clean/checkpoint-equal, then no live
  *  process) right before deleting; a human "yes" never skips them — `deleted:false`
  *  with a reason comes back exactly like any other refusal, never a thrown error. */
-ipcMain.handle('scm:quarantineConfirmDelete', async (_evt, repoPath: unknown, id: unknown): Promise<ConfirmDeleteResult> => {
+ipcMain.handle('scm:quarantineConfirmDelete', async (evt, repoPath: unknown, id: unknown): Promise<ConfirmDeleteResult> => {
   if (typeof repoPath !== 'string' || !repoPath || typeof id !== 'string' || !id) {
     return { deleted: false, reason: 'invalid args' };
+  }
+  const win = BrowserWindow.fromWebContents(evt.sender);
+  const DELETE_BTN = 0;
+  const CANCEL_BTN = 1;
+  const dialogButtons = [mainT('mainUi.quarantineConfirmDeleteBtn'), mainT('mainUi.cancel')];
+  const dialogMessage = mainT('mainUi.quarantineConfirmDeleteMessage');
+  const dialogDetail = mainT('mainUi.quarantineConfirmDeleteDetail');
+  const { response } = win
+    ? await dialog.showMessageBox(win, { type: 'warning', buttons: dialogButtons, defaultId: CANCEL_BTN, cancelId: CANCEL_BTN, message: dialogMessage, detail: dialogDetail })
+    : await dialog.showMessageBox({ type: 'warning', buttons: dialogButtons, defaultId: CANCEL_BTN, cancelId: CANCEL_BTN, message: dialogMessage, detail: dialogDetail });
+  if (response !== DELETE_BTN) {
+    return { deleted: false, reason: 'cancelled by the user' };
   }
   const cfg = readConfig();
   const backend = await loadQuarantineHandle({
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
     astralStoreDir: join(app.getPath('userData'), 'astral')
   });
-  const ctx: OpContext = { opId: randomUUID(), agentId: 'human', actor: 'human' };
-  return confirmDeleteQuarantine(backend, repoPath, id, ctx);
+  return confirmDeleteQuarantine(backend, repoPath, id, { opId: randomUUID(), agentId: 'human', actor: 'human' });
 });
 
 /** t-564: the shared legacy identity's userData dir (0.4.6 / a Kimi-launcher AppImage /

@@ -563,7 +563,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `quarantineDeletedCaptured` ({{id}}), `quarantineDeleteFailed` ({{reason}})/
   // `quarantineDeleteFailedUnknown`, `quarantineRepoTitle`/`quarantineCreatedTitle` — the
   // ASTRAL-quarantine section of the Workers tab (21 keys).
-  assert.equal(EN_KEYS.length, 2862, 'the key count is pinned so a silent gain or loss is visible');
+  // 2862 -> 2863 (t-2045, Jim's N4): the renderer-side confirm pair
+  // (`workersTab.quarantineConfirmPrompt`/`quarantineConfirmYes`) is gone — the
+  // confirmation moved into a native main-process dialog (`mainUi.
+  // quarantineConfirmDeleteBtn`/`quarantineConfirmDeleteMessage`/
+  // `quarantineConfirmDeleteDetail`), the one thing no renderer JS can click
+  // through. Net -2 +3 = +1.
+  assert.equal(EN_KEYS.length, 2863, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

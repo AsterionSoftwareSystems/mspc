@@ -60,7 +60,11 @@ All notable changes to this project are documented here. The format is based on
   antes de borrar, así que la confirmación nunca se salta el chequeo de proceso vivo o trabajo
   sin capturar. Sin ASTRAL configurado (el caso de casi todos), la sección no aparece y no se
   intenta nada — ningún comportamiento cambia. Acordado con el lado ASTRAL como plomería propia
-  de ese backend, afuera del contrato compartido v1 (t-2045, Kevin).
+  de ese backend, afuera del contrato compartido v1. La confirmación de borrado se mueve a un
+  diálogo nativo del sistema operativo, mostrado y esperado desde el proceso principal ANTES de
+  construir el contexto humano — nada en el renderer (consola del inspector, otro camino futuro)
+  puede saltarse ese diálogo y conseguir un borrado marcado como confirmado por un humano sin que
+  un humano haya clickeado realmente "Borrar" (t-2045, Kevin; N4 de Jim).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -115,7 +119,11 @@ All notable changes to this project are documented here. The format is based on
   confirmation never skips the live-process or uncaptured-work check. With no ASTRAL configured
   (almost everyone today), the section never appears and nothing is even attempted — no
   behaviour change. Agreed with the ASTRAL side as that backend's own plumbing, outside the
-  shared v1 contract (t-2045, Kevin).
+  shared v1 contract. The delete confirmation moved into a NATIVE OS dialog, shown and awaited
+  in the main process BEFORE it ever builds the human-actor context — nothing in the renderer
+  (devtools, a future path) can click through that dialog on a human's behalf, so a delete can
+  never be tagged as human-confirmed without a real "Delete" click in it (t-2045, Kevin; Jim's
+  N4).
 
 ## [0.4.676] — 2026-10-10
 
