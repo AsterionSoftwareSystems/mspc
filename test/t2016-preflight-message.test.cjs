@@ -143,6 +143,11 @@ test("scmAstralUnavailableCard: no cause (or any other value) keeps the generic 
   const t = (key) => key;
   assert.ok(scmAstralUnavailableCard(t, { agentId: 'a', reason: 'r' }).includes('mainUi.scmAstralUnavailableFix'));
   assert.ok(!scmAstralUnavailableCard(t, { agentId: 'a', reason: 'r' }).includes('NoRepo'));
+  // Kelly's gate (optional, closed): the comparison is `cause === 'no-repo'`, not merely
+  // `cause !== undefined` — equivalent under today's `cause?: 'no-repo'` type (nothing else
+  // is reachable in production), but this pins the real check against any OTHER truthy
+  // value too, not just the title's unexercised claim.
+  assert.ok(!scmAstralUnavailableCard(t, { agentId: 'a', reason: 'r', cause: 'x' }).includes('NoRepo'));
 });
 
 // ---- the failed-start detail: last lines of a dead PTY's merged output ----
