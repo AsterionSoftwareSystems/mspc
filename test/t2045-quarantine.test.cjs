@@ -152,9 +152,20 @@ test('t-2045: against the REAL local astral-scm build, listQuarantine/confirmDel
 // that it degrades gracefully when the methods don't exist. ----
 
 const { execFileSync } = require('node:child_process');
-const ASTRAL_Q_DIST = '/tmp/claude/wt-astral-q/dist/index.js';
+// Jim's gate note: a bare default path means this test silently SKIPS on any
+// machine without Stanley's exact local worktree — a gate could pass on nothing
+// but a skip without anyone noticing. `MSPC_TEST_ASTRAL_Q_DIST` lets a reviewer
+// (Kelly, CI, a different machine) point this at wherever they actually built
+// it; when they've set it explicitly, a missing path FAILS instead of skipping
+// — an explicit request that silently degrades to "not tested" is the exact
+// failure mode this exists to close.
+const ASTRAL_Q_DIST = process.env.MSPC_TEST_ASTRAL_Q_DIST || '/tmp/claude/wt-astral-q/dist/index.js';
 const HAS_ASTRAL_Q = fs.existsSync(ASTRAL_Q_DIST);
-const SKIP_Q_REASON = HAS_ASTRAL_Q ? false : '/tmp/claude/wt-astral-q/dist/index.js not found — Stanley\'s quarantine worktree is gone or not built; see ASTRAL d829b23 (stanley/2045-quarantine)';
+const SKIP_Q_REASON = HAS_ASTRAL_Q
+  ? false
+  : process.env.MSPC_TEST_ASTRAL_Q_DIST
+    ? false // forces the test to run (and fail loudly on a bad path) rather than skip an explicit request
+    : `${ASTRAL_Q_DIST} not found — Stanley's quarantine worktree is gone or not built (set MSPC_TEST_ASTRAL_Q_DIST to point at a real astral-scm dist/index.js with these methods); see ASTRAL d829b23 (stanley/2045-quarantine)`;
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
