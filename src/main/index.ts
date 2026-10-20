@@ -119,6 +119,7 @@ import {
 } from './git';
 import { selectBackend } from './scm/select';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
+import { loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, type QuarantineEntry, type ConfirmDeleteResult } from './scm/astralQuarantine';
 import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer, activitySecAgo } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
@@ -9291,6 +9292,45 @@ ipcMain.handle('workers:stop', (_evt, workerId: string): { ok: boolean; error?: 
   try { ptyManager.kill(workerId); } catch (e) { return { ok: false, error: String(e) }; }
   teardownPty(workerId);
   return { ok: true };
+});
+
+/** t-2045 (angela's K2 follow-up to t-2041): what ASTRAL currently has in quarantine,
+ *  across every repo — so it never silently piles up with no way to see it. Resolves
+ *  a repo-agnostic backend handle itself (never through the per-repo-gated
+ *  `selectBackend`: there may be no one repo to anchor a health-check against, e.g.
+ *  nothing is currently spawned in astral mode at all). Empty when ASTRAL isn't
+ *  installed, or doesn't carry `listQuarantine` yet (Stanley's half of t-2045 is
+ *  still in flight) — same as a store with nothing in quarantine; never an error. */
+ipcMain.handle('scm:quarantineList', async (): Promise<QuarantineEntry[]> => {
+  const cfg = readConfig();
+  // Fast path: on the default `git` mode (virtually everyone), never even attempt
+  // the dynamic import — this handler is polled, and there is nothing to find.
+  const mode = cfg.sourceControl?.mode ?? 'git';
+  if (mode !== 'astral' && mode !== 'auto') return [];
+  const backend = await loadQuarantineHandle({
+    astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
+    astralStoreDir: join(app.getPath('userData'), 'astral')
+  });
+  return listQuarantine(backend);
+});
+
+/** t-2045: a human-confirmed, one-off delete of a single quarantine entry. `actor:
+ *  'human'` is set HERE, unconditionally — this handler only exists behind a UI
+ *  confirmation click, never an automated path, so it is never anything else.
+ *  ASTRAL re-runs its own safety checks (clean/checkpoint-equal, then no live
+ *  process) right before deleting; a human "yes" never skips them — `deleted:false`
+ *  with a reason comes back exactly like any other refusal, never a thrown error. */
+ipcMain.handle('scm:quarantineConfirmDelete', async (_evt, repoPath: unknown, id: unknown): Promise<ConfirmDeleteResult> => {
+  if (typeof repoPath !== 'string' || !repoPath || typeof id !== 'string' || !id) {
+    return { deleted: false, reason: 'invalid args' };
+  }
+  const cfg = readConfig();
+  const backend = await loadQuarantineHandle({
+    astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
+    astralStoreDir: join(app.getPath('userData'), 'astral')
+  });
+  const ctx: OpContext = { opId: randomUUID(), agentId: 'human', actor: 'human' };
+  return confirmDeleteQuarantine(backend, repoPath, id, ctx);
 });
 
 /** t-564: the shared legacy identity's userData dir (0.4.6 / a Kimi-launcher AppImage /

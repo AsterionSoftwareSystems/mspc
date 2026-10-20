@@ -1646,7 +1646,32 @@
     "uncapped": "uncapped",
     "preserved": "Preserved worktrees ({{count}})",
     "preservedIntro": "Finished workers whose worktree held un-integrated work — kept (never auto-discarded) and auto-reclaimed once the work lands in its base branch.",
-    "keptAgo": "kept {{age}} ago"
+    "keptAgo": "kept {{age}} ago",
+    "quarantine": "ASTRAL quarantine ({{count}})",
+    "quarantineIntro": "Workspace directories ASTRAL couldn't reclaim automatically — a live process, uncaptured changes, or something it can't yet prove is safe. Nothing here is deleted without a human confirming it first.",
+    "quarantineState": {
+      "moving": "moving",
+      "quarantined": "quarantined",
+      "preserved": "preserved",
+      "deleted": "deleted",
+      "aborted": "aborted"
+    },
+    "quarantineDeletable": {
+      "safe": "safe to delete",
+      "needsCapture": "has uncaptured work",
+      "no": "in use — cannot delete"
+    },
+    "quarantineUncaptured": "{{count}} uncaptured file(s)",
+    "quarantineDelete": "Delete",
+    "quarantineDeleting": "deleting…",
+    "quarantineConfirmPrompt": "ASTRAL re-checks right before deleting — this only goes through if nothing is using it and nothing would be lost.",
+    "quarantineConfirmYes": "Yes, delete",
+    "quarantineDeleted": "Deleted.",
+    "quarantineDeletedCaptured": "Captured as {{id}} before deleting — nothing was lost.",
+    "quarantineDeleteFailed": "not deleted: {{reason}}",
+    "quarantineDeleteFailedUnknown": "not deleted — ASTRAL gave no reason",
+    "quarantineRepoTitle": "repository",
+    "quarantineCreatedTitle": "when this entry was quarantined"
   },
   "memoryGraph": {
     "topics": "topics",

@@ -1646,7 +1646,32 @@
     "uncapped": "无上限",
     "preserved": "保留的工作树（{{count}}）",
     "preservedIntro": "已完成工人的工作树中保留着未整合的工作——保留（绝不自动丢弃），并在工作合入其基础分支后自动回收。",
-    "keptAgo": "{{age}} 前保留"
+    "keptAgo": "{{age}} 前保留",
+    "quarantine": "ASTRAL 隔离区（{{count}}）",
+    "quarantineIntro": "ASTRAL 无法自动回收的工作区目录——可能有进程仍在使用、有未捕获的更改，或者它还无法证明是安全的。这里的任何内容都不会在没有人工确认的情况下被删除。",
+    "quarantineState": {
+      "moving": "正在移动",
+      "quarantined": "已隔离",
+      "preserved": "已保留",
+      "deleted": "已删除",
+      "aborted": "已中止"
+    },
+    "quarantineDeletable": {
+      "safe": "可以安全删除",
+      "needsCapture": "有未捕获的更改",
+      "no": "正在使用中——无法删除"
+    },
+    "quarantineUncaptured": "{{count}} 个未捕获的文件",
+    "quarantineDelete": "删除",
+    "quarantineDeleting": "正在删除…",
+    "quarantineConfirmPrompt": "ASTRAL 会在删除前再次检查——只有在没有任何东西在使用它、也不会丢失任何内容时才会真正执行。",
+    "quarantineConfirmYes": "是，删除",
+    "quarantineDeleted": "已删除。",
+    "quarantineDeletedCaptured": "删除前已捕获为 {{id}}——没有丢失任何内容。",
+    "quarantineDeleteFailed": "未删除：{{reason}}",
+    "quarantineDeleteFailedUnknown": "未删除——ASTRAL 未给出原因",
+    "quarantineRepoTitle": "仓库",
+    "quarantineCreatedTitle": "此条目进入隔离区的时间"
   },
   "memoryGraph": {
     "topics": "主题",

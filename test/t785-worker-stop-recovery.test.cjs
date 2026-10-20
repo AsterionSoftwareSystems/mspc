@@ -134,7 +134,11 @@ function tab(live, stopImpl) {
   global.window = {
     cth: {
       listWorkers: async () => ({ live: live(), preserved: [], maxWorkers: 4 }),
-      stopWorker: async (id) => { calls.push(id); return stopImpl(id); }
+      stopWorker: async (id) => { calls.push(id); return stopImpl(id); },
+      // t-2045: the quarantine section's own poll — unrelated to this card's stop-button
+      // behaviour, but the component now calls it unconditionally on mount.
+      listQuarantine: async () => [],
+      confirmDeleteQuarantine: async () => ({ deleted: false, reason: 'not exercised by this test' })
     }
   };
   const stubs = {

@@ -17,8 +17,13 @@ import { whenVisible } from '@/hooks/whenVisible';
 type WorkersData = Awaited<ReturnType<typeof window.cth.listWorkers>>;
 type WorkerSnapshot = WorkersData['live'][number];
 type PreservedWorktreeSnapshot = WorkersData['preserved'][number];
+type QuarantineEntry = Awaited<ReturnType<typeof window.cth.listQuarantine>>[number];
 
 const POLL_MS = 2000;
+// t-2045: quarantine entries change far less often than live-worker stats (token
+// counts, idle time) — only at teardown or an ASTRAL GC sweep — and each poll is a
+// real backend call (opens the ASTRAL store). A slower, separate interval.
+const QUARANTINE_POLL_MS = 15_000;
 
 function relAge(ms: number): string {
   if (ms < 1000) return '0s';
@@ -128,6 +133,49 @@ export function WorkersTab() {
       });
   }, [refresh, t]);
 
+  // t-2045 (angela's K2 follow-up to t-2041): what's piling up in ASTRAL's
+  // quarantine — empty on the default `git` mode, so this never shows for
+  // anyone who hasn't opted into astral/auto.
+  const [quarantine, setQuarantine] = useState<QuarantineEntry[]>([]);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** Per-entry outcome of the LAST delete attempt — `deleted:false` is a normal,
+   *  expected answer (ASTRAL re-checked and said no), not an error to retry blindly. */
+  const [deleteNote, setDeleteNote] = useState<Record<string, string>>({});
+
+  const refreshQuarantine = useCallback(() => {
+    window.cth.listQuarantine().then(setQuarantine).catch(() => { /* main not ready, or astral not configured */ });
+  }, []);
+
+  useEffect(() => {
+    refreshQuarantine();
+    const timer = setInterval(whenVisible(refreshQuarantine), QUARANTINE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [refreshQuarantine]);
+
+  /** Same verified-not-asserted shape as `stop` above: `confirmDeleteQuarantine`
+   *  RESOLVES `{deleted:false, reason}` for every declared refusal (a live process,
+   *  undecidable, not supported yet) — that has to be read and shown, not treated
+   *  as the happy path just because the promise didn't reject. */
+  const deleteEntry = useCallback((entry: QuarantineEntry) => {
+    setDeletingId(entry.id);
+    setConfirmingDeleteId(null);
+    window.cth.confirmDeleteQuarantine(entry.repoPath, entry.id)
+      .then((r) => {
+        const note = r.deleted
+          ? (r.capturedAs ? t('workersTab.quarantineDeletedCaptured', { id: r.capturedAs }) : t('workersTab.quarantineDeleted'))
+          : (r.reason ? t('workersTab.quarantineDeleteFailed', { reason: r.reason }) : t('workersTab.quarantineDeleteFailedUnknown'));
+        setDeleteNote((n) => ({ ...n, [entry.id]: note }));
+      })
+      .catch((err: unknown) => setDeleteNote((n) => ({
+        ...n, [entry.id]: t('workersTab.quarantineDeleteFailed', { reason: err instanceof Error ? err.message : String(err) })
+      })))
+      .finally(() => {
+        setDeletingId(null);
+        refreshQuarantine();
+      });
+  }, [refreshQuarantine, t]);
+
   const live = data?.live ?? [];
   const preserved = data?.preserved ?? [];
   const max = data?.maxWorkers ?? 4;
@@ -215,6 +263,77 @@ export function WorkersTab() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {quarantine.length > 0 && (
+        <div>
+          <span style={sectionHead}>{t('workersTab.quarantine', { count: quarantine.length })}</span>
+          <p style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)', margin: '2px 0 8px' }}>
+            {t('workersTab.quarantineIntro')}
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {quarantine.map((q) => {
+              const deleteOffered = q.state === 'quarantined' || q.state === 'preserved';
+              const deletableColor = q.deletable === 'safe' ? 'var(--cth-green, #2f8f4e)'
+                : q.deletable === 'needs-capture' ? 'var(--cth-ink-700)' : 'var(--cth-danger, #6E1423)';
+              return (
+                <div key={q.id} style={card}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <span style={{
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '1px 6px',
+                        textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--cth-ink-900)',
+                        boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
+                      }}>{t(`workersTab.quarantineState.${q.state}`)}</span>
+                      <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: deletableColor }}>
+                        {t(`workersTab.quarantineDeletable.${q.deletable === 'needs-capture' ? 'needsCapture' : q.deletable}`)}
+                      </span>
+                    </div>
+                    {deleteOffered && confirmingDeleteId !== q.id && (
+                      <PixelButton onClick={() => setConfirmingDeleteId(q.id)} disabled={deletingId === q.id}>
+                        {deletingId === q.id ? t('workersTab.quarantineDeleting') : t('workersTab.quarantineDelete')}
+                      </PixelButton>
+                    )}
+                  </div>
+
+                  {confirmingDeleteId === q.id && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <p style={{ margin: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)' }}>
+                        {t('workersTab.quarantineConfirmPrompt')}
+                      </p>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <PixelButton variant="secondary" onClick={() => setConfirmingDeleteId(null)}>
+                          {t('common.cancel')}
+                        </PixelButton>
+                        <PixelButton variant="destructive" onClick={() => deleteEntry(q)}>
+                          {t('workersTab.quarantineConfirmYes')}
+                        </PixelButton>
+                      </div>
+                    </div>
+                  )}
+
+                  {deleteNote[q.id] && (
+                    <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)' }}>
+                      {deleteNote[q.id]}
+                    </div>
+                  )}
+
+                  <div style={metaRow}>
+                    <span title={t('workersTab.quarantineRepoTitle')} style={{ wordBreak: 'break-all' }}>{q.repoPath}</span>
+                    <span style={{ wordBreak: 'break-all' }}>{q.path}</span>
+                    <span title={t('workersTab.quarantineCreatedTitle')}>{t('workersTab.keptAgo', { age: relAge(Math.max(0, Date.now() - Date.parse(q.createdAt))) })}</span>
+                    {q.uncaptured && q.uncaptured.length > 0 && (
+                      <span title={q.uncaptured.join(', ')}>{t('workersTab.quarantineUncaptured', { count: q.uncaptured.length })}</span>
+                    )}
+                  </div>
+                  {q.why && q.deletable !== 'safe' && (
+                    <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)' }}>{q.why}</div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

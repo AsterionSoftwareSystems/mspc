@@ -54,6 +54,13 @@ All notable changes to this project are documented here. The format is based on
   cwd sin repo también cuenta como motivo para fallar cerrado cuando se pidió `astral`
   puntualmente; los modos `git`/`auto` siguen exactamente igual (seguir sin intentar aislar en
   un cwd sin repo, sin ninguna línea nueva en el log) (t-2042, Kevin).
+- Nueva pestaña "Equipo" → cuarentena de ASTRAL: lo que ASTRAL no pudo recuperar solo (proceso
+  vivo, cambios sin capturar, o algo que todavía no puede probar seguro) ahora se ve en MSPC, y
+  un humano puede confirmar el borrado de UNA entrada puntual — ASTRAL vuelve a chequear justo
+  antes de borrar, así que la confirmación nunca se salta el chequeo de proceso vivo o trabajo
+  sin capturar. Sin ASTRAL configurado (el caso de casi todos), la sección no aparece y no se
+  intenta nada — ningún comportamiento cambia. Acordado con el lado ASTRAL como plomería propia
+  de ese backend, afuera del contrato compartido v1 (t-2045, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -102,6 +109,13 @@ All notable changes to this project are documented here. The format is based on
   un-isolated cwd — the one case the earlier guard never saw. A non-repo cwd now also fails
   closed when `astral` was requested specifically; `git`/`auto` are unchanged (still no
   isolation attempted outside a repo, no new log line either) (t-2042, Kevin).
+- New "Team" tab → ASTRAL quarantine section: what ASTRAL couldn't reclaim on its own (a live
+  process, uncaptured changes, or something it can't yet prove safe) is now visible in MSPC, and
+  a human can confirm deleting ONE specific entry — ASTRAL re-checks right before deleting, so a
+  confirmation never skips the live-process or uncaptured-work check. With no ASTRAL configured
+  (almost everyone today), the section never appears and nothing is even attempted — no
+  behaviour change. Agreed with the ASTRAL side as that backend's own plumbing, outside the
+  shared v1 contract (t-2045, Kevin).
 
 ## [0.4.676] — 2026-10-10
 

@@ -46,14 +46,22 @@ export interface SelectResult {
   fallback?: string;
 }
 
-const DEFAULT_ASTRAL_MODULE = 'astral-scm';
+export const DEFAULT_ASTRAL_MODULE = 'astral-scm';
 
 /** The shape the real `astral-scm` package exports: a class `AstralBackend`,
  *  constructed `new AstralBackend(storeDir?)`. Returns null on anything that
  *  doesn't look like that — a missing/incompatible package is "unavailable", not
  *  a crash, and a constructor that throws (e.g. a locked/corrupt store) is the
- *  same "unavailable", never a fatal error for `auto`. */
-async function loadAstral(modulePath: string, storeDir: string | undefined): Promise<SourceControlBackend | null> {
+ *  same "unavailable", never a fatal error for `auto`.
+ *
+ *  Exported (t-2045): the quarantine dashboard needs a repo-AGNOSTIC backend
+ *  handle (ASTRAL's own store is shared across repos) to call its global
+ *  listQuarantine(), and `selectBackend` below is deliberately PER-REPO — it
+ *  health-checks against one specific `repoPath` before returning, which a
+ *  cross-repo "what's piling up, anywhere" view has no one repo to anchor on.
+ *  This loader skips that repo-compatibility gate entirely; it only needs the
+ *  package to load and the store to open. */
+export async function loadAstral(modulePath: string, storeDir: string | undefined): Promise<SourceControlBackend | null> {
   let mod: unknown;
   try {
     mod = await import(modulePath);

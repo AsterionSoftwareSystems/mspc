@@ -1646,7 +1646,32 @@
     "uncapped": "sin tope",
     "preserved": "Worktrees conservados ({{count}})",
     "preservedIntro": "Trabajadores terminados cuyo worktree tenía trabajo sin integrar — se guardan (nunca se descartan solos) y se recuperan solos cuando el trabajo llega a su rama base.",
-    "keptAgo": "guardado hace {{age}}"
+    "keptAgo": "guardado hace {{age}}",
+    "quarantine": "Cuarentena de ASTRAL ({{count}})",
+    "quarantineIntro": "Directorios de workspace que ASTRAL no pudo recuperar solo — un proceso vivo, cambios sin capturar, o algo que todavía no puede probar que es seguro. Nada acá se borra sin que un humano lo confirme primero.",
+    "quarantineState": {
+      "moving": "moviéndose",
+      "quarantined": "en cuarentena",
+      "preserved": "conservado",
+      "deleted": "borrado",
+      "aborted": "abortado"
+    },
+    "quarantineDeletable": {
+      "safe": "seguro para borrar",
+      "needsCapture": "tiene trabajo sin capturar",
+      "no": "en uso — no se puede borrar"
+    },
+    "quarantineUncaptured": "{{count}} archivo(s) sin capturar",
+    "quarantineDelete": "Borrar",
+    "quarantineDeleting": "borrando…",
+    "quarantineConfirmPrompt": "ASTRAL vuelve a chequear justo antes de borrar — esto sólo sigue adelante si nada lo está usando y nada se perdería.",
+    "quarantineConfirmYes": "Sí, borrar",
+    "quarantineDeleted": "Borrado.",
+    "quarantineDeletedCaptured": "Se capturó como {{id}} antes de borrar — no se perdió nada.",
+    "quarantineDeleteFailed": "no se borró: {{reason}}",
+    "quarantineDeleteFailedUnknown": "no se borró — ASTRAL no dio un motivo",
+    "quarantineRepoTitle": "repositorio",
+    "quarantineCreatedTitle": "cuándo entró en cuarentena esta entrada"
   },
   "memoryGraph": {
     "topics": "temas",

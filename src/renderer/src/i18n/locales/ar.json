@@ -1646,7 +1646,32 @@
     "uncapped": "بلا سقف",
     "preserved": "أشجار العمل المحفوظة ({{count}})",
     "preservedIntro": "عمّال منتهون بقيت في أشجار عملهم أعمال لم تُدمَج — تُحفَظ (ولا تُحذَف تلقائيًا أبدًا) وتُستَعاد تلقائيًا بمجرد وصول العمل إلى فرعه الأساس.",
-    "keptAgo": "حُفظت منذ {{age}}"
+    "keptAgo": "حُفظت منذ {{age}}",
+    "quarantine": "عزل ASTRAL ({{count}})",
+    "quarantineIntro": "مجلدات مساحات عمل لم تستطع ASTRAL استرجاعها تلقائيًا — عملية حية، أو تغييرات لم تُحفَظ، أو شيء لا تستطيع إثبات أنه آمن بعد. لا يُحذَف شيء هنا دون تأكيد إنسان أولًا.",
+    "quarantineState": {
+      "moving": "قيد النقل",
+      "quarantined": "معزول",
+      "preserved": "محفوظ",
+      "deleted": "محذوف",
+      "aborted": "أُلغي"
+    },
+    "quarantineDeletable": {
+      "safe": "آمن للحذف",
+      "needsCapture": "فيه عمل لم يُحفَظ",
+      "no": "قيد الاستخدام — لا يمكن حذفه"
+    },
+    "quarantineUncaptured": "{{count}} ملف(ات) لم تُحفَظ",
+    "quarantineDelete": "حذف",
+    "quarantineDeleting": "جارٍ الحذف…",
+    "quarantineConfirmPrompt": "تعيد ASTRAL الفحص قبل الحذف مباشرة — لا يتم الحذف إلا إذا لم يكن أي شيء يستخدمه ولن يضيع أي عمل.",
+    "quarantineConfirmYes": "نعم، احذف",
+    "quarantineDeleted": "تم الحذف.",
+    "quarantineDeletedCaptured": "تم حفظه كـ {{id}} قبل الحذف — لم يضع أي شيء.",
+    "quarantineDeleteFailed": "لم يُحذَف: {{reason}}",
+    "quarantineDeleteFailedUnknown": "لم يُحذَف — لم تُعطِ ASTRAL سببًا",
+    "quarantineRepoTitle": "المستودع",
+    "quarantineCreatedTitle": "وقت دخول هذا العنصر في العزل"
   },
   "memoryGraph": {
     "topics": "المواضيع",

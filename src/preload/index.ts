@@ -651,6 +651,30 @@ export interface PreservedWorktreeSnapshot {
   preservedAt: number;
 }
 
+/** t-2045: a single ASTRAL workspace sitting in quarantine (or past it — 'preserved'/
+ *  'deleted'/'aborted' are shown too, briefly, so a delete or GC outcome doesn't just
+ *  vanish without explanation). `deletable` is GC's own dry-run check, named here so
+ *  the UI can show what a confirm would actually do before it's clicked. */
+export interface QuarantineEntrySnapshot {
+  id: string;
+  workspaceId: string;
+  repoPath: string;
+  originalPath: string;
+  path: string;
+  state: 'moving' | 'quarantined' | 'preserved' | 'deleted' | 'aborted';
+  note?: string;
+  createdAt: string;
+  checkedAt?: string;
+  uncaptured?: string[];
+  deletable: 'safe' | 'needs-capture' | 'no';
+  why?: string;
+}
+export interface ConfirmDeleteQuarantineResult {
+  deleted: boolean;
+  reason?: string;
+  capturedAs?: string;
+}
+
 const api = {
   version: __APP_VERSION__,
 
@@ -938,6 +962,17 @@ const api = {
   /** Manually stop a live ephemeral worker (safety-gated teardown; work preserved). */
   stopWorker: (workerId: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('workers:stop', workerId),
+
+  // ─── ASTRAL workspace quarantine (t-2045) ────────────────────────────────
+  /** Everything currently in ASTRAL's quarantine, across every repo. Empty when
+   *  ASTRAL isn't configured/installed, or doesn't support this yet — never an
+   *  error the UI has to handle specially. */
+  listQuarantine: (): Promise<QuarantineEntrySnapshot[]> => ipcRenderer.invoke('scm:quarantineList'),
+  /** A human-confirmed, one-off delete of a single quarantine entry. ASTRAL's own
+   *  safety checks run again right before deleting; `deleted:false` with `reason`
+   *  is a normal, expected outcome, not a failure to catch. */
+  confirmDeleteQuarantine: (repoPath: string, id: string): Promise<ConfirmDeleteQuarantineResult> =>
+    ipcRenderer.invoke('scm:quarantineConfirmDelete', repoPath, id),
 
   // ─── Semantic memory (MemPalace CLI) ─────────────────────────────────────
   memoryStatus: (): Promise<MemoryStatus> => ipcRenderer.invoke('hive:memoryStatus'),
