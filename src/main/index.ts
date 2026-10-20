@@ -9376,7 +9376,17 @@ ipcMain.handle('scm:quarantineConfirmDelete', async (evt, repoPath: unknown, id:
   if (response !== DELETE_BTN) {
     return { deleted: false, reason: 'cancelled by the user' };
   }
-  return confirmDeleteQuarantine(backend, repoPath, id, { opId: randomUUID(), agentId: 'human', actor: 'human' });
+  // Kelly's N-M1: `entry.repoPath` (resolved from the real listing, just above)
+  // is the authoritative one — the renderer's own `repoPath` argument could be
+  // stale or simply wrong by the time a human actually clicks through a dialog
+  // that was awaiting them. A mismatch there makes the real adapter throw
+  // (NOT_FOUND/ENOENT), which must never reject this handler's promise — every
+  // other refusal here is a `deleted:false` result, not a throw.
+  try {
+    return await confirmDeleteQuarantine(backend, entry.repoPath, id, { opId: randomUUID(), agentId: 'human', actor: 'human' });
+  } catch (e) {
+    return { deleted: false, reason: e instanceof Error ? e.message : String(e) };
+  }
 });
 
 /** t-564: the shared legacy identity's userData dir (0.4.6 / a Kimi-launcher AppImage /

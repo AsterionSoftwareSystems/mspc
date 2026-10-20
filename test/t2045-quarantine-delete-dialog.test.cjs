@@ -77,12 +77,17 @@ const DEFAULT_ENTRY = {
  *    (stanley/2045-quarantine @ b39175f is async, under its own store lock),
  *    not the synchronous one Stanley's own earlier description assumed. The
  *    handler MUST await this or `.find()` throws a TypeError and the whole
- *    delete path dies (fail-closed, but silently). */
-function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse, entries = [DEFAULT_ENTRY], asyncList = false }) {
+ *    delete path dies (fail-closed, but silently).
+ *  - `confirmThrows` (Kelly's N-M1): when set, `confirmDeleteQuarantine` REJECTS
+ *    with this instead of resolving — simulates the real adapter throwing
+ *    (NOT_FOUND/ENOENT on a repoPath/id mismatch) so a test can confirm the
+ *    handler converts it to `deleted:false`, never lets it reject the IPC call. */
+function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse, entries = [DEFAULT_ENTRY], asyncList = false, confirmThrows }) {
   const showMessageBoxCalls = [];
   const loadQuarantineHandleCalls = [];
   const listQuarantineCalls = [];
   const confirmDeleteQuarantineCalls = [];
+  const randomUUIDCalls = [];
   const BrowserWindow = { fromWebContents: () => win };
   const dialog = {
     showMessageBox: (...args) => {
@@ -103,9 +108,12 @@ function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse,
   };
   const confirmDeleteQuarantine = async (backend, rp, qid, ctx) => {
     confirmDeleteQuarantineCalls.push({ backend, repoPath: rp, id: qid, ctx });
+    if (confirmThrows) throw confirmThrows;
     return { deleted: true, capturedAs: undefined };
   };
-  const randomUUID = () => 'uuid-1';
+  // Kelly's N-M2 (optional): a DISTINCT id per call, so a test can tell a real
+  // randomUUID() call from a mutant that hardcoded a fixed opId string.
+  const randomUUID = () => { const v = `uuid-${randomUUIDCalls.length + 1}`; randomUUIDCalls.push(v); return v; };
   const evt = { sender: {} };
 
   const fn = new AsyncFunction(
@@ -114,7 +122,7 @@ function runHandler({ repoPath = '/repo/a', id = 'q1', win = {}, dialogResponse,
     BODY_SRC
   );
   return fn(evt, repoPath, id, BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, randomUUID)
-    .then((result) => ({ result, showMessageBoxCalls, loadQuarantineHandleCalls, listQuarantineCalls, confirmDeleteQuarantineCalls }));
+    .then((result) => ({ result, showMessageBoxCalls, loadQuarantineHandleCalls, listQuarantineCalls, confirmDeleteQuarantineCalls, randomUUIDCalls }));
 }
 
 test('N4: a Cancel response (1) refuses the delete WITHOUT ever touching confirmDeleteQuarantine — no actor:\'human\' ctx is ever built', async () => {
@@ -247,4 +255,77 @@ test("F2: the dialog still names the real entry's originalPath even when listQua
   const r = await runHandler({ dialogResponse: 1, entries: [entry], asyncList: true });
   const opts = r.showMessageBoxCalls[0][r.showMessageBoxCalls[0].length - 1];
   assert.match(opts.detail, /\/repo\/a\/async-named-ws/);
+});
+
+// ---- Kelly's gate on 661a9c0ad: K-M1 (must-fix, a real gap in F1's OWN coverage),
+// N-M1 (recommended, a real correctness bug), N-M2 (optional). ----
+
+test("K-M1 (D3 survived): with a TWO-entry list, the dialog names the SECOND entry (the one actually requested), never entries[0] by position", async () => {
+  const first = { ...DEFAULT_ENTRY, id: 'q1', originalPath: '/repo/a/first-ws', path: '/store/q/first', createdAt: '2020-01-01T00:00:00Z' };
+  const second = { ...DEFAULT_ENTRY, id: 'q2', originalPath: '/repo/a/second-ws', path: '/store/q/second', createdAt: '2021-02-02T00:00:00Z' };
+  const r = await runHandler({ id: 'q2', dialogResponse: 1, entries: [first, second] });
+  assert.equal(r.showMessageBoxCalls.length, 1);
+  const opts = r.showMessageBoxCalls[0][r.showMessageBoxCalls[0].length - 1];
+  assert.match(opts.detail, /\/repo\/a\/second-ws/, 'must name the REQUESTED entry (q2), not the first one in the list');
+  assert.doesNotMatch(opts.detail, /\/repo\/a\/first-ws/, 'must NOT name the unrelated first entry');
+});
+
+test('K-M1: with a two-entry list, confirming actually deletes the SECOND entry (q2) — its id AND its repoPath, never the first (q1) by position', async () => {
+  const first = { ...DEFAULT_ENTRY, id: 'q1', repoPath: '/repo/a' };
+  const second = { ...DEFAULT_ENTRY, id: 'q2', repoPath: '/repo/b' };
+  const r = await runHandler({ id: 'q2', dialogResponse: 0, entries: [first, second] });
+  assert.equal(r.confirmDeleteQuarantineCalls.length, 1);
+  assert.equal(r.confirmDeleteQuarantineCalls[0].id, 'q2');
+  assert.equal(r.confirmDeleteQuarantineCalls[0].repoPath, '/repo/b', "entries[0]'s repoPath ('/repo/a') must never leak into q2's delete call");
+});
+
+test("N-M1: the real delete call uses the RESOLVED entry's own repoPath, never the renderer-supplied argument — they can legitimately differ", async () => {
+  const entry = { ...DEFAULT_ENTRY, id: 'q1', repoPath: '/repo/authoritative' };
+  const r = await runHandler({ repoPath: '/repo/stale-or-wrong', id: 'q1', dialogResponse: 0, entries: [entry] });
+  assert.equal(r.confirmDeleteQuarantineCalls.length, 1);
+  assert.equal(r.confirmDeleteQuarantineCalls[0].repoPath, '/repo/authoritative', "must use entry.repoPath, not the renderer's repoPath argument");
+});
+
+test('N-M1: a real adapter throw (e.g. NOT_FOUND/ENOENT on a mismatch) is caught and converted to deleted:false — it must never reject this IPC handler', async () => {
+  const r = await runHandler({ dialogResponse: 0, confirmThrows: new Error('ENOENT: no such file or directory') });
+  assert.equal(r.result.deleted, false);
+  assert.match(r.result.reason, /ENOENT/, 'the real failure reason must still be visible, not swallowed into something generic');
+});
+
+test('N-M1: a thrown non-Error value is still converted to a string reason, never left to reject', async () => {
+  const r = await runHandler({ dialogResponse: 0, confirmThrows: 'a plain string rejection' });
+  assert.deepEqual(r.result, { deleted: false, reason: 'a plain string rejection' });
+});
+
+test('N-M2 (optional): a fresh randomUUID() is actually called for ctx.opId on every confirm — never a fixed, hardcoded opId', async () => {
+  // Two calls through the SAME mock scope (a shared randomUUID counter), unlike
+  // runHandler() above — each of ITS calls gets its own fresh counter, so two
+  // separate runHandler() calls can never tell "always uuid-1" apart from a
+  // genuinely incrementing one. This needs one shared environment, called twice.
+  const randomUUIDCalls = [];
+  const confirmDeleteQuarantineCalls = [];
+  const BrowserWindow = { fromWebContents: () => ({}) };
+  const dialog = { showMessageBox: () => Promise.resolve({ response: 0 }) };
+  const mainT = (k) => k;
+  const readConfig = () => ({ sourceControl: { mode: 'astral' } });
+  const expandTilde = (s) => s;
+  const join = (...p) => p.join('/');
+  const app = { getPath: () => '/userData' };
+  const loadQuarantineHandle = async () => ({ id: 'astral-backend-stub' });
+  const listQuarantine = () => [DEFAULT_ENTRY];
+  const confirmDeleteQuarantine = async (backend, rp, qid, ctx) => { confirmDeleteQuarantineCalls.push({ ctx }); return { deleted: true }; };
+  const randomUUID = () => { const v = `uuid-${randomUUIDCalls.length + 1}`; randomUUIDCalls.push(v); return v; };
+  const fn = new AsyncFunction(
+    'evt', 'repoPath', 'id', 'BrowserWindow', 'dialog', 'mainT', 'readConfig', 'expandTilde', 'join', 'app',
+    'loadQuarantineHandle', 'listQuarantine', 'confirmDeleteQuarantine', 'randomUUID',
+    BODY_SRC
+  );
+  await fn({ sender: {} }, '/repo/a', 'q1', BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, randomUUID);
+  await fn({ sender: {} }, '/repo/a', 'q1', BrowserWindow, dialog, mainT, readConfig, expandTilde, join, app, loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, randomUUID);
+
+  assert.equal(randomUUIDCalls.length, 2, 'randomUUID must be called exactly once per confirm, twice for two confirms');
+  assert.equal(confirmDeleteQuarantineCalls.length, 2);
+  assert.notEqual(confirmDeleteQuarantineCalls[0].ctx.opId, confirmDeleteQuarantineCalls[1].ctx.opId, 'two separate confirms must get two DIFFERENT opIds — a fixed opId would let per-opId idempotency hand back a stale result');
+  assert.equal(confirmDeleteQuarantineCalls[0].ctx.opId, randomUUIDCalls[0], 'ctx.opId must actually BE what randomUUID() returned, not a different literal');
+  assert.equal(confirmDeleteQuarantineCalls[1].ctx.opId, randomUUIDCalls[1]);
 });

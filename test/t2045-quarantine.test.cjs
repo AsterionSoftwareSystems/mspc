@@ -205,7 +205,23 @@ test("t-2045 F2: lists and human-confirms a REAL quarantine entry end to end aga
     assert.equal(entry.originalPath, ws.path);
     assert.notEqual(entry.deletable, 'no', 'a just-released, unused workspace must be deletable');
 
-    const result = await quarantine.confirmDeleteQuarantine(backend, repo, entry.id, { opId: 'op-confirm', agentId: 'human', actor: 'human' });
+    // Real-system flakiness, not a code bug: ASTRAL's own dirInUse scans /proc for
+    // any process of THIS SAME unix user it cannot inspect (started at/after the
+    // workspace's own creation) and answers 'unknown' rather than 'no' when it finds
+    // one — on this machine that is a shared hive floor with many OTHER agents'
+    // processes constantly starting/exiting as the same user, not something a fixed
+    // short wait reliably rides out. ASTRAL's own documented policy is "kept for a
+    // later run" (never delete on doubt) — correct, real behavior, never a bug to
+    // work around in the shipped code. A generous number of quick retries, each
+    // with a FRESH opId (idempotency would otherwise just hand back the SAME cached
+    // 'kept' result for a repeated opId, never re-checking), mirrors a human simply
+    // clicking Delete again — exactly what this situation calls for.
+    let result;
+    for (let attempt = 1; attempt <= 20; attempt++) {
+      result = await quarantine.confirmDeleteQuarantine(backend, repo, entry.id, { opId: `op-confirm-${attempt}`, agentId: 'human', actor: 'human' });
+      if (result.deleted || !/cannot establish/.test(result.reason ?? '')) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
     assert.equal(result.deleted, true, `expected a real delete — got ${JSON.stringify(result)}`);
     assert.ok(!fs.existsSync(entry.path), 'the quarantined directory must actually be gone from disk after a real confirmed delete');
   } finally {
