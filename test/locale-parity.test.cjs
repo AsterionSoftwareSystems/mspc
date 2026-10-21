@@ -556,24 +556,27 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `scmAstralUnavailableDetail` ({{reason}}), `scmAstralUnavailableFix` — the card shown when
   // sourceControl.mode:'astral' is requested but select()/allocateWorkspace can't deliver it, so
   // the spawn fails closed instead of silently falling back to an un-isolated shared cwd.
-  // 2841 -> 2862 (t-2045, angela's K2 follow-up to t-2041): `workersTab.quarantine`/
+  // 2841 -> 2842 (t-2042, Kelly's N1): `mainUi.scmAstralUnavailableFixNoRepo` — the
+  // degraded card's fix line specific to the cwd-isn't-a-repo cause, since the
+  // generic "switch sourceControl.mode" line is wrong advice for that one.
+  // 2842 -> 2863 (t-2045, angela's K2 follow-up to t-2041): `workersTab.quarantine`/
   // `quarantineIntro`, the 5 `quarantineState.*` labels, the 3 `quarantineDeletable.*` labels,
   // `quarantineUncaptured` ({{count}}), `quarantineDelete`/`quarantineDeleting`,
   // `quarantineConfirmPrompt`/`quarantineConfirmYes`, `quarantineDeleted`/
   // `quarantineDeletedCaptured` ({{id}}), `quarantineDeleteFailed` ({{reason}})/
   // `quarantineDeleteFailedUnknown`, `quarantineRepoTitle`/`quarantineCreatedTitle` — the
   // ASTRAL-quarantine section of the Workers tab (21 keys).
-  // 2862 -> 2863 (t-2045, Jim's N4): the renderer-side confirm pair
+  // 2863 -> 2864 (t-2045, Jim's N4): the renderer-side confirm pair
   // (`workersTab.quarantineConfirmPrompt`/`quarantineConfirmYes`) is gone — the
   // confirmation moved into a native main-process dialog (`mainUi.
   // quarantineConfirmDeleteBtn`/`quarantineConfirmDeleteMessage`/
   // `quarantineConfirmDeleteDetail`), the one thing no renderer JS can click
   // through. Net -2 +3 = +1.
-  // 2863 -> 2866 (t-2045, Jim's F1 re-pass of N4): `mainUi.quarantineConfirmDeleteOriginal`
+  // 2864 -> 2867 (t-2045, Jim's F1 re-pass of N4): `mainUi.quarantineConfirmDeleteOriginal`
   // ({{path}}), `quarantineConfirmDeleteCurrentPath` ({{path}}), `quarantineConfirmDeleteCreated`
   // ({{date}}) — the dialog now names the real entry it's about to delete, instead of
   // identical fixed text regardless of which id was requested.
-  assert.equal(EN_KEYS.length, 2866, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(EN_KEYS.length, 2867, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

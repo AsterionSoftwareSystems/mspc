@@ -2487,7 +2487,8 @@
     "engineCliBrokenFixHeader": "أغلق كل عمليات {{cli}} الجارية، ثم:",
     "scmAstralUnavailableHeader": "تم طلب واجهة ASTRAL الخلفية لكنها غير متوفرة — لم يتم تشغيل {{agent}}",
     "scmAstralUnavailableDetail": "{{reason}}",
-    "scmAstralUnavailableFix": "ثبّت أو ابنِ ASTRAL في المسار المُهيّأ، أو بدّل sourceControl.mode إلى \"git\" أو \"auto\" في config.json."
+    "scmAstralUnavailableFix": "ثبّت أو ابنِ ASTRAL في المسار المُهيّأ، أو بدّل sourceControl.mode إلى \"git\" أو \"auto\" في config.json.",
+    "scmAstralUnavailableFixNoRepo": "شغّل الوكيل داخل مستودع Git، أو نفّذ `git init` في المجلد — تبديل sourceControl.mode سيعيد فقط المجلد الحالي المشترك وغير المعزول."
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

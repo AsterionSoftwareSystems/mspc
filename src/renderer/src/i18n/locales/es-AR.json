@@ -2487,7 +2487,8 @@
     "engineCliBrokenFixHeader": "Cerrá todos los procesos de {{cli}} que estén corriendo, y después:",
     "scmAstralUnavailableHeader": "Se pidió el backend ASTRAL pero no está disponible — {{agent}} no arrancó",
     "scmAstralUnavailableDetail": "{{reason}}",
-    "scmAstralUnavailableFix": "Instalá o compilá ASTRAL en la ruta configurada, o cambiá sourceControl.mode a \"git\" o \"auto\" en config.json."
+    "scmAstralUnavailableFix": "Instalá o compilá ASTRAL en la ruta configurada, o cambiá sourceControl.mode a \"git\" o \"auto\" en config.json.",
+    "scmAstralUnavailableFixNoRepo": "Arrancá el agente en un repositorio Git, o corré `git init` en la carpeta — cambiar sourceControl.mode sólo traería de vuelta el cwd compartido sin aislar."
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

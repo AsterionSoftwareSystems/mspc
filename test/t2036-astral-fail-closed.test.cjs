@@ -57,11 +57,15 @@ function runGuard({ e, mode, agentId, provider, hiveId }) {
   const analytics = { track: (...args) => analyticsCalls.push(args) };
   const syncKeepAwake = () => { syncKeepAwakeCalls++; };
   const opts = hiveId ? { hive: { id: hiveId } } : {};
+  // t-2042 (Kelly's N1): the real catch block now checks `e instanceof ScmNoRepoCwd`
+  // (to tag the card's cause) — a free variable the slice needs resolvable, even
+  // though none of these `e` values are ever one.
+  class ScmNoRepoCwd extends Error {}
   const fn = new Function(
-    'e', 'mode', 'agentId', 'provider', 'opts', 'hive', 'mainT', 'scmAstralUnavailableCard', 'analytics', 'syncKeepAwake',
+    'e', 'mode', 'agentId', 'provider', 'opts', 'hive', 'mainT', 'scmAstralUnavailableCard', 'analytics', 'syncKeepAwake', 'ScmNoRepoCwd',
     `${GUARD_SRC}\nreturn undefined;`
   );
-  const result = fn(e, mode, agentId, provider, opts, hive, mainT, scmAstralUnavailableCard, analytics, syncKeepAwake);
+  const result = fn(e, mode, agentId, provider, opts, hive, mainT, scmAstralUnavailableCard, analytics, syncKeepAwake, ScmNoRepoCwd);
   return { result, markDegradedCalls, analyticsCalls, syncKeepAwakeCalls };
 }
 

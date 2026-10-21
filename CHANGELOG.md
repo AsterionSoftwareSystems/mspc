@@ -53,7 +53,11 @@ All notable changes to this project are documented here. The format is based on
   en el cwd compartido, sin aislar — el único caso que el guardia anterior no veía. Ahora un
   cwd sin repo también cuenta como motivo para fallar cerrado cuando se pidió `astral`
   puntualmente; los modos `git`/`auto` siguen exactamente igual (seguir sin intentar aislar en
-  un cwd sin repo, sin ninguna línea nueva en el log) (t-2042, Kevin).
+  un cwd sin repo, sin ninguna línea nueva en el log). La línea de arreglo de esa tarjeta
+  decía "instalá ASTRAL o cambiá a git/auto" para TODOS los motivos — para este en particular
+  es el consejo equivocado (cambiar de modo sólo trae de vuelta el cwd compartido sin aislar,
+  en silencio); ahora este motivo tiene su propia línea ("arrancá el agente en un repo Git")
+  (t-2042, Kevin; N1 de Kelly).
 - Nueva pestaña "Equipo" → cuarentena de ASTRAL: lo que ASTRAL no pudo recuperar solo (proceso
   vivo, cambios sin capturar, o algo que todavía no puede probar seguro) ahora se ve en MSPC, y
   un humano puede confirmar el borrado de UNA entrada puntual — ASTRAL vuelve a chequear justo
@@ -119,7 +123,11 @@ All notable changes to this project are documented here. The format is based on
   skip the whole check (fail-closed included), so the agent still started on the shared,
   un-isolated cwd — the one case the earlier guard never saw. A non-repo cwd now also fails
   closed when `astral` was requested specifically; `git`/`auto` are unchanged (still no
-  isolation attempted outside a repo, no new log line either) (t-2042, Kevin).
+  isolation attempted outside a repo, no new log line either). That card's fix line said
+  "install ASTRAL or switch to git/auto" for EVERY cause — wrong advice for this one
+  specifically (switching mode would just silently bring back the un-isolated shared cwd);
+  this cause now gets its own line ("start the agent in a Git repository") (t-2042, Kevin;
+  Kelly's N1).
 - New "Team" tab → ASTRAL quarantine section: what ASTRAL couldn't reclaim on its own (a live
   process, uncaptured changes, or something it can't yet prove safe) is now visible in MSPC, and
   a human can confirm deleting ONE specific entry — ASTRAL re-checks right before deleting, so a

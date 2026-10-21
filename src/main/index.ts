@@ -853,6 +853,13 @@ function informGod(subject: string, body: string, slack?: { channel: string; thr
   }
 }
 
+/** t-2042 (Kelly's N1): tags the isolate block's own non-repo throw so the catch
+ *  below can tell it apart from a real select()/allocateWorkspace failure — the
+ *  degraded card's fix line is wrong advice for this specific cause ("switch to
+ *  git/auto" would just silently un-isolate, exactly what failing closed here
+ *  prevents), so it needs its own text. Carries no data beyond the message. */
+class ScmNoRepoCwd extends Error {}
+
 /** The options every `selectBackend()` call in this file shares (t-2036): the
  *  worktree root for the git backend, where ASTRAL keeps its own store (kept
  *  under this app's userData, never inside the hive repo or any project repo —
@@ -3542,7 +3549,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     if (repoHere || mode === 'astral') {
       try {
         if (!repoHere) {
-          throw new Error('cwd is not a git repository (ASTRAL requires one to manage workspaces)');
+          throw new ScmNoRepoCwd('cwd is not a git repository (ASTRAL requires one to manage workspaces)');
         }
         // Renderer-supplied (validated only as a string). Slugified so a crafted id
         // can't inject path separators; the git backend re-checks containment itself
@@ -3575,7 +3582,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
               const name = hive.registry().agents[agentId]?.name ?? agentId;
               hive.markDegraded({
                 agentId, name, reason: 'scm-astral-unavailable',
-                message: scmAstralUnavailableCard(mainT, { agentId: name, reason })
+                message: scmAstralUnavailableCard(mainT, { agentId: name, reason, ...(e instanceof ScmNoRepoCwd ? { cause: 'no-repo' } : {}) })
               });
             } catch (markErr) { console.error('[hive] markDegraded (scm-astral-unavailable) failed:', markErr); }
           }
