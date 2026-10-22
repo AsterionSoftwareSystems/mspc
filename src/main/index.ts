@@ -3618,9 +3618,10 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
         setFallback(fallback);
         if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);
-        // t-2056: before this process's first mutating ASTRAL call (which would
-        // otherwise clear the crash marker this looks for) — best-effort, never
-        // blocks or fails the spawn (see astralCrashRecovery.ts).
+        // t-2056: once per process, before this process's first mutating ASTRAL
+        // call — ASTRAL decides for itself (ifCrashed) whether a full recovery
+        // is actually needed; best-effort, never blocks or fails the spawn
+        // (see astralCrashRecovery.ts).
         await maybeRecoverAstralAfterCrash(backend, origCwd, selectOpts.astralStoreDir ?? '', selectOpts.log);
         const ws = await backend.allocateWorkspace(
           { repoPath: origCwd, isolate: true, slug: seg },

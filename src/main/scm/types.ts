@@ -117,12 +117,20 @@ export interface SourceControlBackend {
   checkpoint?(ws: Workspace, reason: string, ctx: OpContext): Promise<CheckpointResult>;
   createCut?(req: CutRequest, ctx: OpContext): Promise<Cut>;
   publish?(req: PublishRequest, ctx: OpContext): Promise<PublishResult>;
-  /** Finishes or marks interrupted every op left 'running'; also re-verifies the
-   *  WHOLE store (`recoverPending()`), which is store-wide and not cheap (t-2054
-   *  profiling: seconds, scaling with store size) — call it after evidence of an
-   *  actual crash (scm/astralCrashRecovery.ts), never unconditionally on every
-   *  launch. git has none; this is ASTRAL-only plumbing. */
-  recover?(repoPath: string): Promise<WorkspaceStatus['pending']>;
+  /** Finishes or marks interrupted every op left 'running'. `recoverPending()`
+   *  underneath is store-wide and not cheap by default (t-2054 profiling:
+   *  seconds, scaling with store size) — `opts.ifCrashed` (ASTRAL commit
+   *  c1970d6, Stanley/Kelly's gate) tells ASTRAL to decide for itself, under its
+   *  own store lock, whether anything actually needs the full pass (a crash
+   *  marker, an interrupted capture or publication) and skip cheaply otherwise.
+   *  MSPC calls it exactly this way, once per process right after
+   *  `selectBackend()` resolves (scm/astralCrashRecovery.ts) — no external
+   *  heuristic needed any more; that module used to read ASTRAL's internal
+   *  on-disk layout directly, which this contract option replaced.
+   *  Optional and additive: an older ASTRAL that ignores `opts` simply does the
+   *  full recovery every time, same as always — never a breaking change. git
+   *  has none; this is ASTRAL-only plumbing. */
+  recover?(repoPath: string, opts?: { ifCrashed?: boolean }): Promise<WorkspaceStatus['pending']>;
 }
 
 export type ScmErrorCode =
