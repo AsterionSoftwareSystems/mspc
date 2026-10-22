@@ -139,6 +139,20 @@ function main() {
     const [{ filename }] = JSON.parse(packOut);
     const tarballPath = path.join(tmp, filename);
 
+    // N-V1a (Kelly's gate): "npm run build" and "npm pack" both take real time;
+    // the checkout could change underneath the FIRST check (another commit,
+    // a file edited) before the tarball we are about to extract was actually
+    // made. Re-checking now and refusing on any mismatch closes that window —
+    // VENDORED.json must never record a sha/dirty state that does not match
+    // what was actually packed.
+    const after = astralGitState(SRC);
+    if (after.astralSha !== astralSha || after.dirty !== dirty) {
+      throw new Error(
+        `ASTRAL checkout at ${SRC} changed during the build/pack (sha ${astralSha} -> ${after.astralSha}, ` +
+        `dirty ${dirty} -> ${after.dirty}) — refusing to vendor; its provenance can no longer be trusted. Re-run.`
+      );
+    }
+
     fs.rmSync(DEST, { recursive: true, force: true });
     fs.mkdirSync(DEST, { recursive: true });
     // npm tarballs always wrap their content in a single top-level "package/" dir.

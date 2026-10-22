@@ -67,6 +67,22 @@ function addUnmergedCommit(dir) {
   git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'unmerged feature work'], dir);
 }
 
+/** A fixture whose OWN build script commits an extra change — simulating the
+ *  checkout being mutated concurrently, in the real window between the
+ *  initial git-state check and the tarball `npm pack` actually produces
+ *  (N-V1a, Kelly's gate). The build-script edit itself is committed BEFORE
+ *  returning, so the tree is clean when `sync-astral-scm.cjs`'s initial check
+ *  runs — only the build step's own later commit should trip the recheck. */
+function makeFixtureWithSneakyBuild() {
+  const dir = makeFixtureAstral();
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  pkg.scripts.build = 'git -c user.email=test@test.invalid -c user.name=test commit --allow-empty -q -m sneaky';
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
+  git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'add', '-A'], dir);
+  git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'sneaky build script'], dir);
+  return dir;
+}
+
 function makeDest() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 't2056-vendor-dest-'));
 }
@@ -256,6 +272,23 @@ test('t-2056 V1-release: MSPC_RELEASE_BUILD=1 DISABLES ASTRAL_ALLOW_DIRTY — a 
     fs.writeFileSync(path.join(src, 'dist', 'index.js'), 'module.exports = { touched: true };\n');
     const err = runSyncExpectFailure(src, dest, { MSPC_RELEASE_BUILD: '1', ASTRAL_ALLOW_DIRTY: '1' });
     assert.ok(err, 'a release build must never ship a dirty tree, override or not');
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+// ── N-V1a (Kelly's gate, optional but implemented): the checkout can change ──
+// between the initial check and the tarball npm pack actually produces.
+
+test('t-2056 N-V1a: the checkout changing DURING the build (between the initial check and npm pack) is caught — refuses, vendors nothing', () => {
+  const src = makeFixtureWithSneakyBuild();
+  const dest = makeDest();
+  try {
+    const err = runSyncExpectFailure(src, dest);
+    assert.ok(err, 'a sha that changed mid-build must be caught, not silently recorded as if nothing happened');
+    assert.match(String(err.message) + String(err.stderr), /changed during the build|provenance/i);
+    assert.equal(fs.existsSync(path.join(dest, 'VENDORED.json')), false);
   } finally {
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(dest, { recursive: true, force: true });
