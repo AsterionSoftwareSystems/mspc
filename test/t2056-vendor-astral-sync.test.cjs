@@ -25,7 +25,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'tools', 'sync-astral-scm.cjs');
-const { astralGitState } = require('../tools/sync-astral-scm.cjs');
+const { astralGitState, astralIsAncestorOfMain } = require('../tools/sync-astral-scm.cjs');
 
 function git(args, cwd) {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -51,10 +51,20 @@ function makeFixtureAstral() {
   fs.writeFileSync(path.join(dir, 'native', 'watch', 'expected-sha256.generated.mjs'), 'export const SHA = "x";\n');
   fs.writeFileSync(path.join(dir, 'native', 'watch', 'prebuilds', 'linux-x64', 'watch.node'), 'not a real binary, just needs to exist\n');
 
-  git(['init', '-q'], dir);
+  git(['init', '-q', '-b', 'main'], dir);
   git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'add', '-A'], dir);
   git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'fixture'], dir);
   return dir;
+}
+
+/** Commits a trivial, ungated change on a NEW branch off `main`, checks it
+ *  out as HEAD, and leaves `main` behind without it — the exact shape of
+ *  "clean and committed, but never merged." */
+function addUnmergedCommit(dir) {
+  git(['checkout', '-q', '-b', 'feature'], dir);
+  fs.writeFileSync(path.join(dir, 'dist', 'index.js'), 'module.exports = { unmerged: true };\n');
+  git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'add', '-A'], dir);
+  git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'unmerged feature work'], dir);
 }
 
 function makeDest() {
@@ -161,6 +171,91 @@ test('t-2056 V1 control: ASTRAL_ALLOW_DIRTY must be exactly "1" — any other va
     fs.writeFileSync(path.join(src, 'dist', 'index.js'), 'module.exports = { touched: true };\n');
     const err = runSyncExpectFailure(src, dest, { ASTRAL_ALLOW_DIRTY: 'true' });
     assert.ok(err, 'only the literal "1" should be treated as the override');
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+// ── widened V1 (god, landing 207aa3bb4): a release build also requires the ──
+// vendored commit to be an ancestor of ASTRAL's own main — clean+committed on
+// an unmerged branch is just as ungated as a dirty tree.
+
+test('t-2056 V1-release: astralIsAncestorOfMain — HEAD on main is trivially its own ancestor', () => {
+  const src = makeFixtureAstral();
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: src, encoding: 'utf8' }).trim();
+    assert.equal(astralIsAncestorOfMain(src, sha, 'main'), true);
+  } finally { fs.rmSync(src, { recursive: true, force: true }); }
+});
+
+test('t-2056 V1-release: astralIsAncestorOfMain — an unmerged feature commit is NOT an ancestor of main', () => {
+  const src = makeFixtureAstral();
+  try {
+    addUnmergedCommit(src);
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: src, encoding: 'utf8' }).trim();
+    assert.equal(astralIsAncestorOfMain(src, sha, 'main'), false);
+  } finally { fs.rmSync(src, { recursive: true, force: true }); }
+});
+
+test('t-2056 V1-release: astralIsAncestorOfMain — a null sha or unknown ref can never prove it', () => {
+  const src = makeFixtureAstral();
+  try {
+    assert.equal(astralIsAncestorOfMain(src, null, 'main'), false);
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: src, encoding: 'utf8' }).trim();
+    assert.equal(astralIsAncestorOfMain(src, sha, 'no-such-ref'), false);
+  } finally { fs.rmSync(src, { recursive: true, force: true }); }
+});
+
+test('t-2056 V1-release: MSPC_RELEASE_BUILD=1 on an unmerged (but clean) commit → the script refuses', () => {
+  const src = makeFixtureAstral();
+  const dest = makeDest();
+  try {
+    addUnmergedCommit(src);
+    const err = runSyncExpectFailure(src, dest, { MSPC_RELEASE_BUILD: '1' });
+    assert.ok(err, 'clean + committed is not the same as gated — an unmerged branch must still be refused in release mode');
+    assert.match(String(err.message) + String(err.stderr), /not an ancestor|release/i);
+    assert.equal(fs.existsSync(path.join(dest, 'VENDORED.json')), false);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+test('t-2056 V1-release: MSPC_RELEASE_BUILD=1 on a commit that IS on main → vendors, VENDORED.json records releaseBuild:true', () => {
+  const src = makeFixtureAstral();
+  const dest = makeDest();
+  try {
+    runSync(src, dest, { MSPC_RELEASE_BUILD: '1' });
+    const meta = JSON.parse(fs.readFileSync(path.join(dest, 'VENDORED.json'), 'utf8'));
+    assert.equal(meta.dirty, false);
+    assert.equal(meta.releaseBuild, true);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+test('t-2056 V1-release: the ancestor check is NOT enforced outside release mode — an unmerged branch vendors fine for local dev', () => {
+  const src = makeFixtureAstral();
+  const dest = makeDest();
+  try {
+    addUnmergedCommit(src);
+    runSync(src, dest); // no MSPC_RELEASE_BUILD at all
+    assert.equal(fs.existsSync(path.join(dest, 'VENDORED.json')), true);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+test('t-2056 V1-release: MSPC_RELEASE_BUILD=1 DISABLES ASTRAL_ALLOW_DIRTY — a dirty tree is refused even with the override set', () => {
+  const src = makeFixtureAstral();
+  const dest = makeDest();
+  try {
+    fs.writeFileSync(path.join(src, 'dist', 'index.js'), 'module.exports = { touched: true };\n');
+    const err = runSyncExpectFailure(src, dest, { MSPC_RELEASE_BUILD: '1', ASTRAL_ALLOW_DIRTY: '1' });
+    assert.ok(err, 'a release build must never ship a dirty tree, override or not');
   } finally {
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(dest, { recursive: true, force: true });

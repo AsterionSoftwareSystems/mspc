@@ -33,6 +33,18 @@
  * dirty: the whole point of this record is "never silently vendor something this
  * script could not verify" — same fail-safe-on-ambiguity posture
  * astralCrashRecovery.ts and markerState() already use elsewhere in this card.
+ *
+ * god (landing 207aa3bb4, widening V1): a clean, committed ASTRAL checkout is
+ * not by itself "gated" — a clean commit on an UNREVIEWED feature branch is
+ * exactly as ungated as a dirty tree, it just looks tidier. `MSPC_RELEASE_BUILD=1`
+ * marks a vendor meant to ship: it additionally requires the vendored commit to
+ * be an ancestor of ASTRAL's own `main` (`ASTRAL_MAIN_REF`, default `main`) —
+ * "zero ASTRAL code without a gate" — and, since a release has no business ever
+ * vendoring something unverified, DISABLES `ASTRAL_ALLOW_DIRTY` entirely rather
+ * than letting the two flags combine into "ship a dirty tree, on purpose, in a
+ * release." Outside `MSPC_RELEASE_BUILD`, vendoring from an unmerged branch for
+ * local dev/testing (as this whole card did against Stanley's branch before it
+ * landed) is unaffected — the ancestor check only runs in release mode.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -46,6 +58,8 @@ const DEST = process.env.ASTRAL_VENDOR_DEST_DIR
   : path.join(ROOT, 'node_modules', 'astral-scm');
 const DEFAULT_SRC = path.join(os.homedir(), 'Escritorio', 'ASTRAL');
 const SRC = process.env.ASTRAL_SRC_DIR ? path.resolve(process.env.ASTRAL_SRC_DIR) : DEFAULT_SRC;
+const RELEASE_BUILD = process.env.MSPC_RELEASE_BUILD === '1';
+const MAIN_REF = process.env.ASTRAL_MAIN_REF || 'main';
 
 function log(msg) {
   console.log(`[sync-astral-scm] ${msg}`);
@@ -68,6 +82,20 @@ function astralGitState(srcDir) {
   return { astralSha, dirty };
 }
 
+/** True only if `sha` is a real commit AND an ancestor of `mainRef` in `srcDir`
+ *  — "already merged and gated," not merely "parses as a sha." A missing sha,
+ *  an unknown ref, or `git` failing for any reason all read as "cannot prove
+ *  it," which must never pass a release-build check. */
+function astralIsAncestorOfMain(srcDir, sha, mainRef) {
+  if (!sha) return false;
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', sha, mainRef], { cwd: srcDir, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function main() {
   if (!fs.existsSync(path.join(SRC, 'package.json'))) {
     log(`no ASTRAL checkout at ${SRC} (set ASTRAL_SRC_DIR to override) — skipping; MSPC runs without the astral-scm backend, same as today.`);
@@ -80,12 +108,24 @@ function main() {
   }
 
   const { astralSha, dirty } = astralGitState(SRC);
-  const allowDirty = process.env.ASTRAL_ALLOW_DIRTY === '1';
+  // A release build has no business ever vendoring something unverified — the
+  // two flags never combine into "ship a dirty tree, on purpose, in a release."
+  const allowDirty = process.env.ASTRAL_ALLOW_DIRTY === '1' && !RELEASE_BUILD;
   if (dirty && !allowDirty) {
     throw new Error(
       `ASTRAL checkout at ${SRC} is ${astralSha ? 'dirty (uncommitted changes)' : 'not a readable git repo'} — ` +
       'refusing to vendor it: a gated MSPC build must never silently ship an unverified astral-scm. ' +
-      'Commit or stash first, or set ASTRAL_ALLOW_DIRTY=1 to vendor it anyway (dev-only — never for a build meant to ship).'
+      (RELEASE_BUILD
+        ? 'MSPC_RELEASE_BUILD=1 is set: commit or stash first — ASTRAL_ALLOW_DIRTY has no effect on a release build.'
+        : 'Commit or stash first, or set ASTRAL_ALLOW_DIRTY=1 to vendor it anyway (dev-only — never for a build meant to ship).')
+    );
+  }
+
+  if (RELEASE_BUILD && !astralIsAncestorOfMain(SRC, astralSha, MAIN_REF)) {
+    throw new Error(
+      `MSPC_RELEASE_BUILD=1: ASTRAL commit ${astralSha} is not an ancestor of "${MAIN_REF}" — refusing to vendor ` +
+      `ungated ASTRAL code into a release build (zero ASTRAL code without a gate). Merge it to ASTRAL ${MAIN_REF} ` +
+      'first, or unset MSPC_RELEASE_BUILD for a non-release vendor.'
     );
   }
 
@@ -125,7 +165,7 @@ function main() {
     throw new Error('vendored astral-scm has no native/watch/prebuilds/<target> directories — the watcher would silently be unavailable in every packaged build');
   }
 
-  const vendoredMeta = { astralSha, dirty, builtAt: new Date().toISOString() };
+  const vendoredMeta = { astralSha, dirty, releaseBuild: RELEASE_BUILD, builtAt: new Date().toISOString() };
   fs.writeFileSync(path.join(DEST, 'VENDORED.json'), `${JSON.stringify(vendoredMeta, null, 2)}\n`);
   log(`wrote VENDORED.json: ${JSON.stringify(vendoredMeta)}`);
 
@@ -135,5 +175,5 @@ function main() {
 if (require.main === module) {
   main();
 } else {
-  module.exports = { astralGitState, main };
+  module.exports = { astralGitState, astralIsAncestorOfMain, main };
 }
