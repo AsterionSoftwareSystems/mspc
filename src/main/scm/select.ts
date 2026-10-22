@@ -97,6 +97,27 @@ export async function loadAstral(
   }
 }
 
+/** Jim's first-pass suggestion on t-2056 (research/astral/review-t-2056-mspc-pkg-jim.md):
+ *  a plain `npm install`/`npm ci` run AFTER `npm run vendor:astral` silently
+ *  resolves astral-scm's `file:` dependency BACK to `vendor/astral-scm-stub/`
+ *  — npm has no memory that a prior install was "the real one", it just
+ *  re-resolves the declared dependency. `mode:'astral'` then silently reads
+ *  as "package not found", indistinguishable from never having vendored
+ *  anything at all — exactly the confusing case this refines the reason for.
+ *  A second `import()` of the same resolved module is a cache hit (Node
+ *  caches ES modules by resolved URL), so this costs nothing extra once
+ *  `loadAstral` has already tried and failed the very same way. */
+async function astralModuleLoadedButEmpty(modulePath: string): Promise<boolean> {
+  let mod: unknown;
+  try {
+    mod = await import(modulePath);
+  } catch {
+    return false;
+  }
+  const exported = mod as { AstralBackend?: unknown; default?: unknown };
+  return typeof exported.AstralBackend !== 'function' && typeof exported.default !== 'function';
+}
+
 /** N1 (angela's t-2033 review, closed here): `astral.health()` is third-party code
  *  that could throw instead of reporting `ok: false` (a contract violation this
  *  side must not trust). Never let that crash `select()` — treat a throw exactly
@@ -128,7 +149,9 @@ export async function selectBackend(
   // whole workspace (§4.2: "never changes mid-flight").
   const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir);
   if (!astral) {
-    const reason = `astral unavailable: package not found ("${astralModule}")`;
+    const reason = await astralModuleLoadedButEmpty(astralModule)
+      ? `astral unavailable: "${astralModule}" loaded but exports no AstralBackend — likely the vendor stub (did a plain "npm install"/"npm ci" revert "npm run vendor:astral"? re-run it)`
+      : `astral unavailable: package not found ("${astralModule}")`;
     if (mode === 'astral') {
       const err = new ScmError('unavailable', reason, undefined, false);
       log({ kind: 'scm', op: 'select', backend: 'astral', mode, fallback: false, ok: false, code: err.code });

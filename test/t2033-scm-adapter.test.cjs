@@ -415,6 +415,40 @@ test("t-2056: select('auto', …) also forwards watchBinaryDir when it resolves 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 
+// ── select(): Jim's first-pass suggestion — distinguish "genuinely not
+// installed" from "loaded, but it's the empty vendor stub" in the reason text ──
+
+test("t-2056: select('astral', …) against a module that loads fine but exports nothing matching AstralBackend reports a distinct reason, naming the stub/re-vendor fix", () => withRepo(async (repo) => {
+  // A .cjs fixture, not astral-scm's REAL vendor/astral-scm-stub/index.js — that
+  // file is ESM ("type":"module"), and this harness's ts.transpileModule compiles
+  // `import()` down to `require()` (this file's own header comment), which cannot
+  // require() an ESM file. The LOGIC under test — "loaded, but no AstralBackend/
+  // default export" — is identical regardless of module format; only the shape of
+  // THIS fixture needs to dodge the harness's own limitation, same as every other
+  // fixture in this file already does by being .cjs rather than .mjs.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2056-fixture-empty-'));
+  try {
+    const file = path.join(dir, 'empty-fixture.cjs');
+    fs.writeFileSync(file, 'module.exports = {};\n');
+    await assert.rejects(
+      selectBackend('astral', repo, { astralModule: file }),
+      (e) => e instanceof ScmError && e.code === 'unavailable'
+        && /loaded but exports no AstralBackend/.test(e.message)
+        && /vendor stub/.test(e.message)
+        && /vendor:astral/.test(e.message)
+    );
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2056: select('astral', …) against a path with NOTHING there keeps the original, generic reason", () => withRepo(async (repo) => {
+  await assert.rejects(
+    selectBackend('astral', repo, { astralModule: path.join(os.tmpdir(), 't2056-truly-nothing-here.mjs') }),
+    (e) => e instanceof ScmError && e.code === 'unavailable'
+      && /package not found/.test(e.message)
+      && !/vendor stub/.test(e.message)
+  );
+}));
+
 test("t-2033 (Kelly's gate, K5): select('astral', …) with health() reporting ok:false must still be refused, even though version matches and compatible:true", () => withRepo(async (repo) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2033-fixture-k5-'));
   try {
