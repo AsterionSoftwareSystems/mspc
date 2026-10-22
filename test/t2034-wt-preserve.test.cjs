@@ -312,6 +312,8 @@ function loadScmSelectOptions(configOverrides = {}) {
     // t2056-mspc-watch-wiring.test.cjs's). A fixed stand-in keeps this file's own
     // N5/F2 assertions about mode/fallback/worktreesRoot unaffected by it either way.
     astralWatchBinaryDir: () => undefined,
+    // t-2056: same reasoning — this file's own job is N5/F2, not the env-var kill switch.
+    applyAstralWatchKillSwitch: () => {},
     console,
     __ref: {}
   });

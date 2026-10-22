@@ -86,6 +86,52 @@ test('t-2056: astralWatchBinaryDir() — dev, nothing vendored: undefined', () =
   assert.equal(fn(), undefined);
 });
 
+// ── applyAstralWatchKillSwitch() — Stanley's "map the MSPC setting to it" ───────
+
+function loadApplyAstralWatchKillSwitch(externallySet) {
+  const context = createIndexContext({
+    process: { env: { ...(externallySet !== undefined ? { ASTRAL_WATCH: externallySet } : {}) } },
+    __ref: {}
+  });
+  vm.runInContext(
+    `const ASTRAL_WATCH_SET_EXTERNALLY = process.env.ASTRAL_WATCH !== undefined;\n`
+    + transpile(fnText('applyAstralWatchKillSwitch'))
+    + '\n__ref.fn = applyAstralWatchKillSwitch; __ref.env = process.env;',
+    context
+  );
+  return { fn: context.__ref.fn, env: context.__ref.env };
+}
+
+test('t-2056: applyAstralWatchKillSwitch(false) sets ASTRAL_WATCH=off when nothing external was set', () => {
+  const { fn, env } = loadApplyAstralWatchKillSwitch(undefined);
+  fn(false);
+  assert.equal(env.ASTRAL_WATCH, 'off');
+});
+
+test('t-2056: applyAstralWatchKillSwitch(true) / (undefined) clears ASTRAL_WATCH when nothing external was set', () => {
+  for (const watchEnabled of [true, undefined]) {
+    const { fn, env } = loadApplyAstralWatchKillSwitch(undefined);
+    fn(watchEnabled);
+    assert.equal('ASTRAL_WATCH' in env, false, `watchEnabled=${watchEnabled}`);
+  }
+});
+
+test('t-2056: a live toggle within the SAME process — off then back on — sets then clears the var MSPC itself owns', () => {
+  const { fn, env } = loadApplyAstralWatchKillSwitch(undefined);
+  fn(false);
+  assert.equal(env.ASTRAL_WATCH, 'off');
+  fn(true);
+  assert.equal('ASTRAL_WATCH' in env, false);
+});
+
+test("t-2056: an EXTERNALLY-set ASTRAL_WATCH is NEVER touched, in either direction (operator's override always wins)", () => {
+  const { fn, env } = loadApplyAstralWatchKillSwitch('on-purpose-value');
+  fn(false);
+  assert.equal(env.ASTRAL_WATCH, 'on-purpose-value', 'config disabling the watcher must not override an explicit external value');
+  fn(true);
+  assert.equal(env.ASTRAL_WATCH, 'on-purpose-value', 'config enabling it must not clear an explicit external value either');
+});
+
 // ── scmSelectOptions(): watchEnabled kill switch ─────────────────────────────────
 
 function loadScmSelectOptionsForWatch(configOverrides, watchBinaryDirReturn) {
@@ -96,6 +142,9 @@ function loadScmSelectOptionsForWatch(configOverrides, watchBinaryDirReturn) {
     expandTilde: (p) => p,
     join: path.join,
     astralWatchBinaryDir: () => watchBinaryDirReturn,
+    // t-2056: a no-op stand-in — this helper's own job is watchBinaryDir, not the
+    // env-var kill switch (that's applyAstralWatchKillSwitch's own test above).
+    applyAstralWatchKillSwitch: () => {},
     console,
     __ref: {}
   });

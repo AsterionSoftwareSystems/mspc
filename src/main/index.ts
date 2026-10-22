@@ -890,6 +890,7 @@ function scmSelectOptions(mode: BackendMode, origCwd: string): { opts: import('.
   const log = (e: Record<string, unknown>): void => {
     try { hive.appendLog({ mode, ...(box.fallback !== undefined ? { fallback: box.fallback } : {}), ...e }); } catch { /* best-effort */ }
   };
+  applyAstralWatchKillSwitch(cfg.sourceControl?.watchEnabled);
   const opts: import('./scm/select').SelectOptions = {
     git: { worktreesRoot: join(cfg.harnessHome ?? origCwd, 'worktrees'), log },
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
@@ -1983,6 +1984,35 @@ function astralWatchBinaryDir(): string | undefined {
     : join(app.getAppPath(), 'node_modules', 'astral-scm');
   const dir = join(base, 'native', 'watch', 'prebuilds');
   return existsSync(dir) ? dir : undefined;
+}
+
+/** t-2056 (Stanley, stanley-mthkru0l, 2026-10-22 16:41Z): "Kill switch:
+ *  process.env.ASTRAL_WATCH = 'off' before Astral.open (map the MSPC setting
+ *  to it)" — astral-scm's own global, process-wide switch (native/watch/
+ *  index.mjs's loadWatchModule(), checked before anything else, including
+ *  reaching for `watchBinaryDir` at all). Omitting `watchBinaryDir` already
+ *  reaches the SAME documented outcome for the one caller that passes it
+ *  (OpenOptions: "Absent, or ASTRAL_WATCH=off: no watcher"), but the env var
+ *  is process-global, so it is the one mechanism that also covers any OTHER
+ *  AstralBackend construction in this process (today: astralQuarantine.ts's
+ *  repo-agnostic handle, which never passes watchBinaryDir either way, but
+ *  nothing enforces that staying true as this grows) — set it too, as asked.
+ *
+ *  Captured ONCE at module load, before `scmSelectOptions` can touch it: an
+ *  operator who set ASTRAL_WATCH themselves (shell env, launcher) is an
+ *  EXPLICIT override this must never fight with or silently undo on the next
+ *  spawn — once true, this function becomes a permanent no-op for the rest
+ *  of the process, in EITHER direction. */
+const ASTRAL_WATCH_SET_EXTERNALLY = process.env.ASTRAL_WATCH !== undefined;
+
+/** Read fresh on every `scmSelectOptions()` call, same as everything else
+ *  there — a live toggle of the setting takes effect on the NEXT spawn, no
+ *  restart, by setting or clearing the env var MSPC itself owns (never an
+ *  externally-set one, per the guard above). */
+function applyAstralWatchKillSwitch(watchEnabled: boolean | undefined): void {
+  if (ASTRAL_WATCH_SET_EXTERNALLY) return;
+  if (watchEnabled === false) process.env.ASTRAL_WATCH = 'off';
+  else delete process.env.ASTRAL_WATCH;
 }
 
 /** t-762 B3 — the catalog's dirName -> id index for those folders. A catalog that is missing or does
