@@ -9,115 +9,66 @@
  * ASTRAL already detects and reconciles a crash internally, on every mutating
  * call (verify.ts's `noteCrashes`, under the store lock) — that guarantee is
  * unconditional and does not depend on anything here. This module exists purely
- * so MSPC can decide, ONCE per process lifetime and BEFORE any such call runs
- * (which would otherwise clear the very evidence this looks for), whether the
- * extra, explicit, store-wide `recover()` pass is worth its cost this time.
+ * so MSPC can decide, ONCE per process lifetime and BEFORE the first spawn
+ * reaches a normal operation, whether the extra, explicit, store-wide
+ * `recover()` pass is worth its cost this time.
  *
  * Deliberately a coarse, best-effort heuristic, not a correctness boundary: a
  * false negative here (skipping `recover()` after a real crash) loses nothing —
  * ASTRAL's own per-op reconciliation still runs regardless — it only means this
  * process doesn't eagerly pay for a full re-verify pass. A false positive just
- * costs one unnecessary `recover()` call. Reads `<astralStoreDir>/tmp/active/`
- * directly (the on-disk marker convention `verify.ts`'s `noteCrashes`/
- * `markerPrefix`/`writerMarker`/`captureMarker` use: `<pid>@<startTime>[-suffix]`,
- * or the older bare `<pid>[-suffix]`), rather than importing anything from
- * astral-scm — those functions are internal, not part of its public contract.
+ * costs one unnecessary `recover()` call.
  *
- * P1 (Jim's first-pass, measured against the real ASTRAL source, research/
- * astral/review-t-2056-mspc-pkg-jim.md): a pid-only liveness check is wrong
- * for the ONE case this feature exists for. ASTRAL names markers `<pid>@
- * <startTime>` specifically so a pid the OS has since handed to a DIFFERENT
- * process — exactly what happens to low pids right after a reboot or a power
- * cut — never reads as "still alive". A pid-only check sees that other
- * process, concludes "alive", and skips `recover()` precisely when a crash is
- * most likely and most needs it (unflushed `prepared`/`push_pending`
- * publications, a checkpoint stuck `capturing`). Fixed by porting `verify.ts`'s
- * own `markerState()`/`processStart()` (not exported from astral-scm's public
- * API, so duplicated here rather than imported — same tradeoff the module
- * doc above already made for the marker-name format itself): compare BOTH pid
- * and start time (`/proc/<pid>/stat` field 22, read the same way), and treat
- * anything short of a PROVEN match — a different process, or a start time
- * either side can't read — as crash evidence. This mirrors `noteCrashes()`'s
- * own policy exactly (`st !== 'live'`, i.e. 'dead' OR 'unknown' both count) —
- * never the "assume alive when uncertain" default a liveness-only check falls
- * into by construction.
+ * REVISION (Stanley, 2026-10-22, ASTRAL commit 221d608 / ADR-037, landed on
+ * ASTRAL main — superseding this module's first version): the first attempt
+ * here read `<astralStoreDir>/tmp/active/` directly and re-derived ASTRAL's own
+ * pid+start-time liveness decision (porting `verify.ts`'s `markerState()`/
+ * `processStart()`). Jim's first-pass review (research/astral/
+ * review-t-2056-mspc-pkg-jim.md) measured TWO holes in that approach:
+ *  (1) [fixed in that same round] a pid-only check mistakes a reused pid
+ *      (reboot/power-cut) for "still alive" — needs the start-time comparison.
+ *  (2) [fixed by THIS revision] any OTHER locked call that happens to run
+ *      `noteCrashes()` before this check does (a resumed agent's own first
+ *      `checkpoint()`/`status()`, `confirmDelete`, etc.) already DECIDES the
+ *      crash and promptly deletes the dead marker — clearing the very evidence
+ *      a later, separate `tmp/active/` scan depends on.
+ *
+ * ASTRAL's fix removes the need for this module to re-derive anything at all:
+ * `noteCrashes()` now ALSO writes a durable flag (`<astralStoreDir>/tmp/
+ * recover-pending`) the moment it decides a crash happened — by pid AND start
+ * time, under the store lock, the one authoritative place that decision can be
+ * made correctly — and that flag survives until a FULL `recoverPending()` pass
+ * actually clears it. Reading its mere presence is therefore strictly better
+ * than the marker scan it replaces: hole (2) cannot recur (the flag is durable,
+ * not an ephemeral per-marker file another call can race to clean up), and hole
+ * (1) is no longer this module's problem to get right (ASTRAL's own lock-held
+ * decision already is). `AstralBackend.recover(repoPath)` does not yet forward
+ * `{ ifCrashed: true }` to ASTRAL's core `recoverPending()` — irrelevant here,
+ * since this module's OWN gate already decides whether to call `recover()` at
+ * all, the same cost-avoidance outcome either way.
+ *
+ * Reads the flag file directly (the on-disk convention `verify.ts`'s
+ * `recoverFlag()` uses — `<storeDir>/tmp/recover-pending`), rather than
+ * importing anything from astral-scm — that path is internal, not part of its
+ * public contract, same tradeoff this module always made for `tmp/active/`.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { SourceControlBackend } from './types';
 
-const DEFAULT_PROC_DIR = '/proc';
-
-/** True if `pid` names a process that exists right now (mirrors verify.ts's
- *  `alive()`: EPERM means it exists under another user, ESRCH means it's
- *  gone). Existing is NOT the same as "is the SAME process the marker named"
- *  — that's what the start-time comparison below is for. */
-function pidExists(pid: number): boolean {
+/** True if ASTRAL has recorded, durably, that a crash happened since the last
+ *  full recovery for this store — `verify.ts`'s `noteCrashes()` writes this the
+ *  moment it decides (under the store lock, by pid AND start time) that some
+ *  other process died mid-operation; `Astral.recoverPending()` is the only
+ *  thing that clears it, and only once it has actually run the full recovery.
+ *  Best-effort, synchronous, never throws: a missing/unreadable store dir reads
+ *  as "nothing to detect," same as a store that never crashed. */
+export function astralStoreHasPendingCrashRecovery(astralStoreDir: string): boolean {
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-/** Ported verbatim from ASTRAL's `verify.ts`/`journal.ts` (`processStart`):
- *  `/proc/<pid>/stat` field 22 (start time in clock ticks since boot) — with
- *  the pid, names one specific process no matter what later reuses that pid.
- *  `stat.lastIndexOf(')')` skips past the `comm` field, which can itself
- *  contain spaces or parens. `undefined` when it cannot be read (process
- *  gone, or a kernel/procfs quirk) — the caller must treat that as "can't
- *  prove liveness", never as "assume alive". */
-function processStart(procDir: string, pid: number): string | undefined {
-  try {
-    const stat = fs.readFileSync(path.join(procDir, String(pid), 'stat'), 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
-  } catch {
-    return undefined;
-  }
-}
-
-/** Mirrors `verify.ts`'s `markerState()` closely enough for this one purpose:
- *  whether a marker should count as crash evidence. Collapses its three-way
- *  'live'/'dead'/'unknown' result to a boolean matching `noteCrashes()`'s own
- *  `st !== 'live'` policy (both 'dead' and 'unknown' count) — this function
- *  never needs the distinction `noteCrashes` draws between them (clearing the
- *  marker file vs. not), since MSPC's crash-detection is read-only. */
-function markerIsCrashEvidence(name: string, procDir: string): boolean {
-  const [pidStr, start] = (name.split('-')[0] ?? '').split('@');
-  const pid = Number(pidStr);
-  if (!Number.isInteger(pid) || pid <= 0) return false; // not a pid-shaped marker at all
-  if (pid === process.pid) {
-    // Our own marker, from a process that started before this crash-scan ran
-    // (should not happen in normal operation — this scan runs before this
-    // process's own first locked() call — but mirror markerState's own
-    // self-check rather than assume it can't).
-    if (start === undefined) return false;
-    const mine = processStart(procDir, pid) ?? 'u';
-    return start !== mine; // an exact match is 'live'; 'u' on either side is a mismatch too
-  }
-  if (!pidExists(pid)) return true; // dead: definite crash evidence
-  if (start === undefined) return false; // older marker format, no start recorded, pid alive: 'live'
-  const now = processStart(procDir, pid);
-  if (start === 'u' || now === undefined) return true; // can't prove it's the SAME process: 'unknown'
-  return now !== start; // a DIFFERENT process now holds this pid: 'dead'
-}
-
-/** Best-effort, synchronous (this only ever runs once, before any spawn
- *  proceeds — not worth the complexity of an async readdir for a handful of
- *  small marker files). Never throws: a missing/unreadable `tmp/active` dir
- *  means "nothing to detect", the same as a store that just never crashed.
- *  `procDir` defaults to the real `/proc` (ASTRAL's own OpenOptions
- *  convention); overridable for tests, same reasoning as its `procDir`. */
-export function astralStoreHasDeadMarker(astralStoreDir: string, procDir: string = DEFAULT_PROC_DIR): boolean {
-  const dir = path.join(astralStoreDir, 'tmp', 'active');
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir);
+    return fs.existsSync(path.join(astralStoreDir, 'tmp', 'recover-pending'));
   } catch {
     return false;
   }
-  return names.some((name) => markerIsCrashEvidence(name, procDir));
 }
 
 /** One recovery attempt per `astralStoreDir` per process lifetime, however many
@@ -128,11 +79,10 @@ export function astralStoreHasDeadMarker(astralStoreDir: string, procDir: string
 const attempted = new Map<string, Promise<void>>();
 
 /** Called right after `selectBackend()` resolves an astral backend, before the
- *  first `allocateWorkspace()` of this process reaches it (which is itself the
- *  first thing that would run `noteCrashes()` and clear the marker this looks
- *  for). Best-effort: a `recover()` failure is logged, never thrown — a spawn
- *  must never fail because the UNRELATED crash-recovery pass it triggered had
- *  trouble, and git/auto's existing fail-open posture stays intact. */
+ *  first `allocateWorkspace()` of this process reaches it. Best-effort: a
+ *  `recover()` failure is logged, never thrown — a spawn must never fail
+ *  because the UNRELATED crash-recovery pass it triggered had trouble, and
+ *  git/auto's existing fail-open posture stays intact. */
 export async function maybeRecoverAstralAfterCrash(
   backend: SourceControlBackend,
   repoPath: string,
@@ -146,7 +96,7 @@ export async function maybeRecoverAstralAfterCrash(
 
     const run = (async () => {
       try {
-        if (!astralStoreHasDeadMarker(astralStoreDir)) return;
+        if (!astralStoreHasPendingCrashRecovery(astralStoreDir)) return;
         const pending = await backend.recover!(repoPath);
         log({ kind: 'scm', op: 'recover-after-crash', backend: 'astral', ok: true, pending: pending.length });
       } catch (e) {
