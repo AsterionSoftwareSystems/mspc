@@ -20,6 +20,19 @@
  * MSPC already works with no astral-scm at all (mode:'git' unaffected; mode:'auto'
  * falls back; mode:'astral' throws the same actionable error it throws today).
  * Missing source directory -> log and exit 0, not a build failure.
+ *
+ * V1 (Kelly's gate, review-t-2056-kelly.md): this vendored whatever the ASTRAL
+ * checkout held — any branch, dirty or not — and recorded nothing. A gated MSPC
+ * build (asar contents, sha-matched loader, the works) could still silently ship
+ * an UNGATED astral-scm underneath all of that, because nothing here ever checked
+ * what was actually vendored. Fixed by recording the ASTRAL commit this build came
+ * from (`node_modules/astral-scm/VENDORED.json`) and refusing a dirty source
+ * checkout outright unless the operator explicitly overrides it
+ * (`ASTRAL_ALLOW_DIRTY=1`, dev-only — never set for a build meant to ship).
+ * Not a git repo at all, or `git` itself unreadable, is treated exactly like
+ * dirty: the whole point of this record is "never silently vendor something this
+ * script could not verify" — same fail-safe-on-ambiguity posture
+ * astralCrashRecovery.ts and markerState() already use elsewhere in this card.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -28,12 +41,31 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const DEST = path.join(ROOT, 'node_modules', 'astral-scm');
+const DEST = process.env.ASTRAL_VENDOR_DEST_DIR
+  ? path.resolve(process.env.ASTRAL_VENDOR_DEST_DIR)
+  : path.join(ROOT, 'node_modules', 'astral-scm');
 const DEFAULT_SRC = path.join(os.homedir(), 'Escritorio', 'ASTRAL');
 const SRC = process.env.ASTRAL_SRC_DIR ? path.resolve(process.env.ASTRAL_SRC_DIR) : DEFAULT_SRC;
 
 function log(msg) {
   console.log(`[sync-astral-scm] ${msg}`);
+}
+
+/** The ASTRAL commit this vendor would come from, and whether that checkout has
+ *  uncommitted changes — `null` sha means "could not tell" (not a git repo, or
+ *  `git` is unavailable/fails), which counts as dirty too; see the module doc. */
+function astralGitState(srcDir) {
+  const run = (args) => {
+    try {
+      return execFileSync('git', args, { cwd: srcDir, stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8').trim();
+    } catch {
+      return null;
+    }
+  };
+  const astralSha = run(['rev-parse', 'HEAD']);
+  const status = run(['status', '--porcelain']);
+  const dirty = astralSha === null || status === null || status.length > 0;
+  return { astralSha, dirty };
 }
 
 function main() {
@@ -45,6 +77,16 @@ function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'));
   if (pkg.name !== 'astral-scm') {
     throw new Error(`${SRC}/package.json is "${pkg.name}", not "astral-scm" — ASTRAL_SRC_DIR points at the wrong directory`);
+  }
+
+  const { astralSha, dirty } = astralGitState(SRC);
+  const allowDirty = process.env.ASTRAL_ALLOW_DIRTY === '1';
+  if (dirty && !allowDirty) {
+    throw new Error(
+      `ASTRAL checkout at ${SRC} is ${astralSha ? 'dirty (uncommitted changes)' : 'not a readable git repo'} — ` +
+      'refusing to vendor it: a gated MSPC build must never silently ship an unverified astral-scm. ' +
+      'Commit or stash first, or set ASTRAL_ALLOW_DIRTY=1 to vendor it anyway (dev-only — never for a build meant to ship).'
+    );
   }
 
   log(`building ${SRC} (npm run build)...`);
@@ -83,7 +125,15 @@ function main() {
     throw new Error('vendored astral-scm has no native/watch/prebuilds/<target> directories — the watcher would silently be unavailable in every packaged build');
   }
 
+  const vendoredMeta = { astralSha, dirty, builtAt: new Date().toISOString() };
+  fs.writeFileSync(path.join(DEST, 'VENDORED.json'), `${JSON.stringify(vendoredMeta, null, 2)}\n`);
+  log(`wrote VENDORED.json: ${JSON.stringify(vendoredMeta)}`);
+
   log(`vendored astral-scm@${pkg.version} into ${path.relative(ROOT, DEST)} — prebuilds: ${prebuildDirs.join(', ')}`);
 }
 
-main();
+if (require.main === module) {
+  main();
+} else {
+  module.exports = { astralGitState, main };
+}
