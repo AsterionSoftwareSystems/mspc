@@ -82,6 +82,14 @@ test('the top-level files drop no prebuild, and mac keeps every darwin one (cont
 });
 
 test('the natives stay unpacked and rebuilt as before', () => {
-  assert.deepEqual(CFG.asarUnpack, ['**/node_modules/node-pty/**', '**/node_modules/better-sqlite3/**']);
+  // t-2056: astral-watch's prebuilds joined the set (a narrower glob than the
+  // other two on purpose — see electron-builder.yml's own comment on why that
+  // narrowness only holds with `asar.smartUnpack: false`, pinned below).
+  assert.deepEqual(CFG.asarUnpack, [
+    '**/node_modules/node-pty/**',
+    '**/node_modules/better-sqlite3/**',
+    '**/node_modules/astral-scm/native/watch/prebuilds/**'
+  ]);
   assert.equal(CFG.npmRebuild, true);
+  assert.equal(CFG.asar?.smartUnpack, false, 't-2056: smartUnpack unpacks a package\'s WHOLE node_modules dir on any .node file found anywhere inside it, regardless of asarUnpack\'s own glob — defeating the narrower astral-scm entry above (and Kelly\'s gate condition #1, which depends on it staying narrow)');
 });
