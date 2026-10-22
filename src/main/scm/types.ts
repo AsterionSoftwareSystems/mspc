@@ -117,8 +117,11 @@ export interface SourceControlBackend {
   checkpoint?(ws: Workspace, reason: string, ctx: OpContext): Promise<CheckpointResult>;
   createCut?(req: CutRequest, ctx: OpContext): Promise<Cut>;
   publish?(req: PublishRequest, ctx: OpContext): Promise<PublishResult>;
-  /** Called once at app start per known repo: finishes or marks interrupted every
-   *  op left 'running'. git has none; this is ASTRAL-only plumbing. */
+  /** Finishes or marks interrupted every op left 'running'; also re-verifies the
+   *  WHOLE store (`recoverPending()`), which is store-wide and not cheap (t-2054
+   *  profiling: seconds, scaling with store size) — call it after evidence of an
+   *  actual crash (scm/astralCrashRecovery.ts), never unconditionally on every
+   *  launch. git has none; this is ASTRAL-only plumbing. */
   recover?(repoPath: string): Promise<WorkspaceStatus['pending']>;
 }
 

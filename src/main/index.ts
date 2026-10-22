@@ -120,6 +120,7 @@ import {
 import { selectBackend } from './scm/select';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
 import { loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, type QuarantineEntry, type ConfirmDeleteResult } from './scm/astralQuarantine';
+import { maybeRecoverAstralAfterCrash } from './scm/astralCrashRecovery';
 import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer, activitySecAgo } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
@@ -893,6 +894,10 @@ function scmSelectOptions(mode: BackendMode, origCwd: string): { opts: import('.
     git: { worktreesRoot: join(cfg.harnessHome ?? origCwd, 'worktrees'), log },
     astralModule: cfg.sourceControl?.astralModulePath ? expandTilde(cfg.sourceControl.astralModulePath) : undefined,
     astralStoreDir: join(app.getPath('userData'), 'astral'),
+    // t-2056: never forward anything from `cfg` here — astralWatchBinaryDir()
+    // resolves a fixed on-disk location (the vendored prebuilds dir or nothing),
+    // not a value a config file or renderer could point anywhere.
+    watchBinaryDir: cfg.sourceControl?.watchEnabled === false ? undefined : astralWatchBinaryDir(),
     log
   };
   return { opts, setFallback: (fallback) => { box.fallback = fallback; } };
@@ -1955,6 +1960,29 @@ function skillCatalogPath(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'skill-catalog.json')
     : join(app.getAppPath(), 'resources', 'skill-catalog.json');
+}
+
+/** t-2056 (MSPC packaging, Kevin): astral-watch's prebuilt `.node` directory, IF
+ *  a build vendored astral-scm (tools/sync-astral-scm.cjs) — unlike the resource
+ *  dirs above, astral-scm is NOT an extraResource: its loader + compiled-in sha256
+ *  constant (native/watch/index.mjs, expected-sha256.generated.mjs) must live
+ *  INSIDE app.asar, same integrity boundary as the rest of astral-scm's code
+ *  (Kelly's gate condition #1, research/astral/review-t-2056-kelly.md) — only the
+ *  prebuilt binaries themselves are diverted to app.asar.unpacked
+ *  (electron-builder.yml's asarUnpack), because Electron needs a real on-disk
+ *  file to dlopen a native addon from. Packaged: resourcesPath/app.asar.unpacked/
+ *  node_modules/astral-scm/native/watch/prebuilds. Dev: the same relative path
+ *  under the app's own node_modules (no asar at all in dev).
+ *  `undefined` when nothing was vendored there (every normal build today) —
+ *  the caller must not pass a nonexistent directory down (ASTRAL already treats
+ *  that as "no watcher" per its own OpenOptions doc, but checking here gives a
+ *  clearer log line than a silent miss on every `changes()` call). */
+function astralWatchBinaryDir(): string | undefined {
+  const base = app.isPackaged
+    ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'astral-scm')
+    : join(app.getAppPath(), 'node_modules', 'astral-scm');
+  const dir = join(base, 'native', 'watch', 'prebuilds');
+  return existsSync(dir) ? dir : undefined;
 }
 
 /** t-762 B3 — the catalog's dirName -> id index for those folders. A catalog that is missing or does
@@ -3560,6 +3588,10 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         const { backend, fallback } = await selectBackend(mode, origCwd, selectOpts);
         setFallback(fallback);
         if (fallback) console.warn(`[scm] ${agentId}: 'auto' fell back to git — ${fallback}`);
+        // t-2056: before this process's first mutating ASTRAL call (which would
+        // otherwise clear the crash marker this looks for) — best-effort, never
+        // blocks or fails the spawn (see astralCrashRecovery.ts).
+        await maybeRecoverAstralAfterCrash(backend, origCwd, selectOpts.astralStoreDir ?? '', selectOpts.log);
         const ws = await backend.allocateWorkspace(
           { repoPath: origCwd, isolate: true, slug: seg },
           { opId: randomUUID(), agentId, actor: 'system' }

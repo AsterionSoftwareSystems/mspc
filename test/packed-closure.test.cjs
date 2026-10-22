@@ -132,3 +132,22 @@ test('the closure itself still contains the measured lazy runtime dep (tunnelmol
     );
   }
 });
+
+test('the closure contains astral-scm (t-2056) — a dynamic import() literal, invisible to the scan above', () => {
+  // select.ts's loadAstral() does `import(modulePath)` where modulePath is a
+  // VARIABLE (DEFAULT_ASTRAL_MODULE = 'astral-scm'), by design, for a backend
+  // that's optional even to LOAD — so the literal-scan test above can never see
+  // it (there is no `import("astral-scm")` string anywhere in the compiled
+  // bundle to match). Without this package in `dependencies`, electron-builder
+  // never packs node_modules/astral-scm at all — not "boots then dies at first
+  // use" like the trap above, but a silent, permanent "ASTRAL unavailable" in
+  // every packaged build regardless of whether a real build was ever vendored
+  // (tools/sync-astral-scm.cjs). The entry is a `file:` dependency on a
+  // committed stub (vendor/astral-scm-stub/) specifically so this stays true
+  // with zero ASTRAL checkout anywhere — `npm install` always resolves it.
+  const closure = dependencyClosure();
+  assert.ok(
+    closure.has('astral-scm'),
+    '"astral-scm" left the dependencies closure — electron-builder would stop packing node_modules/astral-scm, and the vendored watcher/backend (tools/sync-astral-scm.cjs) would silently be unreachable in every packaged build'
+  );
+});

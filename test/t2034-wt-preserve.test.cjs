@@ -307,6 +307,11 @@ function loadScmSelectOptions(configOverrides = {}) {
     app: { getPath: () => '/fake/userData' },
     expandTilde: (p) => p,
     join: path.join, // the REAL node:path join — a fake one would hide an undefined arg (Kelly's F2)
+    // t-2056: astralWatchBinaryDir() reads app.isPackaged/process.resourcesPath and
+    // the real filesystem — none of which this fixture's job is to exercise (that's
+    // t2056-mspc-watch-wiring.test.cjs's). A fixed stand-in keeps this file's own
+    // N5/F2 assertions about mode/fallback/worktreesRoot unaffected by it either way.
+    astralWatchBinaryDir: () => undefined,
     console,
     __ref: {}
   });

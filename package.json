@@ -21,6 +21,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test:focused": "node --test test/*.test.cjs",
     "check:links": "node tools/check-release-links.cjs",
+    "vendor:astral": "node tools/sync-astral-scm.cjs",
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win",
@@ -28,6 +29,7 @@
     "dist:publish": "bash tools/publish-build.sh"
   },
   "dependencies": {
+    "astral-scm": "file:vendor/astral-scm-stub",
     "better-sqlite3": "^13.0.3",
     "node-pty": "^1.0.0",
     "tunnelmole": "^2.4.0"

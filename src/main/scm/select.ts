@@ -35,6 +35,16 @@ export interface SelectOptions {
    *  XDG convention), which MSPC should not rely on; callers normally pass
    *  `<userData>/astral` (Jim's t-2031 audit §5). */
   astralStoreDir?: string;
+  /** t-2056 (MSPC packaging, Kevin): forwarded verbatim as `OpenOptions.watchBinaryDir`
+   *  to `new AstralBackend(storeDir, opts)` — the directory of astral-watch's
+   *  prebuilt `.node` binaries (pure data; may live in `app.asar.unpacked`). Unset
+   *  (the default — no build was vendored, or the operator disabled it): ASTRAL
+   *  runs with no watcher, every `changes()` scans, exactly as before this card.
+   *  NEVER forward a caller/renderer-supplied value here — this is the ONE field
+   *  of `OpenOptions` MSPC sets; the test-only hooks (`testFsType` etc.) are not
+   *  part of this type and cannot reach astral-scm through it (Kelly's gate
+   *  condition #2: "production never passes test options"). */
+  watchBinaryDir?: string;
   /** One `kind: 'scm', op: 'select'` event per call (§4.3). Defaults to a no-op. */
   log?: (event: Record<string, unknown>) => void;
 }
@@ -61,7 +71,11 @@ export const DEFAULT_ASTRAL_MODULE = 'astral-scm';
  *  cross-repo "what's piling up, anywhere" view has no one repo to anchor on.
  *  This loader skips that repo-compatibility gate entirely; it only needs the
  *  package to load and the store to open. */
-export async function loadAstral(modulePath: string, storeDir: string | undefined): Promise<SourceControlBackend | null> {
+export async function loadAstral(
+  modulePath: string,
+  storeDir: string | undefined,
+  watchBinaryDir?: string
+): Promise<SourceControlBackend | null> {
   let mod: unknown;
   try {
     mod = await import(modulePath);
@@ -74,7 +88,9 @@ export async function loadAstral(modulePath: string, storeDir: string | undefine
     : typeof exported.default === 'function' ? exported.default : null;
   if (!Ctor) return null;
   try {
-    const backend = new (Ctor as new (storeDir?: string) => SourceControlBackend)(storeDir);
+    // Literal object, never a spread of caller input — see SelectOptions.watchBinaryDir.
+    const openOpts = watchBinaryDir ? { watchBinaryDir } : {};
+    const backend = new (Ctor as new (storeDir?: string, opts?: { watchBinaryDir?: string }) => SourceControlBackend)(storeDir, openOpts);
     return backend && typeof backend.health === 'function' ? backend : null;
   } catch {
     return null;
@@ -110,7 +126,7 @@ export async function selectBackend(
   // 'astral' or 'auto': resolve + health-check astral exactly once, before the
   // caller does anything with the result — the backend is then fixed for the
   // whole workspace (§4.2: "never changes mid-flight").
-  const astral = await loadAstral(astralModule, opts.astralStoreDir);
+  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir);
   if (!astral) {
     const reason = `astral unavailable: package not found ("${astralModule}")`;
     if (mode === 'astral') {

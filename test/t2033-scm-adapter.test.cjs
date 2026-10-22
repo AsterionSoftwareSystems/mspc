@@ -350,7 +350,7 @@ function astralFixturePath(dir, overrides = {}) {
   const file = path.join(dir, 'astral-fixture.cjs');
   const body = `
     class AstralBackend {
-      constructor(storeDir) { this.id = 'astral'; this.storeDir = storeDir; }
+      constructor(storeDir, opts) { this.id = 'astral'; this.storeDir = storeDir; this.constructorOpts = opts; }
       async health(repoPath) {
         ${overrides.healthThrows ? "throw new Error('health exploded');" : ''}
         return {
@@ -381,6 +381,37 @@ test("t-2033: select('astral', …) uses a REAL healthy fixture backend when one
     assert.equal(fallback, undefined);
     const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: false, slug: 'x' }, ctx());
     assert.equal(ws.backend, 'astral');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+// ── select(): t-2056 (MSPC packaging) — watchBinaryDir is forwarded to the
+// AstralBackend constructor's second (opts) argument, verbatim, as the ONLY key ──
+
+test("t-2056: select('astral', …) with watchBinaryDir forwards { watchBinaryDir } to the AstralBackend constructor", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2056-fixture-watch-'));
+  try {
+    const url = astralFixturePath(dir);
+    const { backend } = await selectBackend('astral', repo, { astralModule: url, watchBinaryDir: '/some/prebuilds/dir' });
+    assert.deepEqual(backend.constructorOpts, { watchBinaryDir: '/some/prebuilds/dir' });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2056: select('astral', …) with NO watchBinaryDir passes an EMPTY opts object — never undefined, never a stray key", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2056-fixture-nowatch-'));
+  try {
+    const url = astralFixturePath(dir);
+    const { backend } = await selectBackend('astral', repo, { astralModule: url });
+    assert.deepEqual(backend.constructorOpts, {});
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2056: select('auto', …) also forwards watchBinaryDir when it resolves to the astral backend", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2056-fixture-auto-watch-'));
+  try {
+    const url = astralFixturePath(dir);
+    const { backend } = await selectBackend('auto', repo, { astralModule: url, watchBinaryDir: '/x/y/z' });
+    assert.equal(backend.id, 'astral');
+    assert.deepEqual(backend.constructorOpts, { watchBinaryDir: '/x/y/z' });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 

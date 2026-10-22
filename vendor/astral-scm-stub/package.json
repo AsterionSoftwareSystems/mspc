@@ -1,0 +1,8 @@
+{
+  "name": "astral-scm",
+  "version": "0.0.0-stub",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Placeholder so `npm install` always resolves MSPC's `astral-scm` dependency, even with no ASTRAL checkout on this machine. tools/sync-astral-scm.cjs replaces node_modules/astral-scm (the npm-managed symlink to THIS directory) with the real, built astral-scm package; this stub is never required directly in normal use — select.ts's loadAstral() treats a module with no AstralBackend export the same as a missing package (ASTRAL unavailable; mode:'git'/'auto' unaffected)."
+}

@@ -307,8 +307,13 @@ export interface HarnessConfig {
    *  this field alone never pulls in a dependency. `astralModulePath` points at a
    *  local, un-published ASTRAL build (e.g. `~/Escritorio/ASTRAL/dist/index.js`);
    *  unset tries the real package name (`astral-scm`) as a bare specifier, which
-   *  only resolves if something actually installed or linked it. */
-  sourceControl?: { mode: BackendMode; astralModulePath?: string };
+   *  only resolves if something actually installed or linked it. `watchEnabled`
+   *  (t-2056 MSPC packaging, Kevin, default true) is an explicit kill switch for
+   *  ASTRAL's optional native file-watcher, independent of whether a build was
+   *  ever vendored with one: `false` never even computes `watchBinaryDir`, so
+   *  ASTRAL falls back to its existing full-scan `changes()` path, same as a
+   *  build with no watcher at all — never a behavior difference beyond speed. */
+  sourceControl?: { mode: BackendMode; astralModulePath?: string; watchEnabled?: boolean };
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
   notifications?: boolean;
   /** Opt-in "strong keep-alive": while ≥1 agent PTY is live, escalate the power
