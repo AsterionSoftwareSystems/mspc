@@ -1,0 +1,112 @@
+'use strict';
+
+/**
+ * t-2063 (god): no test in this repo may open a window on a real display
+ * again. `:1`, which every `.electron.test.cjs` file in this repo used to
+ * default `DISPLAY` to, turned out to be the human's own live KDE Plasma/
+ * Wayland desktop (confirmed via `w`/`loginctl` — not a floor Xvfb). Every
+ * env this module builds is an explicit allowlist; `DISPLAY`/
+ * `WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS` are never
+ * inherited from the ambient environment, full stop.
+ *
+ * `--ozone-platform=headless` was then tried for real, several times, with
+ * this exact clean env, against both this app's packaged AppImage and the
+ * bare dev `electron` binary used by these test files: the AppImage crashes
+ * shortly after boot (repeated crashpad `pread64: Input/output error`,
+ * never reaching a renderer); the bare binary against a real test fixture
+ * (t570-window-guard-main.cjs) never crashes but hangs indefinitely,
+ * producing no output at all. Kelly's own review hit a matching
+ * inconclusive hang independently. This is NOT solved — `headlessWorks`
+ * below is the preflight every file in this module's care must run before
+ * trusting a headless launch, so that known failure (crash OR hang OR,
+ * belt-and-suspenders, an actual compositor-socket fd somehow still open)
+ * turns into a clean, clearly-explained SKIP rather than a 45-second hang,
+ * a cryptic failure, or — the thing all of this exists to prevent — quietly
+ * falling back to a real display.
+ */
+
+const { spawn } = require('node:child_process');
+const { compositorSocketOf } = require('./t2063-compositor-check.cjs');
+
+/** Never DISPLAY/WAYLAND_DISPLAY/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS —
+ *  those are exactly the ones a real desktop session sets, and exactly the
+ *  ones that made `:1` look safe when it was not. */
+function headlessEnv(extra = {}) {
+  const env = {};
+  for (const k of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR']) {
+    if (process.env[k]) env[k] = process.env[k];
+  }
+  return { ...env, ...extra };
+}
+
+/** Spawns `bin` with `probeArgs` + `--ozone-platform=headless` under
+ *  `headlessEnv()`, and decides within `probeMs` whether this app can even
+ *  boot headless here at all. Never returns `ok: true` just because nothing
+ *  obviously went wrong in the probe window — a hang (the confirmed failure
+ *  mode here) looks exactly like "still starting up" until the timeout, so
+ *  `ok` only becomes true if the process actually produced a result (exited
+ *  0, or — callers that want to keep it running past the probe pass
+ *  `expectRunning: true` and accept any still-alive, no-compositor-socket
+ *  process as a pass, since these fixtures normally keep running until
+ *  their own test harness kills them). Always kills the probed process. */
+async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = false } = {}) {
+  const env = headlessEnv();
+  const child = spawn(bin, [...probeArgs, '--ozone-platform=headless'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  // Registered IMMEDIATELY, before any await: 'error' (bin missing/EACCES —
+  // Node throws this as an uncaught exception with no listener) and 'exit'
+  // (a near-instant process, e.g. a quick smoke probe, can exit before the
+  // compositor-socket check below even finishes waiting — a listener
+  // attached only AFTER that wait would miss the event entirely, since
+  // 'exit' never replays for a late subscriber).
+  const spawnError = new Promise((resolve) => child.once('error', (e) => resolve({ spawnError: e })));
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ exited: true, code, signal })));
+  try {
+    const early = await Promise.race([
+      spawnError,
+      new Promise((r) => setTimeout(() => r(null), 400))
+    ]);
+    if (early?.spawnError) return { ok: false, reason: `failed to spawn: ${early.spawnError.message}`, out };
+    const socket = compositorSocketOf(child.pid);
+    if (socket) return { ok: false, reason: `compositor socket detected (${socket}) — refusing to trust this as headless`, out };
+    const outcome = await Promise.race([
+      exited,
+      spawnError,
+      new Promise((r) => setTimeout(() => r({ exited: false }), probeMs))
+    ]);
+    if (outcome.spawnError) return { ok: false, reason: `failed to spawn: ${outcome.spawnError.message}`, out };
+    if (!outcome.exited) {
+      if (expectRunning) {
+        const socketAfterWait = compositorSocketOf(child.pid);
+        if (socketAfterWait) return { ok: false, reason: `compositor socket detected after the probe window (${socketAfterWait})`, out };
+        return { ok: true, out }; // still running, no compositor fd — the expected shape for these fixtures
+      }
+      return { ok: false, reason: `no result within ${probeMs}ms (confirmed to hang headless here as of 2026-10-23 — see t-2063)`, out };
+    }
+    if (outcome.signal || (outcome.code !== null && outcome.code !== 0)) {
+      return { ok: false, reason: `crashed headless (code=${outcome.code}, signal=${outcome.signal}) — see t-2063`, out };
+    }
+    return { ok: true, out };
+  } finally {
+    try { child.kill('SIGKILL'); } catch { /* already gone */ }
+  }
+}
+
+/** The preflight question is the same for every mode/scenario a given test
+ *  FILE runs — asking it once per file (memoized by `bin`), not once per
+ *  test, keeps a doomed environment from needlessly waiting out the probe
+ *  window N times over. */
+const memo = new Map();
+function headlessWorksOnce(bin, probeArgs, opts) {
+  if (!memo.has(bin)) memo.set(bin, headlessWorks(bin, probeArgs, opts));
+  return memo.get(bin);
+}
+
+/** Tests only. */
+function resetHeadlessPreflightMemoForTests() {
+  memo.clear();
+}
+
+module.exports = { headlessEnv, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests };

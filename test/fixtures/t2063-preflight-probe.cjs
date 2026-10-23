@@ -1,0 +1,11 @@
+'use strict';
+/** t-2063: a trivial probe target for t2063-headless-preflight.test.cjs.
+ *  headlessWorks() always appends --ozone-platform=headless, which plain
+ *  `node` (unlike the real Electron binary it is meant for) rejects as a
+ *  fatal "bad option" rather than ignoring — this script's own argv
+ *  handling only looks at `process.argv[2]`, same as Electron tolerates
+ *  trailing flags it doesn't recognize as its own switches. */
+const behavior = process.argv[2];
+if (behavior === 'exit0') process.exit(0);
+if (behavior === 'exit1') process.exit(1);
+if (behavior === 'hang') setInterval(() => {}, 1000);
