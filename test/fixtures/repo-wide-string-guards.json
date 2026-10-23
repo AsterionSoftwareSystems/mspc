@@ -95,6 +95,13 @@
       "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
     },
     {
+      "file": "test/t2063-no-display-default.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates every test file under test/ — a file added anywhere there is inside its subject"
+    },
+    {
       "file": "test/t499-knight-rider-theme.test.cjs",
       "bases": [
         "tree-scan"
