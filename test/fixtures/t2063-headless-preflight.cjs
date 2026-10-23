@@ -185,4 +185,4 @@ function resetHeadlessPreflightMemoForTests() {
   memo.clear();
 }
 
-module.exports = { headlessEnv, spawnHeadless, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS };
+module.exports = { headlessEnv, spawnHeadless, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars };

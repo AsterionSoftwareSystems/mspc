@@ -77,3 +77,34 @@ test('t-2063: headlessWorksOnce memoizes — a second call for the same bin does
   assert.equal(first, second, 'the same in-flight promise must be returned, not a new probe');
   await first;
 });
+
+// ---- G4 (Kelly's re-review, blocking): 3 mutants survived every test above. Each one here is aimed at the
+// exact mutation she named, not at generic coverage. ----
+
+const { spawnHeadless, checkNoCompositorSocket } = require('./fixtures/t2063-headless-preflight.cjs');
+
+test('t-2063 G4: spawnHeadless throws when extraEnv carries a display variable (mutant: both assertNoDisplayVars calls removed)', () => {
+  assert.throws(() => spawnHeadless(process.execPath, ['-e', '0'], { DISPLAY: ':9' }), /refusing to let DISPLAY reach/);
+  assert.throws(() => spawnHeadless(process.execPath, ['-e', '0'], { WAYLAND_DISPLAY: 'wayland-9' }), /refusing to let WAYLAND_DISPLAY reach/);
+});
+
+test('t-2063 G4: spawnOpts.env can never override the safe env — the caller’s DISPLAY never reaches the child (mutant: `{ env, ...spawnOpts }` order)', async () => {
+  const child = spawnHeadless(process.execPath, ['-e', "console.log('DISPLAY='+JSON.stringify(process.env.DISPLAY))"], {}, { env: { DISPLAY: ':9' } });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  const code = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(code, 0, `probe did not exit cleanly; output: ${out}`);
+  assert.match(out, /DISPLAY=undefined/, `the caller's spawnOpts.env.DISPLAY must never win over spawnHeadless's own safe env; saw: ${out.trim()}`);
+});
+
+test('t-2063 G4: checkNoCompositorSocket refuses on a live pid whose /proc is unreadable — never reads null as safe (mutant: `!socket` in place of `socket === false`)', () => {
+  // A pid that does not exist: compositorSocketOf returns null (cannot prove). exitCode/signalCode both null
+  // (the fake "child" was never actually started) means this must be read as "still running, cannot verify" —
+  // a refusal — not as 'exited' and not as 'safe'. `!socket` (true for null) would wrongly return 'safe' here;
+  // `socket === false` (false for null) correctly falls through to the refusal.
+  const fakeChild = { pid: 999999999, exitCode: null, signalCode: null };
+  const result = checkNoCompositorSocket(fakeChild, '');
+  assert.notEqual(result, 'safe', 'a null compositor-socket result on a still-running pid must never be treated as safe');
+  assert.notEqual(result, 'exited');
+  assert.equal(result.ok, false);
+});

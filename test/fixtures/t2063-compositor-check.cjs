@@ -5,37 +5,38 @@
  * verify directly that the process has no open file descriptor connected to
  * a real X11 or Wayland compositor socket — never just trust a CLI flag.
  *
- * Kelly's review (research/munder-difflin/review-t-2063-kelly.md, G1,
- * blocking): the first version matched `readlinkSync(/proc/<pid>/fd/N)`
- * against the X11/Wayland regex directly. For an actual connected SOCKET fd
- * the kernel's readlink is `socket:[<inode>]`, NEVER a path — confirmed
- * directly (a real connection to a real `.X11-unix/X9` socket reads back as
- * `socket:[448478133]`). The old positive tests only planted SYMLINKS
- * pointing at literal path strings, a shape readlink never produces for a
- * real socket, so they passed while the check was a complete no-op against
- * any real compositor connection. `ss -xp` solves this the same way this
- * file now does: it joins the fd's socket inode against `/proc/net/unix`'s
- * last column (the socket's bound/connected path), which that tool reads
- * system-wide — this reads it per-pid (`/proc/<pid>/net/unix`) so it keeps
- * working correctly inside a different network namespace.
+ * Kelly's review, round 1 (G1, blocking): `readlinkSync(/proc/<pid>/fd/N)`
+ * is always `socket:[<inode>]` for a socket fd, never a path — fixed by
+ * resolving the inode through `/proc/<pid>/net/unix`.
  *
- * Abstract sockets (no leading `/`, shown with a leading `@` in
- * /proc/net/unix) are allowed by the regex itself needing no change — it
- * has no `^` anchor, so a leading `@` never blocks the suffix match. But a
- * REAL quirk showed up while testing one: a Node-created abstract socket's
- * name in /proc/net/unix can be followed by a long run of literal trailing
- * `@` padding (confirmed directly: `@test-abstract-123@@@@...@@`, ~70
- * extra `@`s) that would break a `$`-anchored suffix match — stripped
- * before testing, below.
+ * Kelly's review, round 2 (G1', blocking): `/proc/<pid>/net/unix` only
+ * shows a bound PATH for the socket's BOUND/ACCEPTED side (the server/
+ * listener) — a CONNECTING client's own entry there is unnamed, shown as
+ * `*`. Every real-socket test in round 1 passed only because the test put
+ * the server in the SAME process as the check, which is not how a real
+ * compositor connection looks: Electron is the CLIENT, Xorg/the Wayland
+ * compositor is the server, in a DIFFERENT process entirely. Confirmed
+ * directly (Kelly's probe, `ss -xpn` on a server-in-process-A,
+ * client-in-child-process-B setup): the client's own line shows `* <peer
+ * inode>` for both local and peer fields, with no path anywhere on that
+ * line — `/proc/net/unix`-only lookup is still blind here.
+ *
+ * Fix: `ss -xpn` (not `/proc/net/unix` directly) gives EVERY unix socket's
+ * local inode, PEER inode, and bound path together on one line. For the
+ * client's own inode, the real path is not on its own line — it is the
+ * BOUND PATH on its PEER's line. Resolving one hop through the peer is
+ * what makes this work for the real (cross-process) shape; the previous
+ * version only ever checked a socket's own line.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const COMPOSITOR_SOCKET = /\.X11-unix\/X\d+$|wayland-\d+(\.lock)?$/;
 
 /** The socket inodes (as strings) this pid currently holds open, read from its own fd directory. `readlinkSync` on
- *  a socket fd is always `socket:[<inode>]` — never a path (G1). Throws on a pid that is gone or unreadable; the
+ *  a socket fd is always `socket:[<inode>]` — never a path. Throws on a pid that is gone or unreadable; the
  *  caller turns that into `null`, never `false`. */
 function openSocketInodes(procDir, pid) {
   const fds = fs.readdirSync(path.join(procDir, String(pid), 'fd'));
@@ -53,40 +54,64 @@ function openSocketInodes(procDir, pid) {
   return inodes;
 }
 
-/** inode -> bound/connected path, from this pid's OWN /proc/<pid>/net/unix (namespace-correct, unlike the global
- *  /proc/net/unix). The path is the 8th whitespace-separated column and is absent for a socket with none (an
- *  anonymous pair) — `undefined` there, never a false match. Trailing `@` padding some abstract sockets show here
- *  (a kernel/libuv quirk, not part of the real name) is stripped so it cannot break a `$`-anchored suffix test. */
-function unixSocketPathsOf(procDir, pid) {
-  const text = fs.readFileSync(path.join(procDir, String(pid), 'net', 'unix'), 'utf8');
-  const map = new Map();
-  for (const line of text.split('\n').slice(1)) {
-    if (!line.trim()) continue;
-    const cols = line.trim().split(/\s+/);
-    const inode = cols[6];
-    const p = cols.length > 7 ? cols.slice(7).join(' ').replace(/@+$/, '') : undefined;
-    if (inode && p) map.set(inode, p);
-  }
-  return map;
+/** `ss -xpn` by default; a caller (tests) may inject a different runner that returns the same raw text, or
+ *  throws to simulate `ss` missing/failing — which must be indistinguishable from "cannot prove" (null), never
+ *  "safe" (G1' mutant: dropping this step, or treating its absence as safe, must turn a planted test red). */
+function defaultRunSs() {
+  return execFileSync('ss', ['-xpn'], { encoding: 'utf8' });
 }
 
-/** `null` = pid gone, or `/proc/<pid>/fd` or `/proc/<pid>/net/unix` unreadable (treat as "cannot prove isolation" at
- *  the call site, never as "safe" — G2). `false` = read fine, no compositor socket found. A truthy string = the
- *  real bound/connected path found, for diagnostics. */
-function compositorSocketOf(pid, procDir = '/proc') {
+/** Parses `ss -xpn`'s unix-socket lines into inode -> { localAddr, peerInode }. `localAddr` is the bound path, or
+ *  the literal `'*'` when this END of the socket has none (an unbound/connecting client — G1'). Lines that do not
+ *  match the expected shape (a header line, TCP/UDP lines if ever mixed in) are skipped, not thrown on. */
+function parseSsUnix(ssOutput) {
+  const byInode = new Map();
+  const LINE = /^\S+\s+\S+\s+\d+\s+\d+\s+(\S+)\s+(\d+)\s+(\S+)\s+(\d+)\s+/;
+  for (const line of ssOutput.split('\n')) {
+    const m = LINE.exec(line);
+    if (!m) continue;
+    // Same kernel/libuv quirk found in /proc/<pid>/net/unix (G1): an abstract socket's name here can be followed
+    // by a long run of literal trailing '@' padding that is not part of the real name — stripped before anything
+    // tests this address, so it does not break a `$`-anchored suffix match.
+    const [, localAddrRaw, localInode, , peerInode] = m;
+    const localAddr = localAddrRaw === '*' ? localAddrRaw : localAddrRaw.replace(/@+$/, '');
+    byInode.set(localInode, { localAddr, peerInode });
+  }
+  return byInode;
+}
+
+/** The real bound path behind `inode`, resolving ONE HOP through its peer when this end has none of its own
+ *  (G1': the fix). `undefined` when nothing names a path on either end (an anonymous pair, or an unknown inode). */
+function resolvedPathOf(byInode, inode) {
+  const self = byInode.get(inode);
+  if (!self) return undefined;
+  if (self.localAddr !== '*') return self.localAddr; // this end IS the bound/server side
+  const peer = byInode.get(self.peerInode);
+  return peer && peer.localAddr !== '*' ? peer.localAddr : undefined;
+}
+
+/** `null` = pid gone, `/proc/<pid>/fd` unreadable, or `ss` is missing/failed (cannot prove isolation — treat
+ *  exactly like a real socket at the call site, never as "safe"). `false` = read fine, no compositor socket
+ *  found on this pid or its peers. A truthy string = the real bound path found, for diagnostics. */
+function compositorSocketOf(pid, procDir = '/proc', runSs = defaultRunSs) {
   let inodes;
-  let paths;
   try {
     inodes = openSocketInodes(procDir, pid);
-    paths = unixSocketPathsOf(procDir, pid);
   } catch {
     return null;
   }
+  let ssOutput;
+  try {
+    ssOutput = runSs();
+  } catch {
+    return null;
+  }
+  const byInode = parseSsUnix(ssOutput);
   for (const inode of inodes) {
-    const p = paths.get(inode);
-    if (p && COMPOSITOR_SOCKET.test(p)) return p;
+    const resolved = resolvedPathOf(byInode, inode);
+    if (resolved && COMPOSITOR_SOCKET.test(resolved)) return resolved;
   }
   return false;
 }
 
-module.exports = { compositorSocketOf, COMPOSITOR_SOCKET, openSocketInodes, unixSocketPathsOf };
+module.exports = { compositorSocketOf, COMPOSITOR_SOCKET, openSocketInodes, parseSsUnix, resolvedPathOf, defaultRunSs };
