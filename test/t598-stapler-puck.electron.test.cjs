@@ -17,18 +17,18 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const S = require('./load-ts.cjs')('src/shared/stapler.ts');
 
-const { headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
+const { spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
 
 const electronBin = require('electron');
 const fixture = path.join(__dirname, 'fixtures', 't589-stapler-puck-main.cjs');
 
 function run(mode, timeoutMs = 45_000) {
   return new Promise((resolve) => {
-    const env = headlessEnv(); // t-2063: allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited — :1 was the human's own live desktop
-    const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // t-2063 G3: every real launch goes through spawnHeadless — the one function allowed to build this env and
+    // launch Electron directly, instead of something a text-pattern guardian would have to enumerate.
+    const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -53,12 +53,20 @@ const get = (mode) => (runs[mode] ??= run(mode));
 // test.cjs), headless mode boots and exits 0 but the renderer script fails
 // internally ("Script failed to execute"). Checking `res.error` here, exactly
 // like the real assertions below do, catches that precisely.
+// N1 (Kelly's review): pinned to the one known headless-renderer failure; any OTHER error fails the test
+// instead of silently blending into the expected skip set (see t589-stapler.electron.test.cjs's twin).
+const KNOWN_HEADLESS_RENDERER_ERROR = /Script failed to execute/;
 let preflightPromise = null;
 function preflight() {
   if (!preflightPromise) {
     preflightPromise = get('on').then((r) => {
       if (!r.res) return { ok: false, reason: `no RESULT (code=${r.code}) — see t-2063; output:\n${r.out}` };
-      if (r.res.error) return { ok: false, reason: `renderer script error headless (t-2063): ${r.res.error}` };
+      if (r.res.error) {
+        if (!KNOWN_HEADLESS_RENDERER_ERROR.test(r.res.error)) {
+          throw new Error(`t-2063 N1: a DIFFERENT renderer error than the known headless-mode failure — this may be a real regression, not the expected skip: ${r.res.error}`);
+        }
+        return { ok: false, reason: `renderer script error headless (t-2063): ${r.res.error}` };
+      }
       return { ok: true };
     });
   }

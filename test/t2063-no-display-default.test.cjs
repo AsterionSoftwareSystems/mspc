@@ -5,20 +5,42 @@
  * any other hardcoded/inherited real display) from creeping back into this
  * repo's test suite. `:1` turned out to be the human's own live KDE Plasma/
  * Wayland desktop, not a floor Xvfb — every real `.electron.test.cjs` file
- * used to default to it before this card. This test is what stops that
- * regressing silently: it scans the REAL files on disk for the exact
- * dangerous shape (assigning `DISPLAY`/`WAYLAND_DISPLAY` a literal value, or
- * spreading `process.env` into a spawned Electron process's env), not a
- * memory of what was fixed.
+ * used to default to it before this card.
+ *
+ * Kelly's review (research/munder-difflin/review-t-2063-kelly.md, G3,
+ * blocking): the first version of this file was a text-pattern guardian
+ * (one regex for a literal `DISPLAY=`/`WAYLAND_DISPLAY=` assignment, one for
+ * `{...process.env}`). She planted 6 real regression shapes and it caught
+ * exactly 1 — `spawn(electronBin, [...])` with NO `env` option at all
+ * (silently inherits the WHOLE ambient environment, including DISPLAY — the
+ * most dangerous shape, since it needs no suspicious-looking code at all),
+ * `{ env: process.env }`, a literal `{ env: { DISPLAY: ':1' } }`,
+ * `Object.assign({}, process.env)` and `env['DISPLAY'] = ':1'` all slipped
+ * through. Text patterns cannot enumerate every JS shape for "the ambient
+ * env reached a spawned process" — so the real fix (t2063-headless-
+ * preflight.cjs's `spawnHeadless`) is structural: it is the ONE place in
+ * this repo's tests allowed to build an env for, and launch, a real
+ * Electron binary or AppImage, and it throws at runtime if a display
+ * variable is present anywhere in what it is given. This file's job
+ * changes to match: fail any OTHER file that launches Electron/AppImage via
+ * a raw spawn-family call, whatever its env looks like — plus keep the
+ * original literal-assignment text check as a second, independent layer
+ * (cheap, and catches a mistake even in a file this card does not expect to
+ * ever spawn anything).
  */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const TEST_DIR = path.join(ROOT, 'test');
+
+/** The ONE file allowed to build this env and launch Electron/an AppImage directly — t2063-headless-preflight.
+ *  cjs's own `spawnHeadless`. Every other file in test/ must call that instead of spawning either one raw. */
+const AUTHORIZED_SPAWN_FILE = path.join(TEST_DIR, 'fixtures', 't2063-headless-preflight.cjs');
 
 /** Every real file under test/ this guard should look at — not node_modules,
  *  not this file itself (it legitimately contains the pattern names as
@@ -44,8 +66,29 @@ function testFiles() {
  *  `process.env.` — mutating THIS process's own `process.env.
  *  WAYLAND_DISPLAY` to feed a pure, in-process, non-spawning unit test (e.g.
  *  t598b-stapler-main.test.cjs's placement-detection logic) never opens a
- *  window and is not the mistake this guards against. */
-const DANGEROUS_DISPLAY_ASSIGNMENT = /(?<!process\.)\benv\.(DISPLAY|WAYLAND_DISPLAY)\s*=(?!=)/;
+ *  window and is not the mistake this guards against. A SECOND, independent
+ *  layer from the structural check below — cheap, and catches a literal
+ *  mistake even outside a spawn call. */
+const DANGEROUS_DISPLAY_ASSIGNMENT = /(?<!process\.)\benv(?:\.(DISPLAY|WAYLAND_DISPLAY)|\[['"](DISPLAY|WAYLAND_DISPLAY)['"]\])\s*=(?!=)/;
+
+/** G3 (Kelly): does this FILE launch Electron or an AppImage at all? A file-level signal, used only by the
+ *  (looser, textual) ENV_SPREAD check below — the structural check doesn't need it, see SPAWN_ELECTRON_OR_APPIMAGE. */
+const LAUNCHES_ELECTRON_OR_APPIMAGE = /require\(['"]electron['"]\)|AppImage/;
+
+/** A spawn-family call: `spawn(`, `spawnSync(`, `execFile(`, `execFileSync(`, `exec(` — every way node:child_process
+ *  can launch a real binary. Does NOT match `spawnHeadless(` (after "spawn" comes "Headless", never whitespace
+ *  then "("), so the one authorized helper is never mistaken for a raw call. Excludes a METHOD call on some
+ *  other object (`ptyManager.spawn(...)`, a real false positive hit while writing this: an in-process PTY
+ *  manager's own `.spawn` has nothing to do with node:child_process) via the leading `(?<!\.)`. */
+const SPAWN_FAMILY_CALL = /(?<!\.)\b(?:spawn|spawnSync|execFile|execFileSync|exec)\s*\(/;
+
+/** G3 (Kelly, blocking) — the real structural check: a spawn-family call whose OWN first argument names
+ *  Electron or an AppImage (the `electronBin` variable every one of these test files uses, an inline
+ *  `require('electron')`, or a path containing "AppImage"). Checking the call's own argument, not just "this
+ *  call and that string both appear somewhere in the file", is what keeps this from false-positiving on
+ *  `execFileSync(process.execPath, ...)` (spawns plain node, in a file that separately checks release artifact
+ *  NAMES containing the word "AppImage") or `execFileSync('powershell.exe', ...)` in the same situation. */
+const SPAWN_ELECTRON_OR_APPIMAGE = /(?<!\.)\b(?:spawn|spawnSync|execFile|execFileSync|exec)\s*\(\s*(?:electronBin\b|require\(\s*['"]electron['"]\s*\)|[^,)]*AppImage)/;
 
 /** The other half of F2 (Kelly's t-2059 review, generalized here): spawning
  *  a GUI/Electron-shaped process (an AppImage, or `require('electron')`)
@@ -53,7 +96,8 @@ const DANGEROUS_DISPLAY_ASSIGNMENT = /(?<!process\.)\benv\.(DISPLAY|WAYLAND_DISP
  *  carries the ambient `DISPLAY`/`WAYLAND_DISPLAY` straight through even
  *  with no explicit default — the exact mistake quit-sweep.electron.test.cjs
  *  (Windows-only, no DISPLAY concept there) happened to be safe from only by
- *  accident of platform, not by design. */
+ *  accident of platform, not by design. Kept as a second-layer textual
+ *  catch; the structural check below is the real gate now. */
 const ENV_SPREAD = /\{\s*\.\.\.(?:process\.env)\s*\}/;
 
 function findViolations(files) {
@@ -67,27 +111,28 @@ function findViolations(files) {
         violations.push({ file: rel, line: i + 1, text: line.trim(), kind: 'DISPLAY/WAYLAND_DISPLAY assignment' });
       }
     });
-    // ENV_SPREAD is only a violation in a file that ALSO spawns something
-    // (a bare env spread is harmless on its own — e.g. this file's own
-    // negative-control fixtures might spread env for unrelated reasons);
-    // require both signals in the same file to avoid false positives on
-    // ordinary non-GUI tests that happen to spread process.env for some
-    // other purpose entirely. A file that is PROVABLY Windows-only (the
-    // early-return guard every such file in this repo uses) never reaches
-    // a DISPLAY/WAYLAND_DISPLAY concept at all, so this card's actual
-    // concern does not apply there — see quit-sweep.electron.test.cjs's own
-    // comment on why it keeps the plain spread rather than the Linux-shaped
-    // allowlist helper.
+    // A file PROVABLY Windows-only (the early-return guard every such file in this repo uses) never reaches a
+    // DISPLAY/WAYLAND_DISPLAY/Electron-launch concern at all on THIS platform — see quit-sweep.electron.test.cjs's
+    // own comment on why it keeps a raw spawn() rather than spawnHeadless (a generic Linux allowlist helper could
+    // easily be missing a Windows-specific env var this agent cannot verify on a machine that cannot run Windows).
     const windowsOnly = /process\.platform\s*!==\s*['"]win32['"]/.test(content);
-    if (!windowsOnly && ENV_SPREAD.test(content) && /spawn\s*\(/.test(content) && /electron|AppImage/i.test(content)) {
+    if (windowsOnly) continue;
+    if (ENV_SPREAD.test(content) && SPAWN_FAMILY_CALL.test(content) && LAUNCHES_ELECTRON_OR_APPIMAGE.test(content)) {
       const lineNo = lines.findIndex((l) => ENV_SPREAD.test(l)) + 1;
       violations.push({ file: rel, line: lineNo, text: lines[lineNo - 1]?.trim() ?? '', kind: 'process.env spread into a spawned Electron/AppImage process' });
+    }
+    // G3 (Kelly, blocking): the structural check. A file that launches Electron/an AppImage via ANY raw
+    // spawn-family call, whatever its env construction looks like, is a violation — except the one helper
+    // authorized to do exactly that.
+    if (file !== AUTHORIZED_SPAWN_FILE && SPAWN_ELECTRON_OR_APPIMAGE.test(content)) {
+      const lineNo = lines.findIndex((l) => SPAWN_ELECTRON_OR_APPIMAGE.test(l)) + 1;
+      violations.push({ file: rel, line: lineNo, text: lines[lineNo - 1]?.trim() ?? '', kind: 'raw spawn of Electron/AppImage, not through spawnHeadless' });
     }
   }
   return violations;
 }
 
-test('t-2063 guardian: no test file assigns DISPLAY/WAYLAND_DISPLAY a literal value, or spreads the whole environment into a spawned Electron/AppImage process', () => {
+test('t-2063 guardian: no test file assigns DISPLAY/WAYLAND_DISPLAY a literal value, spreads the whole environment into a spawned Electron/AppImage process, or launches Electron/AppImage any way but spawnHeadless', () => {
   const violations = findViolations(testFiles());
   assert.deepEqual(
     violations,
@@ -115,6 +160,55 @@ test('t-2063 guardian control: a harmless read/comparison of DISPLAY (not an ass
     fs.writeFileSync(fine, "if (process.env.DISPLAY === ':1') { /* ... */ }\ndelete env.DISPLAY;\n");
     const violations = findViolations([fine]);
     assert.deepEqual(violations, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('t-2063 guardian control: the one authorized file (spawnHeadless itself) is never flagged for its own spawn call', () => {
+  const violations = findViolations([AUTHORIZED_SPAWN_FILE]);
+  assert.deepEqual(violations, [], `the authorized helper itself must never be flagged:\n${violations.map((v) => `  ${v.file}:${v.line}: ${v.text}`).join('\n')}`);
+});
+
+// G3 (Kelly): her six real regression shapes, verbatim from the review table. The OLD text-pattern guardian
+// caught exactly one of these (#4); the structural check must catch all six, since every one of them is a raw
+// spawn-family call to Electron that bypasses spawnHeadless, however its env was built.
+const KELLY_SHAPES = {
+  'spawn(electronBin, [...]) with no env option at all (silently inherits DISPLAY)':
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nspawn(electronBin, ['fixture.js']);\n",
+  '{ env: process.env }':
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nspawn(electronBin, ['fixture.js'], { env: process.env });\n",
+  "a literal { env: { PATH, DISPLAY: ':1' } }":
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nspawn(electronBin, ['fixture.js'], { env: { PATH: process.env.PATH, DISPLAY: ':1' } });\n",
+  'const env = { ...process.env } (the original fix target)':
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nconst env = { ...process.env };\nspawn(electronBin, ['fixture.js'], { env });\n",
+  'Object.assign({}, process.env)':
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nconst env = Object.assign({}, process.env);\nspawn(electronBin, ['fixture.js'], { env });\n",
+  "env['DISPLAY'] = ':1' (bracket assignment)":
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nconst env = {};\nenv['DISPLAY'] = ':1';\nspawn(electronBin, ['fixture.js'], { env });\n",
+};
+
+for (const [name, body] of Object.entries(KELLY_SHAPES)) {
+  test(`t-2063 guardian control (Kelly G3): catches "${name}"`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-guardian-g3-'));
+    try {
+      const bad = path.join(dir, 'zz-g3-shape.test.cjs');
+      fs.writeFileSync(bad, body);
+      const violations = findViolations([bad]);
+      assert.ok(violations.length >= 1, `must be caught:\n${body}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('t-2063 guardian control (Kelly G3): a file that launches Electron through spawnHeadless alone is NOT flagged', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-guardian-g3-'));
+  try {
+    const fine = path.join(dir, 'zz-g3-fine.test.cjs');
+    fs.writeFileSync(fine, "const electronBin = require('electron');\nconst { spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');\nspawnHeadless(electronBin, ['fixture.js']);\n");
+    const violations = findViolations([fine]);
+    assert.deepEqual(violations, [], `spawnHeadless alone must never trip the guardian:\n${violations.map((v) => `  ${v.file}:${v.line}: ${v.text}`).join('\n')}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

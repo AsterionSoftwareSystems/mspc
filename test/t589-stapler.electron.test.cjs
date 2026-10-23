@@ -20,16 +20,15 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
+const { spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
 
 const electronBin = require('electron');
 const fixture = path.join(__dirname, 'fixtures', 't589-stapler-puck-main.cjs');
 
 function run(mode, timeoutMs = 45_000) {
   return new Promise((resolve) => {
-    const env = headlessEnv(); // t-2063: allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited
-    const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // t-2063 G3: spawnHeadless (never a direct launch) is the one place allowed to build this env
+    const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -61,12 +60,21 @@ const on = () => (onRun ??= run('on'));
 // enough evidence headless actually produced a USABLE result). Every test
 // skips cleanly with the real reason rather than ever falling back to a
 // real display.
+// N1 (Kelly's review): treating ANY renderer error as "headless doesn't work, skip" is right while headless is
+// genuinely broken here — but it also means a real NEW regression in this file would just look like one more
+// expected skip. Pinned to the one known cause; any other error fails the test instead of skipping it.
+const KNOWN_HEADLESS_RENDERER_ERROR = /Script failed to execute/;
 let preflightPromise = null;
 function preflight() {
   if (!preflightPromise) {
     preflightPromise = on().then((r) => {
       if (!r.res) return { ok: false, reason: `no RESULT (code=${r.code}) — see t-2063; output:\n${r.out}` };
-      if (r.res.error) return { ok: false, reason: `renderer script error headless (t-2063): ${r.res.error}` };
+      if (r.res.error) {
+        if (!KNOWN_HEADLESS_RENDERER_ERROR.test(r.res.error)) {
+          throw new Error(`t-2063 N1: a DIFFERENT renderer error than the known headless-mode failure — this may be a real regression, not the expected skip: ${r.res.error}`);
+        }
+        return { ok: false, reason: `renderer script error headless (t-2063): ${r.res.error}` };
+      }
       return { ok: true };
     });
   }

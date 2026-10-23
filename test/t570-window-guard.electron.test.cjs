@@ -18,8 +18,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { headlessWorksOnce, headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
+const { headlessWorksOnce, spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t570 guard: POSIX-only fixture (the agent is /bin/sh)', () => { assert.ok(true); });
@@ -39,9 +38,8 @@ if (process.platform === 'win32') {
 
   function run(mode, timeoutMs = 45_000) {
     return new Promise((resolve) => {
-      const env = headlessEnv(); // t-2063: allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited
-      const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'],
-        { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      // t-2063 G3: spawnHeadless (never a direct launch) is the one place allowed to build this env
+      const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
       let out = '';
       child.stdout.on('data', (d) => { out += d; });
       child.stderr.on('data', (d) => { out += d; });

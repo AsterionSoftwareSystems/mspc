@@ -29,8 +29,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
-const { headlessWorksOnce, headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
+const { headlessWorksOnce, spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t552b: POSIX-only — Windows delivers no SIGTERM/SIGHUP/SIGINT, so nothing to register', () => {
@@ -90,10 +89,8 @@ if (process.platform === 'win32') {
   function attemptFixture({ mode, signal, budgetMs, readyTimeoutMs }) {
     return new Promise((resolve) => {
       const ptyFile = path.join(os.tmpdir(), `t552b-${mode}-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
-      // t-2063: an explicit allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited.
-      const env = headlessEnv();
-      const child = spawn(electronBin, [fixture, `--mode=${mode}`, `--pty-file=${ptyFile}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'],
-        { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      // t-2063 G3: spawnHeadless (never a direct launch) is the one place allowed to build this env
+      const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, `--pty-file=${ptyFile}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
 
       let out = '';
       let signalled = false;
