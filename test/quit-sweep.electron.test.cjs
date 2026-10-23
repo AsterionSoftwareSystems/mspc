@@ -69,6 +69,14 @@ function isAlive(pid) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
+  // t-2063: NOT switched to the Linux-shaped allowlist helper here on
+  // purpose — this file only ever reaches this line on an ACTUAL win32
+  // platform (the early return above), where DISPLAY/WAYLAND_DISPLAY do not
+  // exist at all, so t-2063's actual concern does not apply; a generic
+  // Linux allowlist (PATH/HOME/LANG/TMPDIR) could easily be missing a
+  // Windows-specific variable (APPDATA, USERPROFILE, SystemRoot, TEMP, ...)
+  // this launch or node-pty's own Windows ABI genuinely needs, with no way
+  // for this agent to verify that on a machine that cannot run Windows.
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE; // must launch as Electron, not as Node
 
