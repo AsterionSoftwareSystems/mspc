@@ -58,6 +58,16 @@ test('t-2063: the SAME still-running process IS a pass when expectRunning:true (
   assert.equal(r.ok, true, r.reason);
 });
 
+test('t-2063: readyPattern resolves ok:true as soon as it matches, without waiting for exit (a long-running fixture that never exits on its own)', async () => {
+  const r = await headlessWorks(process.execPath, [probeScript, 'hang-and-print'], { probeMs: 8000, readyPattern: /PROBE-READY/ });
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('t-2063: readyPattern control — a pattern that never appears still fails (and does not fall through to expectRunning by accident)', async () => {
+  const r = await headlessWorks(process.execPath, [probeScript, 'hang'], { probeMs: 1500, readyPattern: /NEVER-APPEARS/ });
+  assert.equal(r.ok, false);
+});
+
 test('t-2063: headlessWorksOnce memoizes — a second call for the same bin does not re-probe', async () => {
   const { headlessWorksOnce } = require('./fixtures/t2063-headless-preflight.cjs');
   let calls = 0;

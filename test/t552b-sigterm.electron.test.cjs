@@ -30,6 +30,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const { headlessWorksOnce, headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t552b: POSIX-only — Windows delivers no SIGTERM/SIGHUP/SIGINT, so nothing to register', () => {
@@ -39,6 +40,16 @@ if (process.platform === 'win32') {
   const electronBin = require('electron');
   assert.strictEqual(typeof electronBin, 'string', 'electron package should export the binary path');
   const fixture = path.join(__dirname, 'fixtures', 't552b-sigterm-main.cjs');
+
+  // t-2063: :1 (what this file used to default DISPLAY to) is the human's own
+  // live desktop, not a floor Xvfb — see test/fixtures/t2063-headless-preflight.cjs's
+  // module doc. Headless mode is NOT confirmed working for this app yet, so
+  // every test below checks this ONCE (memoized) and skips cleanly, with the
+  // real reason, rather than ever falling back to a real display.
+  const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=fixed', '--no-sandbox', '--disable-gpu'], {
+    probeMs: 12_000,
+    readyPattern: /READY pty=/
+  });
 
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -79,10 +90,9 @@ if (process.platform === 'win32') {
   function attemptFixture({ mode, signal, budgetMs, readyTimeoutMs }) {
     return new Promise((resolve) => {
       const ptyFile = path.join(os.tmpdir(), `t552b-${mode}-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
-      const env = { ...process.env };
-      delete env.ELECTRON_RUN_AS_NODE; // launch as Electron, not as Node
-      env.DISPLAY = env.DISPLAY || ':1';
-      const child = spawn(electronBin, [fixture, `--mode=${mode}`, `--pty-file=${ptyFile}`, '--no-sandbox', '--disable-gpu'],
+      // t-2063: an explicit allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited.
+      const env = headlessEnv();
+      const child = spawn(electronBin, [fixture, `--mode=${mode}`, `--pty-file=${ptyFile}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'],
         { env, stdio: ['ignore', 'pipe', 'pipe'] });
 
       let out = '';
@@ -149,7 +159,9 @@ if (process.platform === 'win32') {
     return attemptFixture({ mode, signal, budgetMs, readyTimeoutMs }); // one relaunch, launch-starvation only
   }
 
-  test('t552b: SIGTERM with a live PTY runs the orderly teardown — clean exit 0, no prompt, PTY reaped', async () => {
+  test('t552b: SIGTERM with a live PTY runs the orderly teardown — clean exit 0, no prompt, PTY reaped', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await runFixture({ mode: 'fixed', signal: 'SIGTERM', budgetMs: 15_000 });
     assert.ok(!r.neverReady, `fixture never reached READY (environment/launch problem, not the claim under test); output:\n${r.out}`);
     assert.ok(!r.hung, `fixed mode hung on SIGTERM (should tear down); output:\n${r.out}`);
@@ -159,7 +171,9 @@ if (process.platform === 'win32') {
     assert.strictEqual(r.ptyAliveAfter, false, `the PTY survived the quit (pid ${r.ptyPid}); output:\n${r.out}`);
   });
 
-  test('t552b NEGATIVE CONTROL: registering at module top level (t-552 first cut) hangs on SIGTERM — the late registration is load-bearing', async () => {
+  test('t552b NEGATIVE CONTROL: registering at module top level (t-552 first cut) hangs on SIGTERM — the late registration is load-bearing', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await runFixture({ mode: 'broken', signal: 'SIGTERM', budgetMs: 6_000 });
     assert.ok(!r.neverReady, `fixture never reached READY (environment/launch problem, not the hang claim under test); output:\n${r.out}`);
     // t-567 (god's decision, on kevin-mtwyqtsq's 10x data): the MANDATORY invariant is

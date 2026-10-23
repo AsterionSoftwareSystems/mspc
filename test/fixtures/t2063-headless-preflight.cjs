@@ -44,17 +44,28 @@ function headlessEnv(extra = {}) {
  *  boot headless here at all. Never returns `ok: true` just because nothing
  *  obviously went wrong in the probe window — a hang (the confirmed failure
  *  mode here) looks exactly like "still starting up" until the timeout, so
- *  `ok` only becomes true if the process actually produced a result (exited
- *  0, or — callers that want to keep it running past the probe pass
- *  `expectRunning: true` and accept any still-alive, no-compositor-socket
- *  process as a pass, since these fixtures normally keep running until
- *  their own test harness kills them). Always kills the probed process. */
-async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = false } = {}) {
+ *  `ok` only becomes true if the process actually produced a result:
+ *   - `readyPattern` (preferred — the most faithful check, since it is the
+ *     SAME real fixture + real "I'm up" signal the actual test later
+ *     depends on): a match against accumulated stdout+stderr resolves
+ *     `ok: true` immediately, without waiting out the rest of `probeMs`.
+ *   - exited with code 0.
+ *   - still running with no compositor socket AND `expectRunning: true`
+ *     (a weaker fallback for a probe with no landmark string to watch for —
+ *     prefer `readyPattern` when the real fixture has one).
+ *  Always kills the probed process before returning. */
+async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = false, readyPattern = null } = {}) {
   const env = headlessEnv();
   const child = spawn(bin, [...probeArgs, '--ozone-platform=headless'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
+  let readyResolve;
+  const ready = new Promise((resolve) => { readyResolve = resolve; });
+  const onOutput = (d) => {
+    out += d;
+    if (readyPattern && readyPattern.test(out)) readyResolve({ ready: true });
+  };
+  child.stdout.on('data', onOutput);
+  child.stderr.on('data', onOutput);
   // Registered IMMEDIATELY, before any await: 'error' (bin missing/EACCES —
   // Node throws this as an uncaught exception with no listener) and 'exit'
   // (a near-instant process, e.g. a quick smoke probe, can exit before the
@@ -66,17 +77,21 @@ async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = f
   try {
     const early = await Promise.race([
       spawnError,
+      readyPattern ? ready : new Promise(() => {}),
       new Promise((r) => setTimeout(() => r(null), 400))
     ]);
     if (early?.spawnError) return { ok: false, reason: `failed to spawn: ${early.spawnError.message}`, out };
+    if (early?.ready) return { ok: true, out }; // the real fixture is already up — no need to wait further
     const socket = compositorSocketOf(child.pid);
     if (socket) return { ok: false, reason: `compositor socket detected (${socket}) — refusing to trust this as headless`, out };
     const outcome = await Promise.race([
       exited,
       spawnError,
+      readyPattern ? ready : new Promise(() => {}),
       new Promise((r) => setTimeout(() => r({ exited: false }), probeMs))
     ]);
     if (outcome.spawnError) return { ok: false, reason: `failed to spawn: ${outcome.spawnError.message}`, out };
+    if (outcome.ready) return { ok: true, out };
     if (!outcome.exited) {
       if (expectRunning) {
         const socketAfterWait = compositorSocketOf(child.pid);

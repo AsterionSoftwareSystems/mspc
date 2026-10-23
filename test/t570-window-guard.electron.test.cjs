@@ -19,6 +19,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { headlessWorksOnce, headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t570 guard: POSIX-only fixture (the agent is /bin/sh)', () => { assert.ok(true); });
@@ -27,12 +28,19 @@ if (process.platform === 'win32') {
   const fixture = path.join(__dirname, 'fixtures', 't570-window-guard-main.cjs');
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+  // t-2063: :1 (this file's old DISPLAY default) is the human's own live
+  // desktop, not a floor Xvfb — see test/fixtures/t2063-headless-preflight.cjs's
+  // module doc. Checked once (memoized), every test below skips cleanly with
+  // the real reason rather than ever falling back to a real display.
+  const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=crash', '--no-sandbox', '--disable-gpu'], {
+    probeMs: 12_000,
+    readyPattern: /READY pty=/
+  });
+
   function run(mode, timeoutMs = 45_000) {
     return new Promise((resolve) => {
-      const env = { ...process.env };
-      delete env.ELECTRON_RUN_AS_NODE;
-      env.DISPLAY = env.DISPLAY || ':1';
-      const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu'],
+      const env = headlessEnv(); // t-2063: allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited
+      const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'],
         { env, stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       child.stdout.on('data', (d) => { out += d; });
@@ -53,7 +61,9 @@ if (process.platform === 'win32') {
     });
   }
 
-  test('t570 guard: a renderer crash is reloaded in the same window and the agent lives on', async () => {
+  test('t570 guard: a renderer crash is reloaded in the same window and the agent lives on', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await run('crash');
     assert.ok(r.res, `no RESULT; output:\n${r.out}`);
     assert.ok(r.res.events.some((e) => e.startsWith('gone:')), `no render-process-gone seen; output:\n${r.out}`);
@@ -64,7 +74,9 @@ if (process.platform === 'win32') {
     assert.strictEqual(r.code, 0, `fixture exit ${r.code}; output:\n${r.out}`);
   });
 
-  test('t570 guard: a window lost without a user close is recreated, the agent lives on and its output reaches the new window', async () => {
+  test('t570 guard: a window lost without a user close is recreated, the agent lives on and its output reaches the new window', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await run('destroy');
     assert.ok(r.res, `no RESULT; output:\n${r.out}`);
     assert.ok(r.res.events.includes('all-closed:recreate:window-lost-with-agents'), `not recreated; output:\n${r.out}`);
@@ -75,7 +87,9 @@ if (process.platform === 'win32') {
     assert.ok(!r.res.events.includes('teardown'), 'no teardown');
   });
 
-  test('t570 guard: past the recovery cap the guard asks — the agent is still alive, never a silent kill', async () => {
+  test('t570 guard: past the recovery cap the guard asks — the agent is still alive, never a silent kill', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await run('cap');
     assert.ok(r.res, `no RESULT; output:\n${r.out}`);
     const closed = r.res.events.filter((e) => e.startsWith('all-closed:'));
@@ -84,7 +98,9 @@ if (process.platform === 'win32') {
     assert.ok(!r.res.events.includes('teardown'), 'no teardown without the user saying so');
   });
 
-  test('t570 guard: an explicit quit tears down exactly as before — the agent is stopped and the app exits 0', async () => {
+  test('t570 guard: an explicit quit tears down exactly as before — the agent is stopped and the app exits 0', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await run('user-quit');
     assert.ok(r.res, `no RESULT; output:\n${r.out}`);
     assert.ok(r.res.events.includes('all-closed:teardown:explicit-quit'), `output:\n${r.out}`);
@@ -93,7 +109,9 @@ if (process.platform === 'win32') {
     assert.strictEqual(r.ptyAliveAfterExit, false, `the agent survived an explicit quit; output:\n${r.out}`);
   });
 
-  test('t570 guard NEGATIVE CONTROL: the pre-t-570 handler kills the agent on the same window loss', async () => {
+  test('t570 guard NEGATIVE CONTROL: the pre-t-570 handler kills the agent on the same window loss', async (t) => {
+    const pre = await preflight();
+    if (!pre.ok) return t.skip(`headless not confirmed working (t-2063): ${pre.reason}`);
     const r = await run('unguarded');
     assert.ok(r.res, `no RESULT; output:\n${r.out}`);
     assert.ok(r.res.events.includes('all-closed:unguarded') && r.res.events.includes('teardown'), `output:\n${r.out}`);

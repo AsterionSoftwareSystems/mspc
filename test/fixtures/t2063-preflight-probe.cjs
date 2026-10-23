@@ -9,3 +9,4 @@ const behavior = process.argv[2];
 if (behavior === 'exit0') process.exit(0);
 if (behavior === 'exit1') process.exit(1);
 if (behavior === 'hang') setInterval(() => {}, 1000);
+if (behavior === 'hang-and-print') { console.log('PROBE-READY'); setInterval(() => {}, 1000); }

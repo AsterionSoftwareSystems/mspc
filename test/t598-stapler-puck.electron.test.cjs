@@ -20,15 +20,15 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const S = require('./load-ts.cjs')('src/shared/stapler.ts');
 
+const { headlessEnv } = require('./fixtures/t2063-headless-preflight.cjs');
+
 const electronBin = require('electron');
 const fixture = path.join(__dirname, 'fixtures', 't589-stapler-puck-main.cjs');
 
 function run(mode, timeoutMs = 45_000) {
   return new Promise((resolve) => {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    if (process.platform === 'linux') env.DISPLAY = env.DISPLAY || ':1';
-    const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const env = headlessEnv(); // t-2063: allowlist, never DISPLAY/WAYLAND_DISPLAY/etc inherited — :1 was the human's own live desktop
+    const child = spawn(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -46,8 +46,29 @@ function run(mode, timeoutMs = 45_000) {
 const runs = {};
 const get = (mode) => (runs[mode] ??= run(mode));
 
+// t-2063: :1 (this file's old DISPLAY default) is the human's own live
+// desktop, not a floor Xvfb — see test/fixtures/t2063-headless-preflight.cjs's
+// module doc. Reuses the real `get('on')` run (memoized — one actual boot) as
+// the preflight: measured directly (same fixture as t589-stapler.electron.
+// test.cjs), headless mode boots and exits 0 but the renderer script fails
+// internally ("Script failed to execute"). Checking `res.error` here, exactly
+// like the real assertions below do, catches that precisely.
+let preflightPromise = null;
+function preflight() {
+  if (!preflightPromise) {
+    preflightPromise = get('on').then((r) => {
+      if (!r.res) return { ok: false, reason: `no RESULT (code=${r.code}) — see t-2063; output:\n${r.out}` };
+      if (r.res.error) return { ok: false, reason: `renderer script error headless (t-2063): ${r.res.error}` };
+      return { ok: true };
+    });
+  }
+  return preflightPromise;
+}
+
 for (const [mode, lang, dir] of [['on', 'en', 'ltr'], ['off', 'es-AR', 'ltr'], ['ar', 'ar', 'rtl']]) {
-  test(`t598 real window (${lang}): most of the puck is a drag area, its centre a click target; lang=${lang} dir=${dir}`, async () => {
+  test(`t598 real window (${lang}): most of the puck is a drag area, its centre a click target; lang=${lang} dir=${dir}`, async (ctx) => {
+    const pre = await preflight();
+    if (!pre.ok) return ctx.skip(pre.reason);
     const { res, out } = await get(mode);
     assert.ok(res && !res.error, `no RESULT; output:\n${out}`);
     assert.deepStrictEqual([res.doc.lang, res.doc.dir], [lang, dir]);
@@ -62,7 +83,9 @@ for (const [mode, lang, dir] of [['on', 'en', 'ltr'], ['off', 'es-AR', 'ltr'], [
 // non-focusable window where the ✕ is the only cancel besides a right-click.
 const AR_CANCEL = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/ar.json'), 'utf8')).stapler.cancel;
 for (const [mode, placement, label] of [['on', 'app', 'Cancel the recording'], ['ar', 'compositor', AR_CANCEL]]) {
-  test(`t598b/c real window (${placement}): a recording is cancelled with the pointer — the ✕ (shown only while recording) and a right-click on the face; nothing is transcribed`, async () => {
+  test(`t598b/c real window (${placement}): a recording is cancelled with the pointer — the ✕ (shown only while recording) and a right-click on the face; nothing is transcribed`, async (ctx) => {
+    const pre = await preflight();
+    if (!pre.ok) return ctx.skip(pre.reason);
     const { res, out } = await get(mode);
     assert.ok(res && !res.error, `no RESULT; output:\n${out}`);
     assert.deepStrictEqual(res.cancels.map((c) => c.how), ['button', 'contextmenu'], `the cancel phase did not run: ${JSON.stringify(res.cancels)}`);
@@ -82,7 +105,9 @@ for (const [mode, placement, label] of [['on', 'app', 'Cancel the recording'], [
   });
 }
 
-test('t598 real window, compositor placement (ar): not focusable; the ring opens by a resize, the face stays in its corner, every button inside', async () => {
+test('t598 real window, compositor placement (ar): not focusable; the ring opens by a resize, the face stays in its corner, every button inside', async (ctx) => {
+  const pre = await preflight();
+  if (!pre.ok) return ctx.skip(pre.reason);
   const { res, out } = await get('ar');
   assert.ok(res && !res.error, `no RESULT; output:\n${out}`);
   assert.strictEqual(res.doc.placement, 'compositor');
