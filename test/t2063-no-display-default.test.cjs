@@ -88,7 +88,40 @@ const SPAWN_FAMILY_CALL = /(?<!\.)\b(?:spawn|spawnSync|execFile|execFileSync|exe
  *  call and that string both appear somewhere in the file", is what keeps this from false-positiving on
  *  `execFileSync(process.execPath, ...)` (spawns plain node, in a file that separately checks release artifact
  *  NAMES containing the word "AppImage") or `execFileSync('powershell.exe', ...)` in the same situation. */
-const SPAWN_ELECTRON_OR_APPIMAGE = /(?<!\.)\b(?:spawn|spawnSync|execFile|execFileSync|exec)\s*\(\s*(?:electronBin\b|require\(\s*['"]electron['"]\s*\)|[^,)]*AppImage)/;
+const SPAWN_ELECTRON_OR_APPIMAGE_CALL = /(?:(?<!\.)\b(?:spawn|spawnSync|execFile|execFileSync|exec)|require\(\s*['"](?:node:)?child_process['"]\s*\)\s*\.\s*(?:spawn|spawnSync|execFile|execFileSync|exec))\s*\(/;
+
+/** N2 (Kelly, non-blocking -> closed here): two narrow gaps survived G3's structural check, both confirmed
+ *  live by this card's own earlier "tried, reverted" note (review-t-2063-kelly.md): WIDENING the check to
+ *  "any spawn-family call in a file that merely mentions electron/AppImage somewhere" produced real false
+ *  positives (`ptyManager.spawn` in Electron-flavored fixtures; `execFileSync` of plain node/shell/
+ *  powershell in files that check release-artifact NAMES containing the word "AppImage"). So each gap is
+ *  closed by widening the ANCHOR — what counts as "the call names Electron/AppImage" — never the scope of
+ *  files or calls examined:
+ *   1. `require('child_process').spawnSync(electronBin, ...)` — inline-required, so the leading `(?<!\.)`
+ *      (there only to exclude an unrelated method call like `ptyManager.spawn`) excluded this shape too:
+ *      syntactically both are "something.spawn(". SPAWN_ELECTRON_OR_APPIMAGE_CALL above allows exactly ONE
+ *      specific prefix before the dot — a `require('(node:)child_process')` call, nothing else — so an
+ *      unrelated object's `.spawn` is still excluded.
+ *   2. `const bin = electronBin; spawn(bin, ...)` — a same-file, direct `= electronBin` alias. Closed by
+ *      collecting those alias names per file (electronAliasesIn, below) and accepting them anywhere the
+ *      first-argument check accepts `electronBin` itself. Deliberately ONE hop only — no alias-of-an-alias,
+ *      no reassignment tracking — a regex is not a dataflow analysis, and one hop is what the real shape is. */
+function electronAliasesIn(content) {
+  const names = new Set();
+  const re = /\b(?:const|let|var)\s+(\w+)\s*=\s*electronBin\b/g;
+  let m;
+  while ((m = re.exec(content))) names.add(m[1]);
+  return names;
+}
+
+function spawnElectronOrAppImage(content) {
+  const aliases = electronAliasesIn(content);
+  const aliasAlt = aliases.size ? `|${[...aliases].map((a) => `${a}\\b`).join('|')}` : '';
+  return new RegExp(
+    SPAWN_ELECTRON_OR_APPIMAGE_CALL.source +
+      String.raw`\s*(?:electronBin\b${aliasAlt}|require\(\s*['"]electron['"]\s*\)|[^,)]*AppImage)`
+  );
+}
 
 /** The other half of F2 (Kelly's t-2059 review, generalized here): spawning
  *  a GUI/Electron-shaped process (an AppImage, or `require('electron')`)
@@ -121,11 +154,13 @@ function findViolations(files) {
       const lineNo = lines.findIndex((l) => ENV_SPREAD.test(l)) + 1;
       violations.push({ file: rel, line: lineNo, text: lines[lineNo - 1]?.trim() ?? '', kind: 'process.env spread into a spawned Electron/AppImage process' });
     }
-    // G3 (Kelly, blocking): the structural check. A file that launches Electron/an AppImage via ANY raw
-    // spawn-family call, whatever its env construction looks like, is a violation — except the one helper
-    // authorized to do exactly that.
-    if (file !== AUTHORIZED_SPAWN_FILE && SPAWN_ELECTRON_OR_APPIMAGE.test(content)) {
-      const lineNo = lines.findIndex((l) => SPAWN_ELECTRON_OR_APPIMAGE.test(l)) + 1;
+    // G3 (Kelly, blocking) + N2 (closed): the structural check. A file that launches Electron/an AppImage via
+    // ANY raw spawn-family call — directly, via an inline require('child_process').spawnSync chain, or via a
+    // same-file `electronBin` alias — whatever its env construction looks like, is a violation — except the
+    // one helper authorized to do exactly that.
+    const spawnCheck = spawnElectronOrAppImage(content);
+    if (file !== AUTHORIZED_SPAWN_FILE && spawnCheck.test(content)) {
+      const lineNo = lines.findIndex((l) => spawnCheck.test(l)) + 1;
       violations.push({ file: rel, line: lineNo, text: lines[lineNo - 1]?.trim() ?? '', kind: 'raw spawn of Electron/AppImage, not through spawnHeadless' });
     }
   }
@@ -209,6 +244,54 @@ test('t-2063 guardian control (Kelly G3): a file that launches Electron through 
     fs.writeFileSync(fine, "const electronBin = require('electron');\nconst { spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');\nspawnHeadless(electronBin, ['fixture.js']);\n");
     const violations = findViolations([fine]);
     assert.deepEqual(violations, [], `spawnHeadless alone must never trip the guardian:\n${violations.map((v) => `  ${v.file}:${v.line}: ${v.text}`).join('\n')}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// N2 (Kelly's two named gaps, closed above): both must now be caught.
+const N2_SHAPES = {
+  "require('child_process').spawnSync(electronBin, ...) (inline-required, bypassing a bare spawn/spawnSync name)":
+    "const electronBin = require('electron');\nrequire('node:child_process').spawnSync(electronBin, ['fixture.js']);\n",
+  'const bin = electronBin; spawn(bin, ...) (a same-file alias)':
+    "const { spawn } = require('node:child_process');\nconst electronBin = require('electron');\nconst bin = electronBin;\nspawn(bin, ['fixture.js']);\n",
+};
+for (const [name, body] of Object.entries(N2_SHAPES)) {
+  test(`t-2063 guardian control (N2): catches "${name}"`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-guardian-n2-'));
+    try {
+      const bad = path.join(dir, 'zz-n2-shape.test.cjs');
+      fs.writeFileSync(bad, body);
+      const violations = findViolations([bad]);
+      assert.ok(violations.length >= 1, `must be caught:\n${body}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+// N2 regression guard: the WIDER heuristic tried and reverted before (any spawn-family call in a file that
+// merely mentions electron/AppImage anywhere) false-positived on exactly these two real shapes — pin them as
+// negative controls so nobody re-widens the check back to that version by accident.
+test('t-2063 guardian control (N2 regression): an unrelated method-call .spawn in an Electron-flavored file is NOT flagged', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-guardian-n2-'));
+  try {
+    const fine = path.join(dir, 'zz-n2-fine.test.cjs');
+    fs.writeFileSync(fine, "const electronBin = require('electron');\nptyManager.spawn('bash', []);\n");
+    const violations = findViolations([fine]);
+    assert.deepEqual(violations, [], `an unrelated object's .spawn must never trip the guardian:\n${violations.map((v) => `  ${v.file}:${v.line}: ${v.text}`).join('\n')}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('t-2063 guardian control (N2 regression): execFileSync of plain node in a file that only checks an "AppImage" NAME is NOT flagged', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-guardian-n2-'));
+  try {
+    const fine = path.join(dir, 'zz-n2-fine2.test.cjs');
+    fs.writeFileSync(fine, "// checks the built artifact is named *.AppImage\nconst { execFileSync } = require('node:child_process');\nexecFileSync(process.execPath, ['-e', '1']);\n");
+    const violations = findViolations([fine]);
+    assert.deepEqual(violations, [], `a plain-node spawn in a file that only mentions "AppImage" as a string must never trip the guardian:\n${violations.map((v) => `  ${v.file}:${v.line}: ${v.text}`).join('\n')}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
