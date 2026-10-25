@@ -14,6 +14,15 @@
  *   unguarded  NEGATIVE CONTROL: the pre-t-570 handler on the same destroy kills
  *              the agent — so the guard is what keeps it alive
  * POSIX-only (the agent is /bin/sh).
+ *
+ * t-2063 (Kelly N2): every window this file's fixture creates runs headless, which forces frame:false on it
+ * (test/fixtures/t2063-headless-shim.cjs) regardless of what the fixture itself asks for — Electron 43 crashes
+ * (PC=0x0) on a FRAMED window under headless Ozone, so there is currently no way to run this real-Electron
+ * suite with a framed window at all. The assertions here (events, PTY liveness, window count, output routing)
+ * never depend on the frame either way, so this is not a gap in what t-570's guard logic itself is checked
+ * against — but production's own main window (src/main/index.ts) IS framed by default, and that framed path
+ * is simply never exercised by this suite, headless or otherwise. A regression specific to a FRAMED window
+ * would not be caught here.
  */
 const test = require('node:test');
 const assert = require('node:assert');

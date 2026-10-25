@@ -102,24 +102,32 @@ function assertBuiltEnvIsPrivate(env, label) {
 
 /** A fresh, private, empty XDG_RUNTIME_DIR (mode 0700, Jim's proven shape) and a DEAD DBUS_SESSION_BUS_ADDRESS
  *  (a path nothing listens on, inside that same private dir) — one pair per call, never reused, never the
- *  ambient one. */
-function privateRuntimeEnv() {
+ *  ambient one. `dirsOut`, when given, gets the created dir pushed onto it (t-2063 N1, Kelly: so a caller can
+ *  remove it later — this function itself never does, it does not know when it is safe to). */
+function privateRuntimeEnv(dirsOut) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-rt-'));
   fs.chmodSync(dir, 0o700);
+  dirsOut?.push(dir);
   return { XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(dir, 'no-bus')}` };
 }
 
 /** DISPLAY/WAYLAND_DISPLAY: never, from anywhere. HOME/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS: always a
  *  FRESH, private value (never the real ones) — Jim's proven env shape, not merely "whatever the ambient
  *  session happens to leave out". PATH/LANG/LC_ALL/LC_CTYPE/TMPDIR: the real ones (locale/temp-dir plumbing
- *  unrelated to the display concern; several fixtures and node-pty need a real TMPDIR/PATH to work at all). */
-function headlessEnv(extra = {}) {
+ *  unrelated to the display concern; several fixtures and node-pty need a real TMPDIR/PATH to work at all).
+ *  `dirsOut`, when given, collects the two fresh dirs this call made (t-2063 N1, Kelly: a direct caller that
+ *  passes nothing is unchanged — this is for spawnHeadless, which knows exactly when its child is done with
+ *  them and removes them then; a bare headlessEnv() call on its own, as in a test, leaks the same single pair
+ *  it always did, same as before this fix). */
+function headlessEnv(extra = {}, dirsOut) {
   const env = {};
   for (const k of ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR']) {
     if (process.env[k]) env[k] = process.env[k];
   }
-  env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-home-'));
-  return { ...env, ...privateRuntimeEnv(), ...extra };
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-home-'));
+  dirsOut?.push(home);
+  env.HOME = home;
+  return { ...env, ...privateRuntimeEnv(dirsOut), ...extra };
 }
 
 /** G2 (Kelly's review): `compositorSocketOf` returns `null` when it cannot prove isolation — the fd dir or
@@ -149,9 +157,20 @@ function checkNoCompositorSocket(child, out) {
  *  silent pass-through, matching the exact failure this whole card exists to prevent. */
 function spawnHeadless(bin, args, extraEnv = {}, spawnOpts = {}) {
   assertNoDisplayVars(extraEnv, 'extraEnv passed to spawnHeadless');
-  const env = headlessEnv(extraEnv);
+  const dirs = [];
+  const env = headlessEnv(extraEnv, dirs);
   assertBuiltEnvIsPrivate(env, 'the env spawnHeadless built');
-  return spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], ...spawnOpts, env });
+  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], ...spawnOpts, env });
+  // t-2063 N1 (Kelly): headlessEnv()'s two fresh temp dirs are this child's alone -- removed the moment it is
+  // done with them (exited, or never even started), not left to accumulate for the rest of a long test run.
+  // async, not fs.rmSync: a synchronous recursive removal on EVERY child's exit, with many Electron processes
+  // (main+GPU+renderer+utility, across many tests) exiting close together, was measured to perturb this very
+  // module's own timing-sensitive probes elsewhere (a combined multi-file run started failing a preflight
+  // test that is 100% reliable alone; reverted to confirm, reproduced, fixed by making this non-blocking).
+  const cleanup = () => { for (const d of dirs) fs.rm(d, { recursive: true, force: true }, () => { /* best-effort; already gone is fine too */ }); };
+  child.once('exit', cleanup);
+  child.once('error', cleanup); // spawn itself failed (e.g. ENOENT): 'exit' never fires for a process that never started
+  return child;
 }
 
 /** t-2063 (Jim): the shim that forces frame:false on every BrowserWindow a headless-launched CJS app creates —
@@ -198,8 +217,23 @@ function spawnHeadlessElectron(bin, args, extraEnv = {}, spawnOpts = {}) {
  *  withHeadlessElectronFlags, not just a trailing `--ozone-platform=headless` — so the preflight's verdict
  *  actually predicts that launch. Default false: plain `node` (this file's own unit tests) would reject the
  *  extra flags and `-r` would try to load the shim as a real Electron app.
- *  Always kills the probed process before returning. */
-async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = false, readyPattern = null, electron = false } = {}) {
+ *  Always kills the probed process before returning.
+ *  t-2063 N3 (Kelly): with T2063_REQUIRE_HEADLESS=1 (unset by default — heavy/CI opts in), a failed preflight
+ *  THROWS instead of resolving `{ok:false}`, so a caller doing `if (!pre.ok) return t.skip(...)` never gets
+ *  the chance to turn it into a quiet skip; the preflight's own rejection fails the test. A recipe regression
+ *  (the Ozone/SwiftShader/shim combination stops working here) would otherwise silently bring the 20 tests
+ *  this unlocked back to a clean-looking SKIP rather than a loud failure. Left opt-in, not the default: a
+ *  machine where headless genuinely cannot work (no SwiftShader shipped, a kernel too old, …) must still be
+ *  allowed to skip rather than being forced red for an environment gap this card was never meant to solve. */
+async function headlessWorks(bin, probeArgs, opts = {}) {
+  const r = await headlessWorksProbe(bin, probeArgs, opts);
+  if (!r.ok && process.env.T2063_REQUIRE_HEADLESS === '1') {
+    throw new Error(`t-2063: T2063_REQUIRE_HEADLESS=1 — refusing to let this fall through to a skip: ${r.reason}`);
+  }
+  return r;
+}
+
+async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunning = false, readyPattern = null, electron = false } = {}) {
   const child = spawnHeadless(bin, electron ? withHeadlessElectronFlags(probeArgs) : [...probeArgs, '--ozone-platform=headless']);
   let out = '';
   let readyResolve;
@@ -283,4 +317,4 @@ function resetHeadlessPreflightMemoForTests() {
   memo.clear();
 }
 
-module.exports = { headlessEnv, spawnHeadless, spawnHeadlessElectron, withHeadlessElectronFlags, HEADLESS_OZONE_FLAGS, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars };
+module.exports = { headlessEnv, spawnHeadless, spawnHeadlessElectron, withHeadlessElectronFlags, HEADLESS_OZONE_FLAGS, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars, assertBuiltEnvIsPrivate };

@@ -11,7 +11,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { headlessEnv, headlessWorks, resetHeadlessPreflightMemoForTests } = require('./fixtures/t2063-headless-preflight.cjs');
+const { headlessEnv, headlessWorks, resetHeadlessPreflightMemoForTests, assertBuiltEnvIsPrivate } = require('./fixtures/t2063-headless-preflight.cjs');
 
 test.beforeEach(() => resetHeadlessPreflightMemoForTests());
 
@@ -37,6 +37,33 @@ test('t-2063: headlessEnv never carries DISPLAY/WAYLAND_DISPLAY, whatever proces
   }
 });
 
+// ---- t-2063 M1 (Kelly's review of d9aba2d99, required): assertBuiltEnvIsPrivate replaced G3's defence-in-depth
+// check on the FINAL built env, but was never pinned directly -- a mutant that guts its body to a no-op
+// (`return;`) survived every other test in this file (the real env it ever sees, via spawnHeadless, already
+// passes it; nothing exercised a BAD one reaching it). Pinned directly here, against values it would actually
+// see if something upstream regressed, not just the real ones it always sees today. ----
+
+const TMP = require('node:os').tmpdir();
+const realBuiltEnv = () => ({ PATH: '/x', HOME: `${TMP}/t2063-home-x`, XDG_RUNTIME_DIR: `${TMP}/t2063-rt-x`, DBUS_SESSION_BUS_ADDRESS: `unix:path=${TMP}/t2063-rt-x/no-bus` });
+
+test('t-2063 M1: assertBuiltEnvIsPrivate passes for a genuinely private built env (the real headlessEnv() shape)', () => {
+  assert.doesNotThrow(() => assertBuiltEnvIsPrivate(realBuiltEnv(), 'test'));
+  assert.doesNotThrow(() => assertBuiltEnvIsPrivate(headlessEnv(), 'test'), 'the real headlessEnv() output must pass its own final check');
+});
+
+test('t-2063 M1: assertBuiltEnvIsPrivate throws when DISPLAY, WAYLAND_DISPLAY or XDG_SESSION_TYPE is present, whatever else is private', () => {
+  assert.throws(() => assertBuiltEnvIsPrivate({ ...realBuiltEnv(), DISPLAY: ':1' }, 'test'), /refusing to let DISPLAY reach/);
+  assert.throws(() => assertBuiltEnvIsPrivate({ ...realBuiltEnv(), WAYLAND_DISPLAY: 'wayland-0' }, 'test'), /refusing to let WAYLAND_DISPLAY reach/);
+  assert.throws(() => assertBuiltEnvIsPrivate({ ...realBuiltEnv(), XDG_SESSION_TYPE: 'wayland' }, 'test'), /refusing to let XDG_SESSION_TYPE reach/);
+});
+
+test('t-2063 M1: assertBuiltEnvIsPrivate throws when XDG_RUNTIME_DIR is a REAL runtime dir (not rooted under the OS temp dir)', () => {
+  assert.throws(() => assertBuiltEnvIsPrivate({ ...realBuiltEnv(), XDG_RUNTIME_DIR: '/run/user/1000' }, 'test'), /XDG_RUNTIME_DIR via test is not a private temp dir/);
+});
+
+test('t-2063 M1: assertBuiltEnvIsPrivate throws when DBUS_SESSION_BUS_ADDRESS points outside the OS temp dir', () => {
+  assert.throws(() => assertBuiltEnvIsPrivate({ ...realBuiltEnv(), DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }, 'test'), /DBUS_SESSION_BUS_ADDRESS via test is not the private dead bus/);
+});
 
 // headlessWorks() always appends --ozone-platform=headless, which the real
 // Electron binary it targets tolerates as an unrecognized switch but plain
@@ -60,6 +87,26 @@ test('t-2063: a process that HANGS (no exit) within the probe window is NOT a pa
   const r = await headlessWorks(process.execPath, [probeScript, 'hang'], { probeMs: 1500 });
   assert.equal(r.ok, false);
   assert.match(r.reason, /no result within/);
+});
+
+test('t-2063 N3 (Kelly): T2063_REQUIRE_HEADLESS=1 turns a failed preflight into a THROW, not a quiet {ok:false} a caller could skip on', async () => {
+  const saved = process.env.T2063_REQUIRE_HEADLESS;
+  process.env.T2063_REQUIRE_HEADLESS = '1';
+  try {
+    await assert.rejects(
+      headlessWorks(process.execPath, [probeScript, 'hang'], { probeMs: 1500 }),
+      /T2063_REQUIRE_HEADLESS=1.*no result within/
+    );
+  } finally {
+    if (saved === undefined) delete process.env.T2063_REQUIRE_HEADLESS;
+    else process.env.T2063_REQUIRE_HEADLESS = saved;
+  }
+});
+
+test('t-2063 N3 (Kelly): unset (the default), the SAME failing preflight still resolves {ok:false} -- a genuine environment gap can still skip', async () => {
+  assert.equal(process.env.T2063_REQUIRE_HEADLESS, undefined, 'a prior test left this set');
+  const r = await headlessWorks(process.execPath, [probeScript, 'hang'], { probeMs: 1500 });
+  assert.equal(r.ok, false);
 });
 
 test('t-2063: the SAME still-running process IS a pass when expectRunning:true (the real .electron.test.cjs shape)', async () => {
@@ -113,6 +160,44 @@ test('t-2063 G4: spawnOpts.env can never override the safe env — the caller’
   const code = await new Promise((resolve) => child.on('exit', resolve));
   assert.equal(code, 0, `probe did not exit cleanly; output: ${out}`);
   assert.match(out, /DISPLAY=undefined/, `the caller's spawnOpts.env.DISPLAY must never win over spawnHeadless's own safe env; saw: ${out.trim()}`);
+});
+
+/** t-2063 N1: the cleanup itself is async (fs.rm, not fs.rmSync — a synchronous recursive removal on every
+ *  child's exit measurably perturbed this module's OWN timing-sensitive probes under a heavier combined run,
+ *  see the git history of this fix). So it does not land on any fixed schedule, especially under load — poll
+ *  for it instead of asserting after one fixed delay (which was itself observed to occasionally still be too
+ *  short under a heavy combined multi-file run). */
+async function pollUntil(check, { timeoutMs = 2000, stepMs = 25 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (check()) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+}
+
+test('t-2063 N1 (Kelly): spawnHeadless removes its two private temp dirs once the child exits -- never leaks them', async () => {
+  const fs = require('node:fs');
+  const child = spawnHeadless(process.execPath, ['-e', "console.log(process.env.HOME+'|'+process.env.XDG_RUNTIME_DIR)"]);
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  await new Promise((resolve) => child.on('exit', resolve));
+  const [home, rt] = out.trim().split('|');
+  assert.ok(home && rt, `did not capture the dirs the child saw; output: ${JSON.stringify(out)}`);
+  const gone = await pollUntil(() => !fs.existsSync(home) && !fs.existsSync(rt));
+  assert.ok(gone, `not removed within 2s: HOME exists=${fs.existsSync(home)} (${home}), XDG_RUNTIME_DIR exists=${fs.existsSync(rt)} (${rt})`);
+});
+
+test("t-2063 N1 (Kelly): a spawn that never starts at all (bad bin) still does not leak the two dirs ('error', not 'exit', fires)", async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const before = fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('t2063-rt-') || f.startsWith('t2063-home-'));
+  const badBin = require('node:path').join(os.tmpdir(), 't2063-no-such-binary-does-not-exist');
+  const child = spawnHeadless(badBin, []);
+  await new Promise((resolve) => { child.once('error', resolve); child.once('exit', resolve); });
+  const newOnes = () => fs.readdirSync(os.tmpdir()).filter((f) => (f.startsWith('t2063-rt-') || f.startsWith('t2063-home-')) && !before.includes(f));
+  const clean = await pollUntil(() => newOnes().length === 0);
+  assert.ok(clean, `a failed spawn left new dirs behind after 2s: ${JSON.stringify(newOnes())}`);
 });
 
 test('t-2063 G4: checkNoCompositorSocket refuses on a live pid whose /proc is unreadable — never reads null as safe (mutant: `!socket` in place of `socket === false`)', () => {
