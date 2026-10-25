@@ -329,3 +329,39 @@ test('index.ts routes the banner through that decision and only ever touches its
     .filter((m) => /SCM_ASTRAL_DEFAULT_CARD|id: SCM_ASTRAL_DEFAULT_CARD/.test(m[2]));
   assert.ok(writes.length >= 2, 'the banner writes go through the constant, never a computed id');
 });
+
+test('the idle verify runs once per STORE, while the shutdown closes every HANDLE', async (t) => {
+  // MSPC legitimately holds several handles on one store: the quarantine dashboard opens its own,
+  // the startup preflight opens one, and each spawn opens one. A full verify re-hashes every
+  // object under the store lock, so once per handle would be the same expensive work two or three
+  // times over, each pass queued behind the last. Closing, by contrast, IS per handle — each owns
+  // its watchers and timers.
+  const mod = fakeAstralModule(t, `
+    class AstralBackend {
+      constructor(storeDir) { this.id = 'astral'; this.astral = { storeDir, close: () => { module.exports.closed++; } }; }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend, closed: 0 };
+  `);
+  await SELECT.loadAstral(mod, '/store/one', undefined, () => {});
+  await SELECT.loadAstral(mod, '/store/one', undefined, () => {});   // same store, second handle
+  await SELECT.loadAstral(mod, '/store/two', undefined, () => {});
+  assert.equal(SELECT.openAstralBackends().length, 3, 'three handles are open');
+  const stores = SELECT.openAstralStores();
+  assert.equal(stores.length, 2, 'but only two stores to verify');
+  assert.deepEqual(stores.map((b) => b.astral.storeDir).sort(), ['/store/one', '/store/two']);
+  assert.equal(SELECT.closeAstralBackends(), 3, 'and the shutdown still closes all three');
+  assert.equal(require(mod).closed, 3);
+});
+
+test('a handle that cannot say where its store is still gets verified', async (t) => {
+  // Dropping it would mean never verifying that store at all. This function exists to avoid
+  // duplicate work, not to decide what is worth looking at.
+  const mod = fakeAstralModule(t, `
+    class AstralBackend { constructor() { this.id = 'astral'; this.astral = {}; } async health() { return { ok: true }; } }
+    module.exports = { AstralBackend };
+  `);
+  await SELECT.loadAstral(mod, '/store/x', undefined, () => {});
+  t.after(() => SELECT.closeAstralBackends());
+  assert.equal(SELECT.openAstralStores().length, 1);
+});

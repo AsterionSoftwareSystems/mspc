@@ -117,7 +117,7 @@ import {
   removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { selectBackend, closeAstralBackends, openAstralBackends, loadAstral, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import { bannerAction } from './scm/astralBannerDecision';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
@@ -9367,7 +9367,7 @@ let idleVerifyLastAt: number | null = null;
 const IDLE_VERIFY_TICK_MS = 5 * 60_000;
 
 async function idleVerifyTick(): Promise<void> {
-  const backends = openAstralBackends();
+  const backends = openAstralStores(); // t-2062 S9: one pass per STORE, not per handle
   const decision = shouldIdleVerify({
     storesOpen: backends.length,
     floorQuiet: isFloorQuiet(IDLE_VERIFY_QUIET_MS),

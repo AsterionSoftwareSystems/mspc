@@ -131,9 +131,37 @@ export function closeAstralBackends(log?: (event: Record<string, unknown>) => vo
   return closed;
 }
 
-/** The stores open right now, for the idle verify (t-2062 S9) — a copy, never the live Set. */
+/** Every handle open right now — a copy, never the live Set. The SHUTDOWN wants this one: each
+ *  handle owns its own watchers and timers, so each has to be closed. */
 export function openAstralBackends(): SourceControlBackend[] {
   return [...openBackends];
+}
+
+/**
+ * One handle per distinct STORE, for work that is about the store rather than the handle.
+ *
+ * MSPC can hold several handles on the same store at once — the quarantine dashboard opens its
+ * own (it is repo-agnostic by design), the startup preflight opens one, and each spawn's
+ * `selectBackend` opens one. The idle full verify re-reads and re-hashes every object under the
+ * store lock, so running it once per HANDLE would do the same expensive work two or three times
+ * over for identical information, and each pass would queue behind the last.
+ *
+ * Keyed on `astral.storeDir`. A handle that cannot say where its store is counts as its own store
+ * rather than being dropped: skipping it would mean never verifying it at all, and this function
+ * exists to save duplicate work, not to decide what is worth verifying.
+ */
+export function openAstralStores(): SourceControlBackend[] {
+  const byStore = new Map<string, SourceControlBackend>();
+  const unknown: SourceControlBackend[] = [];
+  for (const backend of openBackends) {
+    const dir = (backend as SourceControlBackend & { astral?: { storeDir?: unknown } }).astral?.storeDir;
+    if (typeof dir === 'string' && dir) {
+      if (!byStore.has(dir)) byStore.set(dir, backend);
+    } else {
+      unknown.push(backend);
+    }
+  }
+  return [...byStore.values(), ...unknown];
 }
 
 /** The shape the real `astral-scm` package exports: a class `AstralBackend`,
