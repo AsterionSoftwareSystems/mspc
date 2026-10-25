@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed, retryUnsubmittedEnter } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SLASH_ON_PROMPT_REASON, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed, retryUnsubmittedEnter } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -38,7 +38,9 @@ import {
   peekTerminalTail,
   terminalPromptBlock,
   terminalAutomationBlockFor,
-  markAutomationPending
+  markAutomationPending,
+  isOwnAutomationDraft,
+  clearTerminalDraft
 } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
@@ -1212,6 +1214,27 @@ export function useHive(config: HarnessConfig | null): void {
           return { sent: false };
         }
         if (verdict === 'blocked') {
+          // t-2078: the "a slash command is already on the prompt" refusal (t-851) does
+          // not distinguish WHOSE command it is. When it is a human's or another tool's,
+          // that is exactly right — we must stay hands-off (t-851). But the automation
+          // gate's own staleness timeout (terminalPool's hasTerminalDraft doc) lets a new
+          // delivery attempt through even while OUR OWN earlier draft is still physically
+          // sitting there (its Enter absorbed, its retry long since stale) — this refusal
+          // is the first evidence of that, and giving up behind our own leftover text
+          // (BLOCKED_GIVE_UP_AFTER, below) opened a permanent ASK ME card for a standup
+          // /compact the app itself typed. Clear it (the same Ctrl-U path t-591b already
+          // uses for an abandoned draft) and let the next flush retry clean, instead of
+          // counting this toward the give-up at all.
+          if (result?.reason === SLASH_ON_PROMPT_REASON && target.ptyId && isOwnAutomationDraft(target.ptyId)) {
+            const discarded = clearTerminalDraft(target.ptyId);
+            logDelivery({
+              kind: 'deliver-blocked', agentId: target.id, messageId: next.id, nudge,
+              outcome: 'blocked', enters: result?.enters, chars: typed.length,
+              reason: 'a slash command is already on the prompt — it was OUR OWN stale draft, cleared',
+              ...(discarded ? { verb: slashVerb(discarded) } : {})
+            });
+            return { sent: false };
+          }
           // The screen is not an input prompt (a SUBMIT_BLOCKERS match, e.g. a
           // dialog): no Enter was sent, so nothing was answered. Not acknowledged and
           // not a write failure; the item waits for a later flush. If its text had

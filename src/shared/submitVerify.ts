@@ -20,6 +20,11 @@
 import type { AgentProvider } from './agentProvider';
 import { configErrorBlocker } from './claudeConfigGuard';
 
+/** t-2078: the `reason` on a 'blocked' outcome when a slash command is already on the
+ *  prompt (t-851's refusal — nothing is typed into or over it). Exported so a caller can
+ *  tell THIS refusal apart from the others without matching the string a second time. */
+export const SLASH_ON_PROMPT_REASON = 'a slash command is already on the prompt';
+
 export interface PtyWriteResult { ok: boolean; error?: string }
 
 export interface SubmitIO {
@@ -353,7 +358,7 @@ export async function typeAndSubmit(
   if (!reason) {
     const box = await readBlock();
     if (box && box.startsWith('/')) {
-      reason = 'a slash command is already on the prompt';
+      reason = SLASH_ON_PROMPT_REASON;
       boxVerb = slashVerb(box);
     }
   }

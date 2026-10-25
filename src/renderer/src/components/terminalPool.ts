@@ -464,6 +464,19 @@ export function isTerminalAutomationSafe(ptyId: string, now = Date.now()): boole
   return canAutomateTerminal(automationStateOf(entry, now), now);
 }
 
+/** t-2078: is the text currently on this pty's prompt OUR OWN automation draft (an
+ *  unsubmitted queue item, an Enter-retry in progress, or markAutomationPending's own
+ *  tracked write) -- as opposed to a human's or another tool's foreign slash command.
+ *  Delivery's "a slash command is already on the prompt" refusal (t-851) uses this to
+ *  tell the two apart: our own stale draft gets cleared and retried; a foreign one stays
+ *  untouched, since t-851 made that refusal deliberate. */
+export function isOwnAutomationDraft(ptyId: string | undefined, now = Date.now()): boolean {
+  if (!ptyId) return false;
+  const entry = pool.get(ptyId);
+  if (!entry) return false;
+  return automationStateOf(entry, now).automationDraft;
+}
+
 /** Characters a TUI paints around its input line that are not the user's text:
  *  the box the prompt sits in and the prompt marker itself. */
 const PROMPT_CHROME = /[─-╿\s>❯$#|]/g;
