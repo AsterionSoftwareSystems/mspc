@@ -19,16 +19,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const S = require('./load-ts.cjs')('src/shared/stapler.ts');
 
-const { spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
+const { spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
 
 const electronBin = require('electron');
 const fixture = path.join(__dirname, 'fixtures', 't589-stapler-puck-main.cjs');
 
 function run(mode, timeoutMs = 45_000) {
   return new Promise((resolve) => {
-    // t-2063 G3: every real launch goes through spawnHeadless — the one function allowed to build this env and
-    // launch Electron directly, instead of something a text-pattern guardian would have to enumerate.
-    const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
+    // t-2063 G3: every real launch goes through spawnHeadlessElectron — the one function allowed to build this
+    // env and launch Electron directly, instead of something a text-pattern guardian would have to enumerate.
+    const child = spawnHeadlessElectron(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox']);
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });

@@ -15,19 +15,28 @@ const { headlessEnv, headlessWorks, resetHeadlessPreflightMemoForTests } = requi
 
 test.beforeEach(() => resetHeadlessPreflightMemoForTests());
 
-test('t-2063: headlessEnv never carries DISPLAY/WAYLAND_DISPLAY/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS, whatever process.env holds', () => {
+test('t-2063: headlessEnv never carries DISPLAY/WAYLAND_DISPLAY, whatever process.env holds, and HOME/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS are always fresh and private (Jim\'s proven recipe, not the real ones)', () => {
   const saved = { ...process.env };
   try {
-    Object.assign(process.env, { DISPLAY: ':1', WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' });
+    Object.assign(process.env, { DISPLAY: ':1', WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/the-real-human' });
     const env = headlessEnv();
-    for (const k of ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) {
+    for (const k of ['DISPLAY', 'WAYLAND_DISPLAY']) {
       assert.ok(!(k in env), `${k} leaked into headlessEnv()`);
     }
+    // t-2063 (Jim): no longer merely absent -- always present, but PRIVATE: never equal to the poisoned ambient
+    // value above, and rooted under this OS's own temp dir (never a real runtime dir, home or bus path)
+    const tmp = require('node:os').tmpdir();
+    assert.ok(env.HOME && env.HOME.startsWith(tmp) && env.HOME !== process.env.HOME, `HOME is not private: ${env.HOME}`);
+    assert.ok(env.XDG_RUNTIME_DIR && env.XDG_RUNTIME_DIR.startsWith(tmp) && env.XDG_RUNTIME_DIR !== '/run/user/1000', `XDG_RUNTIME_DIR is not private: ${env.XDG_RUNTIME_DIR}`);
+    assert.ok(env.DBUS_SESSION_BUS_ADDRESS && env.DBUS_SESSION_BUS_ADDRESS.startsWith(`unix:path=${tmp}`), `DBUS_SESSION_BUS_ADDRESS is not private: ${env.DBUS_SESSION_BUS_ADDRESS}`);
+    // t-2063 (Jim, H1-style): a real desktop session sets XDG_RUNTIME_DIR to mode 0700 -- so does this one
+    assert.equal(require('node:fs').statSync(env.XDG_RUNTIME_DIR).mode & 0o777, 0o700);
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
   }
 });
+
 
 // headlessWorks() always appends --ozone-platform=headless, which the real
 // Electron binary it targets tolerates as an unrecognized switch but plain
@@ -88,6 +97,15 @@ test('t-2063 G4: spawnHeadless throws when extraEnv carries a display variable (
   assert.throws(() => spawnHeadless(process.execPath, ['-e', '0'], { WAYLAND_DISPLAY: 'wayland-9' }), /refusing to let WAYLAND_DISPLAY reach/);
 });
 
+test('t-2063 (Jim): spawnHeadless also throws when extraEnv tries to override XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS -- headlessEnv() alone owns the private pair', () => {
+  assert.throws(() => spawnHeadless(process.execPath, ['-e', '0'], { XDG_RUNTIME_DIR: '/run/user/1000' }), /refusing to let XDG_RUNTIME_DIR reach/);
+  assert.throws(() => spawnHeadless(process.execPath, ['-e', '0'], { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }), /refusing to let DBUS_SESSION_BUS_ADDRESS reach/);
+});
+
+test('t-2063 (Jim): spawnHeadless throws when extraEnv tries to set XDG_SESSION_TYPE=wayland -- his proven Wayland-fallback trigger, never let through from any source', () => {
+  assert.throws(() => spawnHeadless(process.execPath, ['-e', '0'], { XDG_SESSION_TYPE: 'wayland' }), /refusing to let XDG_SESSION_TYPE reach/);
+});
+
 test('t-2063 G4: spawnOpts.env can never override the safe env — the caller’s DISPLAY never reaches the child (mutant: `{ env, ...spawnOpts }` order)', async () => {
   const child = spawnHeadless(process.execPath, ['-e', "console.log('DISPLAY='+JSON.stringify(process.env.DISPLAY))"], {}, { env: { DISPLAY: ':9' } });
   let out = '';
@@ -107,4 +125,58 @@ test('t-2063 G4: checkNoCompositorSocket refuses on a live pid whose /proc is un
   assert.notEqual(result, 'safe', 'a null compositor-socket result on a still-running pid must never be treated as safe');
   assert.notEqual(result, 'exited');
   assert.equal(result.ok, false);
+});
+
+// ---- t-2063 (Jim, 2026-10-24): the headless Ozone + SwiftShader + shim recipe, wired into spawnHeadless ----
+
+const { withHeadlessElectronFlags, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
+
+test("t-2063 (Jim): withHeadlessElectronFlags puts -r <shim> and every Ozone flag BEFORE the app's script path (Node's -r must precede it, or it reads as an argument TO the script instead of a Node flag)", () => {
+  const args = withHeadlessElectronFlags(['/path/to/fixture.cjs', '--mode=x']);
+  const scriptAt = args.indexOf('/path/to/fixture.cjs');
+  assert.ok(scriptAt > 0, 'the script path must still be present, after everything this function prepends');
+  assert.ok(args.slice(0, scriptAt).includes('--ozone-platform=headless'));
+  assert.ok(args.slice(0, scriptAt).includes('--use-angle=swiftshader'));
+  assert.ok(args.slice(0, scriptAt).includes('--enable-unsafe-swiftshader'));
+  assert.ok(args.slice(0, scriptAt).includes('--ozone-override-screen-size=1280,800'));
+  const rAt = args.indexOf('-r');
+  assert.ok(rAt >= 0 && rAt < scriptAt, '-r must come before the script path');
+  assert.match(args[rAt + 1], /t2063-headless-shim\.cjs$/, 'the shim path immediately follows -r');
+  assert.deepStrictEqual(args.slice(scriptAt), ['/path/to/fixture.cjs', '--mode=x'], "the caller's own args are untouched, in order, after everything this prepends");
+});
+
+test('t-2063 (Jim): a REAL Electron, launched via spawnHeadlessElectron, boots the shim and exits 0 — the actual end-to-end proof that plain node cannot stand in for (require(\'electron\') is just a path string there)', async () => {
+  const electronBin = require('electron');
+  const smoke = path.join(__dirname, 'fixtures', 't2063-electron-smoke.cjs');
+  const child = spawnHeadlessElectron(electronBin, [smoke, '--no-sandbox']);
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const code = await new Promise((resolve) => {
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 15_000);
+    child.on('exit', (c) => { clearTimeout(timer); resolve(c); });
+  });
+  assert.match(out, /t2063 headless shim: active/, `the shim never loaded; output:\n${out}`);
+  assert.match(out, /T2063-SMOKE /, `no result at all; output:\n${out}`);
+  // Jim's own finding: a FRAMED window (frame:true, asked for explicitly by the fixture) crashes Electron
+  // (PC=0x0) under headless Ozone with no shim active -- a clean exit 0 here, for exactly that request, IS the
+  // observable proof the shim intercepted it (frame state itself is not otherwise queryable afterwards).
+  assert.equal(code, 0, `fixture did not exit cleanly (see HEADLESS_OZONE_FLAGS/shim wiring); output:\n${out}`);
+});
+
+test('t-2063 (Jim) NEGATIVE CONTROL: the SAME frame:true window, headless, WITHOUT the shim, crashes Electron (PC=0x0) — proving the shim (not the Ozone/SwiftShader flags alone) is what the real tests need', async () => {
+  const electronBin = require('electron');
+  const smoke = path.join(__dirname, 'fixtures', 't2063-electron-smoke.cjs');
+  // spawnHeadless (never spawnHeadlessElectron): the Ozone/SwiftShader flags, the private env, but NO -r <shim>
+  const { HEADLESS_OZONE_FLAGS, spawnHeadless: spawnPlain } = require('./fixtures/t2063-headless-preflight.cjs');
+  const child = spawnPlain(electronBin, [...HEADLESS_OZONE_FLAGS, smoke, '--no-sandbox']);
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const { code, signal } = await new Promise((resolve) => {
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 15_000);
+    child.on('exit', (c, s) => { clearTimeout(timer); resolve({ code: c, signal: s }); });
+  });
+  assert.ok(!out.includes('t2063 headless shim: active'), 'the shim must genuinely not have loaded in this control');
+  assert.ok(signal === 'SIGSEGV' || (code !== 0 && code !== null), `expected a crash without the shim, got code=${code} signal=${signal}; output:\n${out}`);
 });

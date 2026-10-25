@@ -18,7 +18,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { headlessWorksOnce, spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
+const { headlessWorksOnce, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t570 guard: POSIX-only fixture (the agent is /bin/sh)', () => { assert.ok(true); });
@@ -31,15 +31,18 @@ if (process.platform === 'win32') {
   // desktop, not a floor Xvfb — see test/fixtures/t2063-headless-preflight.cjs's
   // module doc. Checked once (memoized), every test below skips cleanly with
   // the real reason rather than ever falling back to a real display.
-  const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=crash', '--no-sandbox', '--disable-gpu'], {
+  // t-2063 (Jim): headless now actually works (Ozone + SwiftShader + the frame:false shim) — `electron: true`
+  // probes it the SAME way run() below launches it, so the preflight's verdict actually predicts that launch.
+  const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=crash', '--no-sandbox'], {
     probeMs: 12_000,
-    readyPattern: /READY pty=/
+    readyPattern: /READY pty=/,
+    electron: true
   });
 
   function run(mode, timeoutMs = 45_000) {
     return new Promise((resolve) => {
-      // t-2063 G3: spawnHeadless (never a direct launch) is the one place allowed to build this env
-      const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
+      // t-2063 G3: spawnHeadlessElectron (never a direct launch) is the one place allowed to build this env
+      const child = spawnHeadlessElectron(electronBin, [fixture, `--mode=${mode}`, '--no-sandbox']);
       let out = '';
       child.stdout.on('data', (d) => { out += d; });
       child.stderr.on('data', (d) => { out += d; });

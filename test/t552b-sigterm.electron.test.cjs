@@ -29,7 +29,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-const { headlessWorksOnce, spawnHeadless } = require('./fixtures/t2063-headless-preflight.cjs');
+const { headlessWorksOnce, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t552b: POSIX-only — Windows delivers no SIGTERM/SIGHUP/SIGINT, so nothing to register', () => {
@@ -42,12 +42,14 @@ if (process.platform === 'win32') {
 
   // t-2063: :1 (what this file used to default DISPLAY to) is the human's own
   // live desktop, not a floor Xvfb — see test/fixtures/t2063-headless-preflight.cjs's
-  // module doc. Headless mode is NOT confirmed working for this app yet, so
-  // every test below checks this ONCE (memoized) and skips cleanly, with the
+  // module doc. Every test below checks this ONCE (memoized) and skips cleanly, with the
   // real reason, rather than ever falling back to a real display.
-  const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=fixed', '--no-sandbox', '--disable-gpu'], {
+  // t-2063 (Jim): headless now actually works (Ozone + SwiftShader + the frame:false shim) —
+  // `electron: true` probes it the SAME way attemptFixture below launches it.
+  const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=fixed', '--no-sandbox'], {
     probeMs: 12_000,
-    readyPattern: /READY pty=/
+    readyPattern: /READY pty=/,
+    electron: true
   });
 
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -89,8 +91,8 @@ if (process.platform === 'win32') {
   function attemptFixture({ mode, signal, budgetMs, readyTimeoutMs }) {
     return new Promise((resolve) => {
       const ptyFile = path.join(os.tmpdir(), `t552b-${mode}-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
-      // t-2063 G3: spawnHeadless (never a direct launch) is the one place allowed to build this env
-      const child = spawnHeadless(electronBin, [fixture, `--mode=${mode}`, `--pty-file=${ptyFile}`, '--no-sandbox', '--disable-gpu', '--ozone-platform=headless']);
+      // t-2063 G3: spawnHeadlessElectron (never a direct launch) is the one place allowed to build this env
+      const child = spawnHeadlessElectron(electronBin, [fixture, `--mode=${mode}`, `--pty-file=${ptyFile}`, '--no-sandbox']);
 
       let out = '';
       let signalled = false;

@@ -36,11 +36,17 @@ const HELPER_NAME = 'isolatedElectronUserData.cjs';
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const readSource = (p) => stripComments(fs.readFileSync(p, 'utf8'));
 
-/** Every fixture that requires 'electron' — i.e. every fixture the helper must cover. */
+/** Every fixture that is itself a live Electron APP — requires 'electron' AND actually creates an app surface
+ *  (app.whenReady()/a BrowserWindow) — i.e. every fixture the helper must cover. t-2063 (Kevin): a file that
+ *  merely requires('electron') without ever doing either of those (test/fixtures/t2063-headless-shim.cjs, a
+ *  `-r`-loaded Module._load hook with no app.whenReady() or BrowserWindow of its own) is infrastructure, not an
+ *  app fixture this guardian's userData concern applies to — it never touches userData on its own account, only
+ *  the REAL fixture it is loaded alongside does (and that one is still covered here, by name, on its own). */
 function electronFixtures() {
   return fs.readdirSync(FIXTURES_DIR)
     .filter((f) => f.endsWith('.cjs') && f !== HELPER_NAME)
-    .filter((f) => /require\(['"]electron['"]\)/.test(readSource(path.join(FIXTURES_DIR, f))));
+    .filter((f) => /require\(['"]electron['"]\)/.test(readSource(path.join(FIXTURES_DIR, f))))
+    .filter((f) => /app\.whenReady\(|new BrowserWindow\(/.test(readSource(path.join(FIXTURES_DIR, f))));
 }
 
 test('the known real-Electron fixtures are still found (this pin is not vacuous)', () => {
@@ -73,6 +79,21 @@ test('NEGATIVE CONTROL: a fixture that never calls the helper would be caught', 
     assert.equal(src.search(/isolateFixtureUserData\(/), -1, 'the fake offender must indeed lack the call');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("t-2063 (Kevin): electronFixtures() excludes a require('electron')-only file that never calls app.whenReady()/BrowserWindow — infrastructure (a -r-loaded shim), not an app fixture — but STILL catches one that does neither call AND does both (mutant: the app.whenReady|BrowserWindow filter removed)", () => {
+  const infra = 'zz-t567-infra.cjs';
+  const realFixture = 'zz-t567-fake-fixture.cjs';
+  fs.writeFileSync(path.join(FIXTURES_DIR, infra), "const real = require('electron');\nmodule.exports = real;\n");
+  fs.writeFileSync(path.join(FIXTURES_DIR, realFixture), "const { app, BrowserWindow } = require('electron');\napp.whenReady().then(() => new BrowserWindow());\n");
+  try {
+    const found = electronFixtures();
+    assert.ok(!found.includes(infra), 'a require(\'electron\')-only file with no app surface must be excluded');
+    assert.ok(found.includes(realFixture), 'a file that DOES create an app surface must still be included');
+  } finally {
+    fs.rmSync(path.join(FIXTURES_DIR, infra), { force: true });
+    fs.rmSync(path.join(FIXTURES_DIR, realFixture), { force: true });
   }
 });
 

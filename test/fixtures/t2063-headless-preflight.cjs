@@ -16,25 +16,60 @@
  * never reaching a renderer); the bare binary against a real test fixture
  * (t570-window-guard-main.cjs) never crashes but hangs indefinitely,
  * producing no output at all. Kelly's own review hit a matching
- * inconclusive hang independently. This is NOT solved — `headlessWorks`
- * below is the preflight every file in this module's care must run before
- * trusting a headless launch, so that known failure (crash OR hang OR,
- * belt-and-suspenders, an actual compositor-socket fd somehow still open)
- * turns into a clean, clearly-explained SKIP rather than a 45-second hang,
- * a cryptic failure, or — the thing all of this exists to prevent — quietly
- * falling back to a real display.
+ * inconclusive hang independently. `headlessWorks` below is the preflight
+ * every file in this module's care must run before trusting a headless
+ * launch, so that a known failure (crash OR hang OR, belt-and-suspenders, an
+ * actual compositor-socket fd somehow still open) turns into a clean,
+ * clearly-explained SKIP rather than a 45-second hang, a cryptic failure, or
+ * — the thing all of this exists to prevent — quietly falling back to a real
+ * display.
+ *
+ * t-2063 (Jim, 2026-10-24): the hang/crash above IS now solved for a real
+ * Electron launch — see `withHeadlessElectronFlags` below. Two things,
+ * neither obvious from the flag alone:
+ *  1. A FRAMED BrowserWindow crashes Electron's headless Ozone backend (a
+ *     null function pointer, PC=0x0, at window creation). `headless-shim.cjs`
+ *     forces frame:false on every window an app creates, without touching
+ *     app code — loaded with Electron's own `-r`.
+ *  2. SwiftShader (bundled in node_modules/electron/dist already) plus
+ *     --ozone-override-screen-size give a REAL-sized, WebGL-capable window;
+ *     without the screen-size override every window is 1x1.
+ * Proven safe with Kelly's fake-compositor probe (ss -xpn on every socket of
+ * every spawned Electron process, main/GPU/renderer/utility, against a
+ * private FAKE wayland-0 planted specifically to catch a fallback): zero
+ * real-display sockets, in 5 repeated runs, even with XDG_SESSION_TYPE=
+ * wayland deliberately set as a lure. See
+ * research/munder-difflin/t-2063-private-display-jim.md.
  */
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { compositorSocketOf } = require('./t2063-compositor-check.cjs');
 
-/** The exact variables a real desktop session sets, and exactly the ones that made `:1` look safe when it was
- *  not (DISPLAY, WAYLAND_DISPLAY) plus the two that would hand a spawned process the means to reach one anyway
- *  (XDG_RUNTIME_DIR — where the Wayland/X11 socket actually lives; DBUS_SESSION_BUS_ADDRESS — a path to the
- *  session bus a compositor can be reached through). Kelly's review, G3: this list is also what `spawnHeadless`
- *  refuses to ever let through, structurally, not just by omission here. */
-const DISPLAY_VARS = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'];
+/** The three that must NEVER reach a spawned process, from any source, full stop. DISPLAY/WAYLAND_DISPLAY are
+ *  exactly the ones that made `:1` look safe when it was not. XDG_SESSION_TYPE=wayland is Jim's proven trigger
+ *  for Electron's OWN Wayland-fallback probing of $XDG_RUNTIME_DIR/wayland-0 even with WAYLAND_DISPLAY unset
+ *  (his LURE test); headlessEnv() never sets it either, but a caller's `extraEnv` previously could, unblocked —
+ *  closed here, defensively, even though no current caller does. */
+const FORBIDDEN_DISPLAY_VARS = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE'];
+/** t-2063 (Jim): the other two ride-alongs that hand a spawned process the MEANS to reach a real compositor even
+ *  with DISPLAY/WAYLAND_DISPLAY unset — XDG_RUNTIME_DIR names where the socket actually lives (several
+ *  libraries construct it as `/run/user/<uid>` themselves when it is simply unset — Kelly's H1 finding, in
+ *  hive/bin/heavy, a different script with the same class of gap), and DBUS_SESSION_BUS_ADDRESS is a path to
+ *  the session bus a compositor can be reached through. `headlessEnv()` below no longer merely OMITS these —
+ *  Jim's proven recipe sets them explicitly, to a private, dead value, which is the ONE env shape actually
+ *  verified with the fake-compositor probe (an unset variant was never checked, so it is not assumed equally
+ *  safe). A caller (extraEnv) must still never be allowed to set either, to anything — headlessEnv() alone owns
+ *  them. */
+const PRIVATE_ONLY_DISPLAY_VARS = ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'];
+/** Kept for anything that still wants "every variable this module cares about" (the original shape, before
+ *  XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS became "private-but-present" instead of "absent"). */
+const DISPLAY_VARS = [...FORBIDDEN_DISPLAY_VARS, ...PRIVATE_ONLY_DISPLAY_VARS];
 
+/** `extraEnv` (a caller's own additions) may never set ANY of the four — including the two headlessEnv() itself
+ *  now sets, since letting a caller override those would defeat the point of owning them centrally. */
 function assertNoDisplayVars(env, label) {
   for (const k of DISPLAY_VARS) {
     if (env && Object.prototype.hasOwnProperty.call(env, k)) {
@@ -43,15 +78,48 @@ function assertNoDisplayVars(env, label) {
   }
 }
 
-/** Never DISPLAY/WAYLAND_DISPLAY/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS —
- *  those are exactly the ones a real desktop session sets, and exactly the
- *  ones that made `:1` look safe when it was not. */
+/** Defence in depth on the FINAL, built env (G3): DISPLAY/WAYLAND_DISPLAY must be absent, full stop.
+ *  XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS are now always PRESENT (headlessEnv sets them) — checked instead
+ *  against the one thing that actually matters: that they are rooted under this OS's own temp dir, i.e. the
+ *  private directory headlessEnv() itself just created, never a real runtime dir or bus address a regression
+ *  (or some other code path) might have let through. */
+function assertBuiltEnvIsPrivate(env, label) {
+  for (const k of FORBIDDEN_DISPLAY_VARS) {
+    if (env && Object.prototype.hasOwnProperty.call(env, k)) {
+      throw new Error(`t-2063: refusing to let ${k} reach a spawned process via ${label} — never fall back to a real display`);
+    }
+  }
+  const tmp = os.tmpdir();
+  const runtimeDir = env?.XDG_RUNTIME_DIR;
+  if (!runtimeDir || !runtimeDir.startsWith(tmp)) {
+    throw new Error(`t-2063: XDG_RUNTIME_DIR via ${label} is not a private temp dir (${JSON.stringify(runtimeDir)}) — refusing`);
+  }
+  const bus = env?.DBUS_SESSION_BUS_ADDRESS;
+  if (!bus || !bus.startsWith(`unix:path=${tmp}`)) {
+    throw new Error(`t-2063: DBUS_SESSION_BUS_ADDRESS via ${label} is not the private dead bus (${JSON.stringify(bus)}) — refusing`);
+  }
+}
+
+/** A fresh, private, empty XDG_RUNTIME_DIR (mode 0700, Jim's proven shape) and a DEAD DBUS_SESSION_BUS_ADDRESS
+ *  (a path nothing listens on, inside that same private dir) — one pair per call, never reused, never the
+ *  ambient one. */
+function privateRuntimeEnv() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-rt-'));
+  fs.chmodSync(dir, 0o700);
+  return { XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(dir, 'no-bus')}` };
+}
+
+/** DISPLAY/WAYLAND_DISPLAY: never, from anywhere. HOME/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS: always a
+ *  FRESH, private value (never the real ones) — Jim's proven env shape, not merely "whatever the ambient
+ *  session happens to leave out". PATH/LANG/LC_ALL/LC_CTYPE/TMPDIR: the real ones (locale/temp-dir plumbing
+ *  unrelated to the display concern; several fixtures and node-pty need a real TMPDIR/PATH to work at all). */
 function headlessEnv(extra = {}) {
   const env = {};
-  for (const k of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR']) {
+  for (const k of ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR']) {
     if (process.env[k]) env[k] = process.env[k];
   }
-  return { ...env, ...extra };
+  env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-home-'));
+  return { ...env, ...privateRuntimeEnv(), ...extra };
 }
 
 /** G2 (Kelly's review): `compositorSocketOf` returns `null` when it cannot prove isolation — the fd dir or
@@ -82,8 +150,34 @@ function checkNoCompositorSocket(child, out) {
 function spawnHeadless(bin, args, extraEnv = {}, spawnOpts = {}) {
   assertNoDisplayVars(extraEnv, 'extraEnv passed to spawnHeadless');
   const env = headlessEnv(extraEnv);
-  assertNoDisplayVars(env, 'the env spawnHeadless built');
+  assertBuiltEnvIsPrivate(env, 'the env spawnHeadless built');
   return spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], ...spawnOpts, env });
+}
+
+/** t-2063 (Jim): the shim that forces frame:false on every BrowserWindow a headless-launched CJS app creates —
+ *  the OTHER half of the crash fix below (a FRAMED window is the actual cause of Electron's PC=0x0 SIGSEGV
+ *  under headless Ozone, regardless of GPU flags). Loaded with Electron's own `-r` (Node's --require). */
+const HEADLESS_SHIM = path.join(__dirname, 't2063-headless-shim.cjs');
+
+/** t-2063 (Jim): a headless Electron launch needs these to boot a REAL, usable BrowserWindow rather than
+ *  crashing (see HEADLESS_SHIM) or running at a 1x1 viewport with no WebGL. SwiftShader is bundled in
+ *  node_modules/electron/dist already — nothing to install. Order matters for exactly one reason: `-r` is
+ *  Node's own flag and must precede the app's script path in argv, or it is read as an argument TO the script
+ *  instead of a Node flag — everything here is meant to go BEFORE `args`, never appended after it. */
+const HEADLESS_OZONE_FLAGS = ['--ozone-platform=headless', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ozone-override-screen-size=1280,800'];
+
+function withHeadlessElectronFlags(args) {
+  return [...HEADLESS_OZONE_FLAGS, '-r', HEADLESS_SHIM, ...args];
+}
+
+/** t-2063 (Jim): `spawnHeadless`, specialized for a REAL Electron/AppImage launch — the flags + shim above,
+ *  prepended (never appended: see `withHeadlessElectronFlags`). `spawnHeadless` itself stays generic on
+ *  purpose: the preflight's own unit tests (t2063-headless-preflight.test.cjs) target plain `node`, which
+ *  would reject these as "bad option", and `-r <shim>` would try to `require()` the shim as a real Electron
+ *  app, which plain node is not. Every REAL `.electron.test.cjs` file should use this, never `spawnHeadless`
+ *  directly, for its actual Electron/AppImage launch. */
+function spawnHeadlessElectron(bin, args, extraEnv = {}, spawnOpts = {}) {
+  return spawnHeadless(bin, withHeadlessElectronFlags(args), extraEnv, spawnOpts);
 }
 
 /** Spawns `bin` with `probeArgs` + `--ozone-platform=headless` under
@@ -100,9 +194,13 @@ function spawnHeadless(bin, args, extraEnv = {}, spawnOpts = {}) {
  *   - still running with no compositor socket AND `expectRunning: true`
  *     (a weaker fallback for a probe with no landmark string to watch for —
  *     prefer `readyPattern` when the real fixture has one).
+ *  `electron: true` (Jim's fix) probes the same way a REAL `.electron.test.cjs` file now launches —
+ *  withHeadlessElectronFlags, not just a trailing `--ozone-platform=headless` — so the preflight's verdict
+ *  actually predicts that launch. Default false: plain `node` (this file's own unit tests) would reject the
+ *  extra flags and `-r` would try to load the shim as a real Electron app.
  *  Always kills the probed process before returning. */
-async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = false, readyPattern = null } = {}) {
-  const child = spawnHeadless(bin, [...probeArgs, '--ozone-platform=headless']);
+async function headlessWorks(bin, probeArgs, { probeMs = 6000, expectRunning = false, readyPattern = null, electron = false } = {}) {
+  const child = spawnHeadless(bin, electron ? withHeadlessElectronFlags(probeArgs) : [...probeArgs, '--ozone-platform=headless']);
   let out = '';
   let readyResolve;
   const ready = new Promise((resolve) => { readyResolve = resolve; });
@@ -185,4 +283,4 @@ function resetHeadlessPreflightMemoForTests() {
   memo.clear();
 }
 
-module.exports = { headlessEnv, spawnHeadless, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars };
+module.exports = { headlessEnv, spawnHeadless, spawnHeadlessElectron, withHeadlessElectronFlags, HEADLESS_OZONE_FLAGS, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars };
