@@ -9439,6 +9439,9 @@ async function maybeMigrateAstralStore(
 const SCM_ASTRAL_DEFAULT_CARD = 'ask-scm-astral-default';
 
 async function astralDefaultPreflight(): Promise<void> {
+  // No hive, no board to put the card on. The check itself would still be honest, but there would
+  // be nowhere to say it, and `addTask` on a hive with no root is not a silent no-op.
+  if (!hive.enabled()) return;
   const cfg = readConfig();
   const mode: BackendMode = cfg.sourceControl?.mode ?? 'astral';
   const { opts } = scmSelectOptions(mode, process.cwd());
@@ -9462,15 +9465,27 @@ async function astralDefaultPreflight(): Promise<void> {
   });
   if (action.kind === 'none') return;
   if (action.kind === 'close') {
-    hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { status: 'done' }); // only ever OUR card id
-    try { hive.appendLog({ kind: 'scm', op: 'default-blocked', mode, cleared: true }); } catch { /* best-effort */ }
+    try {
+      hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { status: 'done' }); // only ever OUR card id
+      hive.appendLog({ kind: 'scm', op: 'default-blocked', mode, cleared: true });
+    } catch (e) { console.error('[scm] could not clear the astral-default card:', e); }
     return;
   }
   const message = scmAstralDefaultBlockedCard(mainT, { reason: reason as string });
   try { hive.appendLog({ kind: 'scm', op: 'default-blocked', mode, reason }); } catch { /* best-effort */ }
   console.error(`[scm] ${message.replace(/\n/g, ' ')}`);
   const title = mainT('mainUi.scmAstralDefaultBlockedHeader');
-  if (action.kind === 'update' && hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { title, description: message, status: 'blocked' })) return;
+  try {
+    if (action.kind === 'update' && hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { title, description: message, status: 'blocked' })) return;
+    writeAstralDefaultCard(title, message);
+  } catch (e) {
+    // The console line above already carried the whole message, so the human can still be told
+    // even when the board cannot take it.
+    console.error('[scm] could not write the astral-default card:', e);
+  }
+}
+
+function writeAstralDefaultCard(title: string, message: string): void {
   hive.addTask({
     id: SCM_ASTRAL_DEFAULT_CARD,
     title,
@@ -9758,7 +9773,10 @@ function bootstrapHiveServices(): HiveOpenGate {
   hive.startRouter();
   startEphemeralWorkerWatcher(); // poll HIVE_ROOT/spawn-requests → ephemeral workers
   startAstralIdleVerify(); // t-2062 S9: a full ASTRAL verify while the floor is idle
-  void astralDefaultPreflight(); // t-2062 S9: one card if the DEFAULT backend cannot run here
+  // t-2062 S9: one card if the DEFAULT backend cannot run here. Best-effort like every other
+  // step in this block: a preflight that cannot write its card must not take the start down,
+  // and an unhandled rejection from a `void`-ed async call would do exactly that.
+  void astralDefaultPreflight().catch((e) => console.error('[scm] astralDefaultPreflight:', e));
   // Phase 2: the loopback secret broker. Bind it BEFORE workers spawn so each spawn can
   // be granted a capability token + the broker URL in its env. Loopback-only, idempotent.
   void integrationBroker.start().then((r) => {

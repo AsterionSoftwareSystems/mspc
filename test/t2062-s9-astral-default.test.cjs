@@ -316,6 +316,20 @@ test('a problem that COMES BACK after someone closed the card opens it again', (
   );
 });
 
+test('the startup preflight cannot take the start down, and needs a hive to write to', () => {
+  // SOURCE CHECK, labelled. `astralDefaultPreflight` is async and called with `void` from the
+  // startup block, so a rejection would be an unhandled one at boot — the start failing because
+  // a DIAGNOSTIC could not be written. Every other step in that block is best-effort; this is too.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(src, /void astralDefaultPreflight\(\)\.catch\(/, 'the voided call has a catch');
+  assert.match(src, /if \(!hive\.enabled\(\)\) return;/, 'no hive, no board to put the card on');
+  // Both ledger writes are guarded, and the console line carries the whole message either way, so
+  // a board that cannot take the card still does not swallow what the human needs to read.
+  assert.match(src, /could not clear the astral-default card/);
+  assert.match(src, /could not write the astral-default card/);
+  assert.match(src, /console\.error\(`\[scm\] \$\{message\.replace/, 'the message is printed before any ledger write');
+});
+
 test('index.ts routes the banner through that decision and only ever touches its own card id', () => {
   // SOURCE CHECK, labelled: astralDefaultPreflight needs Electron, a hive and a config. The RULES
   // execute above; what is pinned here is that index.ts asks them and acts on all four answers.
