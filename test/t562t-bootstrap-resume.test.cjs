@@ -10,7 +10,7 @@
  * residual, because bootstrapHiveServices() cannot be imported outside electron.
  *
  * It can still be RUN, though. The body is plain JS (no TS-only syntax), so this file lifts it by
- * brace counting and evaluates it inside a closure holding the two module-scope flags, with all 22
+ * brace counting and evaluates it inside a closure holding the two module-scope flags, with all 25
  * of its dependencies injected as spies — t838's technique, widened from one block to the function.
  *
  * THE PREMISE IS THE IMPORTANT PART. The body's external identifiers are extracted and compared to
@@ -30,9 +30,10 @@ const INDEX = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.t
  *  two flags it owns are excluded — the flags live in the harness closure, like they live at module
  *  scope in index.ts. */
 const DEPS = [
-  'app', 'appIdentity', 'armAlwaysOnBeats', 'bootstrapPlan', 'closingTime', 'console', 'control',
-  'disconnectOrphanedAgents', 'ensureDefaultMissions', 'hive', 'hookServer', 'integrationBroker',
-  'legacyCfgDir', 'memory', 'process', 'readConfig', 'reflector', 'restoreDeliveryPauseInfo', 'startEphemeralWorkerWatcher',
+  'app', 'appIdentity', 'armAlwaysOnBeats', 'astralDefaultPreflight', 'bootstrapPlan', 'closingTime',
+  'console', 'control', 'disconnectOrphanedAgents', 'ensureDefaultMissions', 'hive', 'hookServer',
+  'integrationBroker', 'legacyCfgDir', 'memory', 'process', 'readConfig', 'reflector',
+  'restoreDeliveryPauseInfo', 'startAstralIdleVerify', 'startEphemeralWorkerWatcher',
   'startWebhookDoneObserver', 'syncContextTriggers', 'syncMissions', 'telemetry'
 ];
 
@@ -78,6 +79,10 @@ function launch({ enabled = true, throwAt = null } = {}) {
     app: { getVersion: () => '0.4.657', isPackaged: true, getAppPath: () => '/app' },
     appIdentity: { name: 'mspc', isolated: false },
     armAlwaysOnBeats: () => log('armAlwaysOnBeats'),
+    // t-2062 S9: both new steps are logged, so (e) proves a disabled hive starts neither the idle
+    // verify timer nor the default-backend preflight. The preflight is void-ed with a .catch in
+    // index.ts, so the fake must return a thenable or that call throws here for the wrong reason.
+    astralDefaultPreflight: () => { log('astralDefaultPreflight'); return Promise.resolve(); },
     bootstrapPlan: require('./load-ts.cjs')('src/main/hiveOpen.ts').bootstrapPlan,
     closingTime: { settleAfterRestart: () => { log('settleAfterRestart'); return []; } },
     console: { log: () => {}, error: () => {} },
@@ -105,6 +110,7 @@ function launch({ enabled = true, throwAt = null } = {}) {
     reflector: { start: () => log('reflector.start') },
     // t-951: no log line — it rides on replaceAutoDeliveryPauses' step and must not reorder the steps.
     restoreDeliveryPauseInfo: () => {},
+    startAstralIdleVerify: () => log('startAstralIdleVerify'),
     startEphemeralWorkerWatcher: () => log('startEphemeralWorkerWatcher'),
     startWebhookDoneObserver: () => log('startWebhookDoneObserver'),
     syncContextTriggers: () => log('syncContextTriggers'),
