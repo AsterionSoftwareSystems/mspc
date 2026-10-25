@@ -330,6 +330,166 @@ test('the startup preflight cannot take the start down, and needs a hive to writ
   assert.match(src, /console\.error\(`\[scm\] \$\{message\.replace/, 'the message is printed before any ledger write');
 });
 
+// ── the idle pass itself, LIFTED out of index.ts and RUN ────────────────────
+//
+// shouldIdleVerify and verifyOneStore are pure and are exercised above. What that does NOT prove
+// is that idleVerifyTick OBEYS them: that a refusal really skips the work, that the re-entrancy
+// flag is set and cleared, that the 6 h stamp lands on FINISH rather than on start, that a bad
+// outcome is logged loudly. index.ts cannot be imported under node:test, so this uses t562t's
+// technique: the body is plain JS (that is why openAstralStores is typed to return handles), so
+// it is lifted by brace counting and evaluated in a closure holding the two module-scope flags.
+//
+// THE PREMISE IS THE IMPORTANT PART, exactly as in t562t: the body's external identifiers are
+// compared to an expected set, so adding a dependency to idleVerifyTick fails LOUDLY here instead
+// of being quietly faked.
+const TICK_DEPS = ['IDLE_VERIFY_QUIET_MS', 'closingTime', 'console', 'hive', 'isFloorQuiet',
+  'openAstralStores', 'shouldIdleVerify', 'verifyOneStore'];
+
+function liftTick() {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const at = src.indexOf('async function idleVerifyTick(): Promise<void> {');
+  assert.ok(at > 0, 'idleVerifyTick is gone from src/main/index.ts');
+  let depth = 0;
+  let i = src.indexOf('{', at);
+  const from = i;
+  for (; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) break;
+  }
+  assert.ok(i < src.length, 'unbalanced braces lifting idleVerifyTick');
+  return src.slice(from + 1, i);
+}
+
+function tickRoots(body) {
+  const code = body
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
+    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
+  // Wider than t562t's extractor on purpose. Its regex only sees a name followed by `.` or `(`,
+  // which means a dependency PASSED AS A VALUE — `isFloorQuiet(IDLE_VERIFY_QUIET_MS)` — is
+  // invisible to it, and an invisible dependency is exactly what a premise test exists to stop.
+  // So: every identifier, minus the keywords, the locals this body declares, and the globals a
+  // `new Function` closure already has.
+  const roots = new Set();
+  const re = /(?<![.\w$])([A-Za-z_$][\w$]*)/g;
+  let m;
+  while ((m = re.exec(code))) roots.add(m[1]);
+  const KEYWORDS = ['if', 'else', 'return', 'try', 'catch', 'finally', 'for', 'of', 'in', 'while',
+    'const', 'let', 'var', 'await', 'async', 'function', 'typeof', 'new', 'void', 'true', 'false',
+    'null', 'undefined', 'this', 'throw', 'break', 'continue'];
+  const LOCALS = ['backends', 'decision', 'backend', 'outcome', 'startedAt', 'run',
+    'storesOpen', 'floorQuiet', 'running', 'closing', 'lastRunAt', 'now', 'kind', 'op', 'ms',
+    'idleVerifyRunning', 'idleVerifyLastAt'];
+  const GLOBALS = ['Date', 'JSON', 'Promise', 'Math', 'Object', 'Array', 'Error', 'Number',
+    'String', 'Boolean', 'Set', 'Map', 'Symbol'];
+  for (const name of [...KEYWORDS, ...LOCALS, ...GLOBALS]) roots.delete(name);
+  return [...roots].sort();
+}
+
+/** One simulated tick-er: the two module-scope flags live here, like they do in index.ts. */
+function ticker({ stores = 1, quiet = true, closing = false, verify = null } = {}) {
+  const logged = [];
+  const errors = [];
+  const handles = Array.from({ length: stores }, (_, i) => ({ astral: { id: `s${i}` } }));
+  const fakes = {
+    IDLE_VERIFY_QUIET_MS: IDLE.IDLE_VERIFY_QUIET_MS,
+    closingTime: { isActive: () => closing },
+    console: { error: (...a) => errors.push(a.join(' ')), log: () => {} },
+    hive: { appendLog: (e) => logged.push(e) },
+    isFloorQuiet: () => quiet,
+    openAstralStores: () => handles,
+    shouldIdleVerify: IDLE.shouldIdleVerify,
+    verifyOneStore: verify || (async () => ({ ok: true, checkpoints: 1 }))
+  };
+  // eslint-disable-next-line no-new-func
+  const make = new Function(...TICK_DEPS, `
+    let idleVerifyRunning = false;
+    let idleVerifyLastAt = 0;
+    return {
+      tick: async () => { ${liftTick()} },
+      flags: () => ({ running: idleVerifyRunning, lastAt: idleVerifyLastAt }),
+      setLastAt: (v) => { idleVerifyLastAt = v; }
+    };
+  `);
+  const inst = make(...TICK_DEPS.map((d) => fakes[d]));
+  return { ...inst, logged, errors };
+}
+
+test('(premise) the harness knows EVERY dependency of idleVerifyTick', () => {
+  assert.deepEqual(
+    tickRoots(liftTick()),
+    [...TICK_DEPS].sort(),
+    'idleVerifyTick gained or lost a dependency. Update TICK_DEPS and the fakes — a harness that ' +
+      'silently tolerates an unknown dependency reports green while faking something it has never ' +
+      'heard of. (t562t taught this card the lesson twice; this is it, applied here.)'
+  );
+});
+
+test('a quiet floor with a store open really does verify, and stamps the clock on FINISH', async () => {
+  // The verify records WHEN it ran, and the pass takes measurable time, so "stamped on finish"
+  // is a claim this can actually fail: stamp it at the start instead and lastAt lands BEFORE the
+  // last store was ever looked at. `>= before` alone would pass either way.
+  let lastVerifyAt = 0;
+  const slow = async () => {
+    await new Promise((r) => setTimeout(r, 15));
+    lastVerifyAt = Date.now();
+    return { ok: true, checkpoints: 1 };
+  };
+  const T = ticker({ stores: 2, verify: slow });
+  const before = Date.now();
+  await T.tick();
+  const f = T.flags();
+  assert.equal(f.running, false, 'the re-entrancy flag is cleared again');
+  assert.ok(f.lastAt >= before, 'the clock moved');
+  assert.ok(f.lastAt >= lastVerifyAt, 'the 6 h gap is stamped when the pass FINISHES, not when it starts');
+  assert.equal(T.logged.length, 2, 'one ledger line per STORE');
+  assert.deepEqual(T.logged.map((e) => [e.kind, e.op]), [['scm', 'idle-verify'], ['scm', 'idle-verify']]);
+  assert.ok(typeof T.logged[0].ms === 'number', 'and each line carries how long it took');
+});
+
+test('every refusal shouldIdleVerify can give really does skip the work', async () => {
+  for (const [name, opts] of [
+    ['no store open', { stores: 0 }],
+    ['the floor is not quiet', { quiet: false }],
+    ['closing time is running', { closing: true }]
+  ]) {
+    const T = ticker(opts);
+    await T.tick();
+    assert.equal(T.logged.length, 0, `${name}: nothing was verified`);
+    assert.equal(T.flags().lastAt, 0, `${name}: and a refusal does not move the 6 h clock`);
+  }
+});
+
+test('a store that reports a problem is logged AND said out loud, never only filed', async () => {
+  const T = ticker({ verify: async () => ({ ok: false, error: 'corrupt object' }) });
+  await T.tick();
+  assert.equal(T.logged.length, 1, 'the ledger still gets the line');
+  assert.equal(T.logged[0].ok, false);
+  assert.equal(T.errors.length, 1, 'and a human-visible line is printed');
+  assert.match(T.errors[0], /idle verify found a problem/);
+  assert.match(T.errors[0], /corrupt object/);
+});
+
+test('a throw inside the verify still clears the flag, so one bad pass cannot wedge the timer', async () => {
+  const T = ticker({ verify: async () => { throw new Error('store exploded'); } });
+  await assert.rejects(() => T.tick(), /store exploded/);
+  assert.equal(T.flags().running, false, 'the finally block clears it');
+  assert.ok(T.flags().lastAt > 0, 'and the clock is stamped, so a throwing store is not retried in a loop');
+});
+
+test('a ledger that refuses the line does not stop the remaining stores being verified', async () => {
+  const T = ticker({ stores: 3 });
+  let n = 0;
+  const inst = T;
+  // hive.appendLog throwing is the realistic failure: a full disk, a locked file.
+  const boom = ticker({ stores: 3 });
+  boom.logged.push = () => { n++; throw new Error('ledger full'); };
+  await boom.tick();
+  assert.equal(n, 3, 'all three stores were still visited');
+  assert.equal(inst.flags().running, false);
+});
+
 test('the shutdown really is wired: teardownAndQuit stops the timer and closes every handle', () => {
   // SOURCE CHECK, labelled, and in t-731's style because index.ts cannot run under node:test.
   // The BEHAVIOUR of closeAstralBackends executes above (tracked once, closed once, a throw does

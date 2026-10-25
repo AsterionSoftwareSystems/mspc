@@ -9381,7 +9381,7 @@ async function idleVerifyTick(): Promise<void> {
   const startedAt = Date.now();
   try {
     for (const backend of backends) {
-      const outcome = await verifyOneStore((backend as typeof backend & AstralHandle).astral);
+      const outcome = await verifyOneStore(backend.astral);
       try {
         hive.appendLog({ kind: 'scm', op: 'idle-verify', ...outcome, ms: Date.now() - startedAt });
       } catch { /* best-effort */ }

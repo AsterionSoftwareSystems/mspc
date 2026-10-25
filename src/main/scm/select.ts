@@ -150,15 +150,19 @@ export function openAstralBackends(): SourceControlBackend[] {
  * rather than being dropped: skipping it would mean never verifying it at all, and this function
  * exists to save duplicate work, not to decide what is worth verifying.
  */
-export function openAstralStores(): SourceControlBackend[] {
-  const byStore = new Map<string, SourceControlBackend>();
-  const unknown: SourceControlBackend[] = [];
+export function openAstralStores(): (SourceControlBackend & AstralHandle)[] {
+  // The whole reason this returns handles is so the caller can reach `.astral`, so it says so in
+  // the type instead of making every caller re-assert it. t-2062 S9: that also keeps the caller
+  // (`idleVerifyTick`) plain JS, which is what lets a test LIFT and RUN it rather than regex it.
+  const byStore = new Map<string, SourceControlBackend & AstralHandle>();
+  const unknown: (SourceControlBackend & AstralHandle)[] = [];
   for (const backend of openBackends) {
-    const dir = (backend as SourceControlBackend & { astral?: { storeDir?: unknown } }).astral?.storeDir;
+    const handle = backend as SourceControlBackend & AstralHandle & { astral?: { storeDir?: unknown } };
+    const dir = handle.astral?.storeDir;
     if (typeof dir === 'string' && dir) {
-      if (!byStore.has(dir)) byStore.set(dir, backend);
+      if (!byStore.has(dir)) byStore.set(dir, handle);
     } else {
-      unknown.push(backend);
+      unknown.push(handle);
     }
   }
   return [...byStore.values(), ...unknown];
