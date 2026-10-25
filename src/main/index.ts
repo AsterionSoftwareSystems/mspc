@@ -118,6 +118,7 @@ import {
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
 import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { planLeaseRollback, rollbackLeaseOnStore, leaseRollbackSummary, type RollbackableStore } from './scm/astralLeaseRollback';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import { bannerAction } from './scm/astralBannerDecision';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
@@ -3210,13 +3211,19 @@ function installAppMenu(): void {
     accelerator: 'CmdOrCtrl+Shift+N',
     click: () => { openFloor(); }
   };
+  // t-2062 S9 (god's D2): the documented way back to a build before 0.4.677. No accelerator —
+  // this is a deliberate, rare action, not something to hit by mistake next to Cmd+Shift+N.
+  const leaseRollbackItem = {
+    label: mainT('mainUi.menuAstralLeaseRollback'),
+    click: () => { void runAstralLeaseRollback().catch((e) => console.error('[scm] lease rollback:', e)); }
+  };
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac ? [{ role: 'appMenu' as const }] : []),
     {
       label: mainT('mainUi.menuFile'),
       submenu: isMac
-        ? [newFloorItem, { type: 'separator' as const }, { role: 'close' as const }]
-        : [newFloorItem, { type: 'separator' as const }, { role: 'quit' as const }]
+        ? [newFloorItem, leaseRollbackItem, { type: 'separator' as const }, { role: 'close' as const }]
+        : [newFloorItem, leaseRollbackItem, { type: 'separator' as const }, { role: 'quit' as const }]
     },
     // The Edit menu is spelled out rather than `{ role: 'editMenu' }` for one
     // reason: `registerAccelerator: false` on the clipboard items.
@@ -9560,6 +9567,55 @@ function noteAstralLeaseState(backend: object, mode: BackendMode): void {
     // The console line above already carried the whole message.
     console.error('[scm] could not write the astral-lease card:', e);
   }
+}
+
+/**
+ * t-2062 S9 (god's D2) — take PN-1 off every store this run armed, so a build before 0.4.677 can
+ * open them again. The human's rule is that migrations stay recoverable and read compatibility is
+ * kept; this is that rule for the lock lease.
+ *
+ * The rules and the refusals live in scm/astralLeaseRollback.ts and execute in a test. What is
+ * here is the moment (a menu item the human chooses), the confirmation, and the report.
+ */
+async function runAstralLeaseRollback(): Promise<void> {
+  const targets = openAstralStores().map((b) => ({
+    storeDir: typeof b.astral?.storeDir === 'string' ? b.astral.storeDir : '(unnamed store)',
+    lease: leaseState(b),
+    store: (b.astral ?? {}) as RollbackableStore
+  }));
+  const plan = planLeaseRollback(targets);
+  const doable = plan.filter((p): p is Extract<typeof p, { act: true }> => p.act);
+  if (doable.length === 0) {
+    const lines = leaseRollbackSummary(plan, []).lines;
+    await dialog.showMessageBox({
+      type: 'info',
+      message: mainT('mainUi.scmLeaseRollbackNothing'),
+      // The skipped list is the useful part when there is nothing to do: it says WHY.
+      detail: lines.join('\n') || undefined
+    });
+    return;
+  }
+  const confirm = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: [mainT('mainUi.scmLeaseRollbackConfirmGo'), mainT('mainUi.cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    message: mainT('mainUi.scmLeaseRollbackConfirmTitle'),
+    detail: mainT('mainUi.scmLeaseRollbackConfirmBody', { count: doable.length })
+  });
+  if (confirm.response !== 0) return;
+  const outcomes = [];
+  for (const entry of doable) outcomes.push(await rollbackLeaseOnStore(entry));
+  const summary = leaseRollbackSummary(plan, outcomes);
+  try {
+    hive.appendLog({ kind: 'scm', op: 'lock-lease-rollback', removed: summary.removed, failed: summary.failed, skipped: summary.skipped });
+  } catch { /* best-effort */ }
+  console.error('[scm] lock-lease rollback:', JSON.stringify(summary));
+  await dialog.showMessageBox({
+    type: summary.failed > 0 ? 'warning' : 'info',
+    message: mainT('mainUi.scmLeaseRollbackDoneTitle', { removed: summary.removed, total: doable.length }),
+    detail: summary.lines.join('\n')
+  });
 }
 
 function writeAstralDefaultCard(title: string, message: string): void {

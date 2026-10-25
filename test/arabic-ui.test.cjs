@@ -371,6 +371,11 @@ test('no Arabic string is left as its English source', () => {
     // invented — same three-key shape as the blocked-default card above.
     'mainUi.scmAstralLeaseDegradedHeader', 'mainUi.scmAstralLeaseDegradedDetail',
     'mainUi.scmAstralLeaseDegradedFix',
+    // t-2062 S9 (god's D2): the downgrade hatch — a File-menu item and its confirmation,
+    // declared here rather than invented.
+    'mainUi.menuAstralLeaseRollback', 'mainUi.scmLeaseRollbackConfirmTitle',
+    'mainUi.scmLeaseRollbackConfirmBody', 'mainUi.scmLeaseRollbackConfirmGo',
+    'mainUi.scmLeaseRollbackNothing', 'mainUi.scmLeaseRollbackDoneTitle',
     // t-2023: the quit dialog now names the workers closing time is NOT waiting for (it stopped
     // demanding an ACK from agents the human had silenced). The line and its four reason words
     // carry the English until a native speaker translates them — declared, not invented.

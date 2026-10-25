@@ -669,6 +669,101 @@ test("god's D1: 0.4.677 ships with the idle verify OFF, and the timer is never e
   assert.match(tick, /enabled: readConfig\(\)\.sourceControl\?\.idleVerify === true,/);
 });
 
+// ── god's D2: the way back to a build before 0.4.677 ───────────────────────
+
+const ROLL = loadTs('src/main/scm/astralLeaseRollback.ts');
+
+test('the hatch acts ONLY where this run armed the lease, and every refusal says why', () => {
+  const store = { rollbackMigration: async () => ({ removed: 'lockLease' }) };
+  const plan = ROLL.planLeaseRollback([
+    { storeDir: '/s/armed', lease: { ok: true }, store },
+    { storeDir: '/s/not-linux', lease: undefined, store },
+    { storeDir: '/s/arm-failed', lease: { ok: false, reason: 'another process is using this store' }, store },
+    { storeDir: '/s/old-build', lease: { ok: true }, store: {} }
+  ]);
+  assert.deepEqual(plan.map((p) => [p.storeDir, p.act]), [
+    ['/s/armed', true], ['/s/not-linux', false], ['/s/arm-failed', false], ['/s/old-build', false]
+  ]);
+  // The refusals matter more than the action: rollbackMigration() on a store WITHOUT the lease
+  // does not no-op, it rolls back the next thing (nativeWs, tree2, the journal, the schema). MSPC
+  // cannot read a store's feature list, so "I armed it myself" is the only safe evidence it has.
+  assert.match(plan[1].why, /never arms the lock lease/);
+  assert.match(plan[2].why, /could not arm the lease here \(another process is using this store\)/);
+  assert.match(plan[2].why, /astral migrate --rollback/, 'and it names the tool that can still do it');
+  assert.match(plan[3].why, /no rollbackMigration\(\)/);
+});
+
+test('one pass per STORE, however many handles are open on it', () => {
+  const store = { rollbackMigration: async () => ({ removed: 'lockLease' }) };
+  const plan = ROLL.planLeaseRollback([
+    { storeDir: '/s/one', lease: { ok: true }, store },
+    { storeDir: '/s/one', lease: { ok: true }, store },
+    { storeDir: '/s/two', lease: { ok: true }, store }
+  ]);
+  assert.deepEqual(plan.map((p) => p.storeDir), ['/s/one', '/s/two']);
+});
+
+test('a rollback that removes something OTHER than the lease is a failure, not a success', async () => {
+  // The real hazard of this hatch, executably. ASTRAL's rollback is staged: point it at a store
+  // without the lease and it undoes the next feature instead and says so. Counting that as done
+  // would report "removed the lease" for a store whose journal just went away.
+  const wrong = await ROLL.rollbackLeaseOnStore({
+    storeDir: '/s/x', store: { rollbackMigration: async () => ({ from: 3, to: 2 }) }
+  });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.error, /not the lock lease/);
+  assert.match(wrong.unexpected, /"from":3/);
+
+  const right = await ROLL.rollbackLeaseOnStore({
+    storeDir: '/s/y', store: { rollbackMigration: async () => ({ removed: 'lockLease' }) }
+  });
+  assert.deepEqual(right, { storeDir: '/s/y', ok: true });
+});
+
+test('a store that refuses the rollback does not stop the others, and the reason survives', async () => {
+  const boom = await ROLL.rollbackLeaseOnStore({
+    storeDir: '/s/busy',
+    store: { rollbackMigration: async () => { throw new Error('another ASTRAL process is using this store'); } }
+  });
+  assert.equal(boom.ok, false);
+  assert.match(boom.error, /another ASTRAL process is using this store/);
+  assert.ok(!('unexpected' in boom), 'a throw is not an unexpected RESULT');
+});
+
+test('the summary counts what happened and never reads as a bare "done"', () => {
+  const plan = [
+    { storeDir: '/s/a', act: true, store: {} },
+    { storeDir: '/s/b', act: true, store: {} },
+    { storeDir: '/s/skip', act: false, why: 'this build of astral-scm has no rollbackMigration()' }
+  ];
+  const summary = ROLL.leaseRollbackSummary(plan, [
+    { storeDir: '/s/a', ok: true },
+    { storeDir: '/s/b', ok: false, error: 'astral rolled something back, but not the lock lease', unexpected: '{"from":3,"to":2}' }
+  ]);
+  assert.deepEqual([summary.removed, summary.failed, summary.skipped], [1, 1, 1]);
+  assert.deepEqual(summary.lines, [
+    'removed: /s/a',
+    'FAILED: /s/b — astral rolled something back, but not the lock lease ({"from":3,"to":2})',
+    'skipped: /s/skip — this build of astral-scm has no rollbackMigration()'
+  ]);
+});
+
+test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {
+  // SOURCE CHECK, labelled: the menu needs Electron. god asked for "menu or CLI, documented" —
+  // an escape hatch nobody can reach is not one, so the REACHABILITY is pinned, not just the
+  // logic above it.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(src, /label: mainT\('mainUi\.menuAstralLeaseRollback'\)/);
+  assert.match(src, /\[newFloorItem, leaseRollbackItem, \{ type: 'separator' as const \}/);
+  const item = src.slice(src.indexOf('const leaseRollbackItem = {'), src.indexOf('const template: Electron.MenuItemConstructorOptions'));
+  assert.ok(!/accelerator/.test(item), 'no accelerator: this is rare and deliberate, not a hotkey');
+  const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
+  assert.match(run, /dialog\.showMessageBox\(\{\s*type: 'warning'/, 'it asks first');
+  assert.match(run, /if \(confirm\.response !== 0\) return;/, 'and Cancel really cancels');
+  assert.ok(run.indexOf('confirm.response') < run.indexOf('rollbackLeaseOnStore('), 'nothing is rolled back before the answer');
+  assert.match(run, /scmLeaseRollbackConfirmBody/, 'and the question states the cost of saying yes');
+});
+
 test('the shutdown really is wired: teardownAndQuit stops the timer and closes every handle', () => {
   // SOURCE CHECK, labelled, and in t-731's style because index.ts cannot run under node:test.
   // The BEHAVIOUR of closeAstralBackends executes above (tracked once, closed once, a throw does

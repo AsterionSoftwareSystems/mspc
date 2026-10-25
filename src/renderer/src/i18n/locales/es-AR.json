@@ -2495,7 +2495,13 @@
     "scmAstralDefaultBlockedFix": "Arreglá la copia de astral-scm que arma `npm run vendor:astral` (volvé a correrlo — un `npm install` o `npm ci` común después vuelve a dejar el stub sin avisar), o poné sourceControl.mode en \"git\" en config.json para trabajar con Git como siempre.",
     "scmAstralLeaseDegradedHeader": "El store ASTRAL de este piso está corriendo sin el lock lease de pid namespace",
     "scmAstralLeaseDegradedDetail": "Tu trabajo se sigue guardando normalmente. Lo que falta es PN-1: mientras el lease esté apagado, un binario de ASTRAL corriendo en otro pid namespace (un agente en sandbox, un contenedor) puede sacarle el lock del store a quien lo tenga tomado. Por qué no se pudo armar: {{reason}}",
-    "scmAstralLeaseDegradedFix": "Cerrá cualquier otro proceso que esté usando este store y reiniciá Munder Difflin — el armado se reintenta en cada arranque. Si sigue fallando, corré `astral verify` contra el store y mandá la salida junto con esta tarjeta."
+    "scmAstralLeaseDegradedFix": "Cerrá cualquier otro proceso que esté usando este store y reiniciá Munder Difflin — el armado se reintenta en cada arranque. Si sigue fallando, corré `astral verify` contra el store y mandá la salida junto con esta tarjeta.",
+    "menuAstralLeaseRollback": "Preparar los stores de ASTRAL para una versión anterior…",
+    "scmLeaseRollbackConfirmTitle": "¿Sacar el lock lease de pid namespace?",
+    "scmLeaseRollbackConfirmBody": "Munder Difflin 0.4.677 activa PN-1 (el lock lease de pid namespace) en cada store de ASTRAL que abre, y una versión anterior a la 0.4.677 va a rechazar un store que lo tenga. Esto lo saca de los {{count}} store(s) que esta corrida armó, así una versión anterior puede volver a abrirlos. No se revierte nada más y no se borra ningún trabajo. Apagarlo también saca la protección: mientras esté apagado, un binario de ASTRAL en otro pid namespace puede sacarle el lock del store a quien lo tenga tomado.",
+    "scmLeaseRollbackConfirmGo": "Sacar el lease",
+    "scmLeaseRollbackNothing": "No hay nada que hacer: esta corrida no armó el lock lease en ningún store abierto.",
+    "scmLeaseRollbackDoneTitle": "Lock lease sacado de {{removed}} de {{total}} store(s)"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

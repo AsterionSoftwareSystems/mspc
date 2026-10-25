@@ -81,6 +81,11 @@ export interface AstralHandle {
     close?: () => void;
     verify?: () => Promise<unknown>;
     enableLockLease?: () => Promise<{ features: string[] }>;
+    /** t-2062 S9 (god's D2): the downgrade hatch. STAGED on ASTRAL's side — it removes the newest
+     *  feature present and says which — so MSPC only ever calls it where it armed the lease
+     *  itself and can check the answer. See scm/astralLeaseRollback.ts. */
+    rollbackMigration?: () => Promise<unknown>;
+    storeDir?: unknown;
   };
 }
 

@@ -2495,7 +2495,13 @@
     "scmAstralDefaultBlockedFix": "Repair the vendored package (run `npm run vendor:astral` again — a plain `npm install` or `npm ci` after it silently puts the stub back), or set sourceControl.mode to \"git\" in config.json to work with Git as before.",
     "scmAstralLeaseDegradedHeader": "This floor's ASTRAL store is running without the pid-namespace lock lease",
     "scmAstralLeaseDegradedDetail": "Your work is being saved normally. What is missing is PN-1: while the lease is off, an ASTRAL binary running in a different pid namespace (a sandboxed agent, a container) can take the store lock from a live holder. Why it could not be armed: {{reason}}",
-    "scmAstralLeaseDegradedFix": "Close any other process using this store and restart Munder Difflin — arming is tried again on every start. If it keeps failing, run `astral verify` against the store and send the output with this card."
+    "scmAstralLeaseDegradedFix": "Close any other process using this store and restart Munder Difflin — arming is tried again on every start. If it keeps failing, run `astral verify` against the store and send the output with this card.",
+    "menuAstralLeaseRollback": "Prepare ASTRAL stores for an older version…",
+    "scmLeaseRollbackConfirmTitle": "Remove the pid-namespace lock lease?",
+    "scmLeaseRollbackConfirmBody": "Munder Difflin 0.4.677 turns on PN-1 (the pid-namespace lock lease) for every ASTRAL store it opens, and a version before 0.4.677 will refuse a store that has it. This removes it from the {{count}} store(s) this run armed, so an older version can open them again. Nothing else is rolled back and no work is deleted. Turning it off also removes the protection: while it is off, an ASTRAL binary in a different pid namespace can take the store lock from a live holder.",
+    "scmLeaseRollbackConfirmGo": "Remove the lease",
+    "scmLeaseRollbackNothing": "Nothing to do: this run has not armed the lock lease on any open store.",
+    "scmLeaseRollbackDoneTitle": "Lock lease removed from {{removed}} of {{total}} store(s)"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",
