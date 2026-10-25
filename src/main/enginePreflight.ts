@@ -183,12 +183,17 @@ export function brokenShimCard(
   return lines.join('\n');
 }
 
-/** t-2036 (god's W1 follow-up, from angela's review): `sourceControl.mode: 'astral'`
- *  was asked for EXPLICITLY, not defaulted into — unlike 'git'/'auto', which keep
+/** t-2036 (god's W1 follow-up, from angela's review): unlike 'git'/'auto', which keep
  *  the existing best-effort "fall back to the shared cwd" posture on any isolation
  *  failure, 'astral' failing (select() rejecting, or allocateWorkspace throwing
- *  afterward) fails the SPAWN closed instead of silently giving up the isolation
- *  the operator asked for. This is that card's text.
+ *  afterward) fails the SPAWN closed instead of silently giving up the isolation.
+ *  This is that card's text.
+ *
+ *  t-2062 S9: this used to read "was asked for EXPLICITLY, not defaulted into", which
+ *  is false from 0.4.677 — astral IS the default. The card text and the posture both
+ *  stand; only that reason is gone, and a reason that no longer holds is not left in
+ *  place to be read as one that does. The posture now rests on god's decision A (a
+ *  silent fall back to git would BE the Git-default 677 the human ruled out).
  *
  *  t-2042 (Kelly's N1): the generic fix line ("install ASTRAL, or switch mode to
  *  git/auto") is actively WRONG advice for the cwd-isn't-a-repo cause (t-2042's own

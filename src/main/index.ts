@@ -3657,11 +3657,18 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       } catch (e) {
         // t-2036 (god's W1, from angela's review): 'git'/'auto' keep the pre-existing
         // best-effort posture — a failure here falls back to the shared cwd rather
-        // than blocking the spawn. 'astral' was asked for EXPLICITLY (not a default),
-        // so failing all the way open to an UN-isolated shared cwd would silently
-        // give up exactly the guarantee the operator asked for. Fail the spawn
-        // closed instead, with an actionable card naming what's missing and how to
-        // fix it — never a bare, unexplained "spawn failed".
+        // than blocking the spawn. 'astral' fails the SPAWN closed instead, with an
+        // actionable card naming what's missing and how to fix it — never a bare,
+        // unexplained "spawn failed".
+        // t-2062 S9: the ORIGINAL justification for that asymmetry was "'astral' was
+        // asked for EXPLICITLY (not a default)". From 0.4.677 that is no longer true
+        // and the comment is not kept as if it were. The behaviour is unchanged on a
+        // new justification — god's decision A: failing open would put the floor on
+        // Git while reporting success, which IS the Git-default 677 the human ruled
+        // out, and would hide what the 677 performance gate exists to measure. What
+        // changed is the BLAST RADIUS, not the posture: a machine where ASTRAL cannot
+        // load now fails every spawn, so the floor also says it ONCE at startup
+        // (astralDefaultPreflight) instead of only per agent.
         if (mode === 'astral') {
           const reason = e instanceof Error ? e.message : String(e);
           if (opts.hive?.id) {
