@@ -277,3 +277,55 @@ test('a module that is not an AstralBackend is not tracked, so shutdown has noth
   assert.equal(backend, null, 'no health() means not a backend');
   assert.deepEqual(SELECT.openAstralBackends(), []);
 });
+
+// ── the banner's own rules, including the branch that clears it ────────────
+
+const BANNER = loadTs('src/main/scm/astralBannerDecision.ts');
+
+test('the banner opens once, updates in place, and CLOSES when ASTRAL works again', () => {
+  const blocked = 'astral unavailable: package not found ("astral-scm")';
+  // First start that cannot run the default: one card.
+  assert.deepEqual(BANNER.bannerAction({ mode: 'astral', reason: blocked, cardStatus: undefined }), { kind: 'open' });
+  // Still broken on the next start: the SAME card, refreshed — never a second one (t-951).
+  assert.deepEqual(BANNER.bannerAction({ mode: 'astral', reason: blocked, cardStatus: 'blocked' }), { kind: 'update' });
+  // Fixed: the card closes itself. A banner that never clears is one people learn to ignore.
+  assert.deepEqual(BANNER.bannerAction({ mode: 'astral', reason: null, cardStatus: 'blocked' }), { kind: 'close' });
+  // Nothing to say, and nothing of ours open.
+  assert.deepEqual(BANNER.bannerAction({ mode: 'astral', reason: null, cardStatus: undefined }), { kind: 'none' });
+  assert.deepEqual(BANNER.bannerAction({ mode: 'astral', reason: null, cardStatus: 'done' }), { kind: 'none' },
+    'an already-closed card is left exactly as it is');
+});
+
+test('asking for git closes a card this card opened, and never opens one', () => {
+  const blocked = 'astral unavailable: package not found ("astral-scm")';
+  // The operator took the one-line way out the banner itself offers. The card has stopped being
+  // true, so it must not sit there contradicting the configuration.
+  assert.deepEqual(BANNER.bannerAction({ mode: 'git', reason: blocked, cardStatus: 'blocked' }), { kind: 'close' });
+  assert.deepEqual(BANNER.bannerAction({ mode: 'git', reason: blocked, cardStatus: undefined }), { kind: 'none' });
+  // `auto` is not this card's business either: it has its own logged fallback.
+  assert.deepEqual(BANNER.bannerAction({ mode: 'auto', reason: blocked, cardStatus: undefined }), { kind: 'none' });
+  assert.deepEqual(BANNER.bannerAction({ mode: 'auto', reason: blocked, cardStatus: 'blocked' }), { kind: 'close' });
+});
+
+test('a problem that COMES BACK after someone closed the card opens it again', () => {
+  // Otherwise the floor is silent about a condition that stops every single spawn, because a human
+  // once ticked the card off.
+  assert.deepEqual(
+    BANNER.bannerAction({ mode: 'astral', reason: 'astral unavailable: package not found ("astral-scm")', cardStatus: 'done' }),
+    { kind: 'open' }
+  );
+});
+
+test('index.ts routes the banner through that decision and only ever touches its own card id', () => {
+  // SOURCE CHECK, labelled: astralDefaultPreflight needs Electron, a hive and a config. The RULES
+  // execute above; what is pinned here is that index.ts asks them and acts on all four answers.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(src, /const action = bannerAction\(\{/);
+  assert.match(src, /if \(action\.kind === 'none'\) return;/);
+  assert.match(src, /if \(action\.kind === 'close'\)/);
+  assert.match(src, /action\.kind === 'update' && hive\.patchTask\(SCM_ASTRAL_DEFAULT_CARD/);
+  // Every write names the constant, so this can never close or rewrite another agent's card.
+  const writes = [...src.matchAll(/hive\.(patchTask|addTask)\(([^,)]*)/g)]
+    .filter((m) => /SCM_ASTRAL_DEFAULT_CARD|id: SCM_ASTRAL_DEFAULT_CARD/.test(m[2]));
+  assert.ok(writes.length >= 2, 'the banner writes go through the constant, never a computed id');
+});

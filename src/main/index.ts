@@ -119,6 +119,7 @@ import {
 } from './git';
 import { selectBackend, closeAstralBackends, openAstralBackends, loadAstral, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
+import { bannerAction } from './scm/astralBannerDecision';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
 import { loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, type QuarantineEntry, type ConfirmDeleteResult } from './scm/astralQuarantine';
 import { maybeRecoverAstralAfterCrash } from './scm/astralCrashRecovery';
@@ -9452,16 +9453,24 @@ async function astralDefaultPreflight(): Promise<void> {
 
   const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; status?: unknown }> } | null;
   const existing = ledger?.tasks?.find((t) => t?.id === SCM_ASTRAL_DEFAULT_CARD);
-  if (!reason) {
-    // Fixed (or not our business any more): close the card we opened, never anyone else's.
-    if (existing && existing.status !== 'done') hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { status: 'done' });
+  // The rules live in scm/astralBannerDecision.ts as a pure function, so the branch that would
+  // otherwise never be exercised — closing the card when a later start CAN run ASTRAL — is tested.
+  const action = bannerAction({
+    mode,
+    reason,
+    cardStatus: typeof existing?.status === 'string' ? existing.status : undefined
+  });
+  if (action.kind === 'none') return;
+  if (action.kind === 'close') {
+    hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { status: 'done' }); // only ever OUR card id
+    try { hive.appendLog({ kind: 'scm', op: 'default-blocked', mode, cleared: true }); } catch { /* best-effort */ }
     return;
   }
-  const message = scmAstralDefaultBlockedCard(mainT, { reason });
+  const message = scmAstralDefaultBlockedCard(mainT, { reason: reason as string });
   try { hive.appendLog({ kind: 'scm', op: 'default-blocked', mode, reason }); } catch { /* best-effort */ }
   console.error(`[scm] ${message.replace(/\n/g, ' ')}`);
   const title = mainT('mainUi.scmAstralDefaultBlockedHeader');
-  if (existing && hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { title, description: message, status: 'blocked' })) return;
+  if (action.kind === 'update' && hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { title, description: message, status: 'blocked' })) return;
   hive.addTask({
     id: SCM_ASTRAL_DEFAULT_CARD,
     title,
