@@ -15,6 +15,15 @@ const { headlessEnv, headlessWorks, resetHeadlessPreflightMemoForTests, assertBu
 
 test.beforeEach(() => resetHeadlessPreflightMemoForTests());
 
+// t-2063 N3' (Kelly's review of c652abcb2): T2063_REQUIRE_HEADLESS=1 is harmless today (unset everywhere), but
+// CI/heavy setting it globally (N3's whole point) would make 5 of this file's OWN failure-path tests throw
+// instead of resolving {ok:false} as they expect -- they never asked for it, they inherited it from the
+// ambient env. Cleared before and restored after every test in this file, not just the ones that explicitly
+// set it themselves (those already save/restore their own copy, redundant with this but harmless).
+let savedRequireHeadless;
+test.beforeEach(() => { savedRequireHeadless = process.env.T2063_REQUIRE_HEADLESS; delete process.env.T2063_REQUIRE_HEADLESS; });
+test.afterEach(() => { if (savedRequireHeadless === undefined) delete process.env.T2063_REQUIRE_HEADLESS; else process.env.T2063_REQUIRE_HEADLESS = savedRequireHeadless; });
+
 test('t-2063: headlessEnv never carries DISPLAY/WAYLAND_DISPLAY, whatever process.env holds, and HOME/XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS are always fresh and private (Jim\'s proven recipe, not the real ones)', () => {
   const saved = { ...process.env };
   try {
