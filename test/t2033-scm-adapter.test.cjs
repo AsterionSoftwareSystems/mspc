@@ -392,16 +392,22 @@ test("t-2056: select('astral', …) with watchBinaryDir forwards { watchBinaryDi
   try {
     const url = astralFixturePath(dir);
     const { backend } = await selectBackend('astral', repo, { astralModule: url, watchBinaryDir: '/some/prebuilds/dir' });
-    assert.deepEqual(backend.constructorOpts, { watchBinaryDir: '/some/prebuilds/dir' });
+    assert.deepEqual(backend.constructorOpts, openOpts({ watchBinaryDir: '/some/prebuilds/dir' }));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
+
+/** t-2062 S9: from 0.4.677 MSPC also asks for the PN-1 lock lease on every store it opens, on
+ *  Linux (the option arms a NEW store; an existing one is armed by enableLockLease()). These
+ *  tests keep their point — the constructor gets an exact object, never undefined and never a
+ *  stray key — so the expectation gains that one key where it is real, and stays exact. */
+const openOpts = (extra = {}) => (process.platform === 'linux' ? { ...extra, lockLease: true } : { ...extra });
 
 test("t-2056: select('astral', …) with NO watchBinaryDir passes an EMPTY opts object — never undefined, never a stray key", () => withRepo(async (repo) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2056-fixture-nowatch-'));
   try {
     const url = astralFixturePath(dir);
     const { backend } = await selectBackend('astral', repo, { astralModule: url });
-    assert.deepEqual(backend.constructorOpts, {});
+    assert.deepEqual(backend.constructorOpts, openOpts());
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 
@@ -411,7 +417,7 @@ test("t-2056: select('auto', …) also forwards watchBinaryDir when it resolves 
     const url = astralFixturePath(dir);
     const { backend } = await selectBackend('auto', repo, { astralModule: url, watchBinaryDir: '/x/y/z' });
     assert.equal(backend.id, 'astral');
-    assert.deepEqual(backend.constructorOpts, { watchBinaryDir: '/x/y/z' });
+    assert.deepEqual(backend.constructorOpts, openOpts({ watchBinaryDir: '/x/y/z' }));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 
@@ -552,9 +558,15 @@ test("t-2033/t-2036 N1: select('astral', …) with a fixture whose health() THRO
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 
-// ── config.ts / hive.ts wiring: default stays 'git', optional fields exist ─────
+// ── config.ts / hive.ts wiring: the default backend, optional fields exist ────
 
-test('t-2033: HarnessConfig.sourceControl defaults to git (today\'s behaviour, unchanged)', () => {
+// t-2062 S9 CHANGED THIS DELIBERATELY. It read "defaults to git (today's behaviour, unchanged)"
+// from t-2033 until 0.4.677, when the human decided (2026-10-24, final): "677 ships with ASTRAL as
+// the default, not Git. There is no Git-default 677." Git is not gone — `mode: 'git'` still
+// selects it, and every git-backend test in this file still passes unchanged — but it is now the
+// backend you ASK for rather than the one you get. A future edit back to 'git' has to argue with
+// this test and with the comment in config.ts.
+test('t-2062: HarnessConfig.sourceControl defaults to ASTRAL (0.4.677 onward)', () => {
   // config.ts pulls app.getPath('userData') from electron; outside Electron that
   // resolve gives a path string, so seed the cache with a temp userData dir — same
   // stub harness-home.test.cjs uses.
@@ -567,7 +579,7 @@ test('t-2033: HarnessConfig.sourceControl defaults to git (today\'s behaviour, u
     const { readConfig } = loadTs('src/main/config.ts');
     // No config.json under this fresh userData dir → DEFAULTS path.
     const cfg = readConfig();
-    assert.deepEqual(cfg.sourceControl, { mode: 'git' });
+    assert.deepEqual(cfg.sourceControl, { mode: 'astral' });
   } finally {
     if (hadStub) require.cache[electron] = prevStub; else delete require.cache[electron];
     fs.rmSync(userData, { recursive: true, force: true });

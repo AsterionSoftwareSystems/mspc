@@ -200,6 +200,12 @@ function runIsolateBlockWithSucceedingBackend() {
   const maybeRecoverAstralAfterCrash = async (b, repoPath, storeDir) => {
     calls.push(['maybeRecoverAstralAfterCrash', b.id, repoPath, storeDir]);
   };
+  // t-2062 S9: the block gained a second once-per-store call beside the recovery one. This harness
+  // evals the REAL block with a fixed set of bindings, so a new call needs its own or the block
+  // dies at a ReferenceError — which reads, confusingly, as "allocateWorkspace stopped running".
+  const maybeMigrateAstralStore = async (b, storeDir) => {
+    calls.push(['maybeMigrateAstralStore', b.id, storeDir]);
+  };
   const worktreePaths = new Map();
   const scmWorkspaces = new Map();
   const hive = { registry: () => ({ agents: {} }), markDegraded: () => {} };
@@ -212,20 +218,27 @@ function runIsolateBlockWithSucceedingBackend() {
   const fn = new AsyncFunction(
     'opts', 'isRepo', 'readConfig', 'scmSelectOptions', 'selectBackend', 'randomUUID',
     'worktreePaths', 'scmWorkspaces', 'hive', 'mainT', 'scmAstralUnavailableCard', 'analytics', 'syncKeepAwake', 'provider', 'ScmNoRepoCwd',
-    'maybeRecoverAstralAfterCrash',
+    'maybeRecoverAstralAfterCrash', 'maybeMigrateAstralStore',
     `${BLOCK_SRC}\nreturn undefined;`
   );
   return fn(
     opts, isRepo, readConfig, scmSelectOptions, selectBackend, randomUUID,
     worktreePaths, scmWorkspaces, hive, mainT, scmAstralUnavailableCard, analytics, syncKeepAwake, 'claude', ScmNoRepoCwd,
-    maybeRecoverAstralAfterCrash
+    maybeRecoverAstralAfterCrash, maybeMigrateAstralStore
   ).then(() => ({ calls, opts, worktreePaths }));
 }
 
 test('t-2056: the real isolate block calls maybeRecoverAstralAfterCrash AFTER selectBackend and BEFORE allocateWorkspace, with (backend, origCwd, astralStoreDir)', async () => {
   const { calls } = await runIsolateBlockWithSucceedingBackend();
   const names = calls.map((c) => c[0]);
-  assert.deepEqual(names, ['selectBackend', 'maybeRecoverAstralAfterCrash', 'allocateWorkspace']);
+  // t-2062 S9 inserted the store migration between the recovery and the allocate, deliberately:
+  // both are once-per-store and both must happen before this process's first MUTATING call, which
+  // allocateWorkspace leads to. The order is the assertion, not an incidental.
+  assert.deepEqual(names,
+    ['selectBackend', 'maybeRecoverAstralAfterCrash', 'maybeMigrateAstralStore', 'allocateWorkspace']);
+  const migrateCall = calls.find((c) => c[0] === 'maybeMigrateAstralStore');
+  assert.equal(migrateCall[1], 'astral');
+  assert.equal(migrateCall[2], '/fake/astral-store', 'the store dir, same one the recovery gets');
   const recoverCall = calls.find((c) => c[0] === 'maybeRecoverAstralAfterCrash');
   assert.equal(recoverCall[1], 'astral');
   assert.equal(recoverCall[2], '/shared/cwd', 'repoPath passed must be origCwd — the UN-isolated shared cwd, not the eventual workspace path');
