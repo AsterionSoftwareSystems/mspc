@@ -241,7 +241,8 @@ test('an older astral-scm with no enableLockLease() says so instead of looking a
 
 test("a schema-1 store refuses the lease at open — that is the 676 -> 677 upgrade, not a broken store", async (t) => {
   // This is the exact ASTRAL behaviour the bug came from: enableLockLease throws BAD_ARGUMENT
-  // below schema 2 (src/astral.ts:309). loadAstral arms on the way in, and MSPC migrates AFTER
+  // below schema 2 (`enableLockLease` in ASTRAL's src/astral.ts, which throws BAD_ARGUMENT with
+  // "migrate it first"). loadAstral arms on the way in, and MSPC migrates AFTER
   // selectBackend, so on the upgrade run the first arm could never succeed.
   const mod = fakeAstralModule(t, `
     class AstralBackend {
