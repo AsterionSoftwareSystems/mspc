@@ -354,11 +354,19 @@ test('no Arabic string is left as its English source', () => {
   // must still BE the English, so the day a human translates one, the stale
   // check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // LANDING-REBASE MERGE (Oscar): the union of two cards' declared-English entries.
+    // Both sets are real: t-2085's picker/heartbeat strings and S9's astral-default
+    // banner are all still untranslated, and dropping either side would turn a declared
+    // gap into an undeclared one — which is the single thing these guards exist to catch.
     // t-2085 (#4, the t-2084 incident): the picker's "that folder has never been a config" warning
     // and the heartbeat line on the locked banner carry the English until a native speaker
     // translates them — declared, not invented.
     'hivePicker.notAHiveTitle', 'hivePicker.notAHiveBody', 'hivePicker.notAHiveOpenKnown',
     'hivePicker.notAHiveCreate', 'hivePicker.heldHeartbeat',
+    // t-2062 S9: the startup banner for a build that cannot run ASTRAL, now the default backend.
+    // Carries the English until a native speaker translates it — declared, not invented.
+    'mainUi.scmAstralDefaultBlockedHeader', 'mainUi.scmAstralDefaultBlockedDetail',
+    'mainUi.scmAstralDefaultBlockedFix',
     // t-2023: the quit dialog now names the workers closing time is NOT waiting for (it stopped
     // demanding an ACK from agents the human had silenced). The line and its four reason words
     // carry the English until a native speaker translates them — declared, not invented.

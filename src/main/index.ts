@@ -117,10 +117,12 @@ import {
   removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { selectBackend } from './scm/select';
+import { selectBackend, closeAstralBackends, openAstralBackends, loadAstral, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
 import { loadQuarantineHandle, listQuarantine, confirmDeleteQuarantine, type QuarantineEntry, type ConfirmDeleteResult } from './scm/astralQuarantine';
 import { maybeRecoverAstralAfterCrash } from './scm/astralCrashRecovery';
+import { migrateAstralStore, migrationLogEvent, type MigratableStore } from './scm/astralStoreMigrate';
 import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer, activitySecAgo } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
@@ -201,7 +203,7 @@ import { pastePayloadFor } from '../shared/providerAutomation';
 import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
-import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard } from './enginePreflight';
+import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard, scmAstralDefaultBlockedCard } from './enginePreflight';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
@@ -3640,6 +3642,10 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         // is actually needed; best-effort, never blocks or fails the spawn
         // (see astralCrashRecovery.ts).
         await maybeRecoverAstralAfterCrash(backend, origCwd, selectOpts.astralStoreDir ?? '', selectOpts.log);
+        // t-2062 S9: and the schema migration, explicitly, at the same moment — before this
+        // process's first MUTATING call, which is what would otherwise migrate the store as a
+        // side effect with its report going nowhere. Once per store per process.
+        await maybeMigrateAstralStore(backend, selectOpts.astralStoreDir ?? '', selectOpts.log ?? (() => {}));
         const ws = await backend.allocateWorkspace(
           { repoPath: origCwd, isolate: true, slug: seg },
           { opId: randomUUID(), agentId, actor: 'system' }
@@ -5400,6 +5406,7 @@ function teardownAndQuit(): void {
   try { clearContextTimers(); } catch (e) { console.error('[quit] clearContextTimers:', e); }
   try { stopWebhookDoneObserver(); } catch (e) { console.error('[quit] stopWebhookDoneObserver:', e); }
   try { stopEphemeralWorkerWatcher(); } catch (e) { console.error('[quit] stopWorkerWatcher:', e); }
+  try { stopAstralIdleVerify(); } catch (e) { console.error('[quit] stopAstralIdleVerify:', e); } // t-2062 S9
   try { integrationBroker.stop(); } catch (e) { console.error('[quit] broker.stop:', e); }
   try { hive.stopRouter(); } catch (e) { console.error('[quit] stopRouter:', e); }
   try { hive.flushCommitsSync(); } catch (e) { console.error('[quit] flushCommitsSync:', e); } // t-731 S1: what is still queued, before the lock is freed
@@ -5415,6 +5422,10 @@ function teardownAndQuit(): void {
   try { memory.stop(); } catch (e) { console.error('[quit] memory.stop:', e); }
   try { reflector.stop(); } catch (e) { console.error('[quit] reflector.stop:', e); }
   try { persist.close(); } catch (e) { console.error('[quit] persist.close:', e); }
+  // t-2062 S9: close every ASTRAL store this process opened — its watcher threads and its store
+  // lock. It sits with the other resource closers and above killAll, so the next opener finds the
+  // store free. Best-effort inside, like everything here: never aborts the quit.
+  try { closeAstralBackends((e) => hive.appendLog(e)); } catch (e) { console.error('[quit] closeAstralBackends:', e); }
   try { hive.stopAllProxyBridges(); } catch (e) { console.error('[quit] stopAllProxyBridges:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[quit] killAll:', e); }
   app.quit();
@@ -9345,6 +9356,133 @@ function stopEphemeralWorkerWatcher(): void {
   if (workerWatchTimer) { clearInterval(workerWatchTimer); workerWatchTimer = null; }
 }
 
+// ─── t-2062 S9: the full ASTRAL verify MSPC runs while the floor is idle ─────
+// The decision lives in scm/astralIdleVerify.ts as a pure function, so it is tested without an
+// Electron main; this is only the clock and the wiring. "Idle" is `isFloorQuiet`, main's own
+// quiet rule, not a second notion of idleness.
+let idleVerifyTimer: NodeJS.Timeout | null = null;
+let idleVerifyRunning = false;
+let idleVerifyLastAt: number | null = null;
+const IDLE_VERIFY_TICK_MS = 5 * 60_000;
+
+async function idleVerifyTick(): Promise<void> {
+  const backends = openAstralBackends();
+  const decision = shouldIdleVerify({
+    storesOpen: backends.length,
+    floorQuiet: isFloorQuiet(IDLE_VERIFY_QUIET_MS),
+    running: idleVerifyRunning,
+    closing: closingTime.isActive(),
+    lastRunAt: idleVerifyLastAt,
+    now: Date.now()
+  });
+  if (!decision.run) return;
+  idleVerifyRunning = true;
+  const startedAt = Date.now();
+  try {
+    for (const backend of backends) {
+      const outcome = await verifyOneStore((backend as typeof backend & AstralHandle).astral);
+      try {
+        hive.appendLog({ kind: 'scm', op: 'idle-verify', ...outcome, ms: Date.now() - startedAt });
+      } catch { /* best-effort */ }
+      // Corruption found by nobody's request is the whole point of this pass: say so loudly.
+      if (!outcome.ok) console.error('[scm] idle verify found a problem:', JSON.stringify(outcome));
+    }
+  } finally {
+    idleVerifyRunning = false;
+    // Stamped on FINISH, not on start: the gap is between passes, so a long pass cannot be
+    // followed immediately by the next one.
+    idleVerifyLastAt = Date.now();
+  }
+}
+
+/** t-2062 S9: the store migration, once per store per process (the same shape as
+ *  astralCrashRecovery's `attempted` map, and for the same reason: `migrate()` takes the store
+ *  lock even to answer "nothing to do"). Never throws. */
+const migratedStores = new Map<string, Promise<void>>();
+
+async function maybeMigrateAstralStore(
+  backend: { id?: string } & Partial<AstralHandle>,
+  astralStoreDir: string,
+  log: (event: Record<string, unknown>) => void
+): Promise<void> {
+  if (backend.id !== 'astral') return;
+  const cached = migratedStores.get(astralStoreDir);
+  if (cached) return cached;
+  const run = (async () => {
+    const outcome = await migrateAstralStore(backend.astral as MigratableStore | undefined);
+    const { event, speak } = migrationLogEvent(outcome);
+    try { log(event); } catch { /* best-effort */ }
+    if (speak) console.error('[scm] astral store migration:', JSON.stringify(event));
+  })();
+  migratedStores.set(astralStoreDir, run);
+  return run;
+}
+
+/**
+ * t-2062 S9 — the ONE startup banner, when ASTRAL is the default and this build cannot run it.
+ *
+ * god's decision A on this card: no silent fallback to git (the human ruled out a Git-default
+ * 677), so a build that cannot run ASTRAL fails closed per spawn. Without this, the human would
+ * learn that from N degraded agent cards for a condition that is neither any agent's fault nor
+ * fixable agent by agent. So the floor says it ONCE, on the ASK ME board — the surface the human
+ * already watches — under a STABLE card id, which is what makes it one card instead of one per
+ * start (the t-951 lesson: 158 cards for one cause).
+ *
+ * It checks only what is global: that the package loads and the store opens. It deliberately does
+ * NOT health-check a repo — repo compatibility is per repo and legitimately varies, and that is
+ * the per-spawn card's job.
+ *
+ * Clears itself: a later start that CAN run ASTRAL closes the card rather than leaving a
+ * resolved-looking warning on the board for ever.
+ */
+const SCM_ASTRAL_DEFAULT_CARD = 'ask-scm-astral-default';
+
+async function astralDefaultPreflight(): Promise<void> {
+  const cfg = readConfig();
+  const mode: BackendMode = cfg.sourceControl?.mode ?? 'astral';
+  const { opts } = scmSelectOptions(mode, process.cwd());
+  const astralModule = opts.astralModule ?? DEFAULT_ASTRAL_MODULE;
+  // Only the default is this card's business: an operator who asked for git is not blocked, and
+  // 'auto' has its own logged fallback.
+  const reason = mode !== 'astral'
+    ? null
+    : (await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.log))
+      ? null
+      : await astralUnavailableReason(astralModule);
+
+  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; status?: unknown }> } | null;
+  const existing = ledger?.tasks?.find((t) => t?.id === SCM_ASTRAL_DEFAULT_CARD);
+  if (!reason) {
+    // Fixed (or not our business any more): close the card we opened, never anyone else's.
+    if (existing && existing.status !== 'done') hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { status: 'done' });
+    return;
+  }
+  const message = scmAstralDefaultBlockedCard(mainT, { reason });
+  try { hive.appendLog({ kind: 'scm', op: 'default-blocked', mode, reason }); } catch { /* best-effort */ }
+  console.error(`[scm] ${message.replace(/\n/g, ' ')}`);
+  const title = mainT('mainUi.scmAstralDefaultBlockedHeader');
+  if (existing && hive.patchTask(SCM_ASTRAL_DEFAULT_CARD, { title, description: message, status: 'blocked' })) return;
+  hive.addTask({
+    id: SCM_ASTRAL_DEFAULT_CARD,
+    title,
+    description: message,
+    status: 'blocked',
+    dependsOn: [],
+    priority: 1,
+    createdAt: new Date().toISOString(),
+    humanQA: [{ q: message, askedAt: new Date().toISOString() }]
+  });
+}
+
+function startAstralIdleVerify(): void {
+  if (idleVerifyTimer) return;
+  idleVerifyTimer = setInterval(() => { void idleVerifyTick(); }, IDLE_VERIFY_TICK_MS);
+}
+
+function stopAstralIdleVerify(): void {
+  if (idleVerifyTimer) { clearInterval(idleVerifyTimer); idleVerifyTimer = null; }
+}
+
 /** Snapshot of one live ephemeral worker for the renderer Workers tab. */
 interface WorkerSnapshot {
   workerId: string;
@@ -9610,6 +9748,8 @@ function bootstrapHiveServices(): HiveOpenGate {
   try { const told = closingTime.settleAfterRestart(); if (told.length) console.log('[closing-time] new-shift note to', told.join(', ')); } catch (e) { console.error('[closing-time] settle:', e); }
   hive.startRouter();
   startEphemeralWorkerWatcher(); // poll HIVE_ROOT/spawn-requests → ephemeral workers
+  startAstralIdleVerify(); // t-2062 S9: a full ASTRAL verify while the floor is idle
+  void astralDefaultPreflight(); // t-2062 S9: one card if the DEFAULT backend cannot run here
   // Phase 2: the loopback secret broker. Bind it BEFORE workers spawn so each spawn can
   // be granted a capability token + the broker URL in its env. Loopback-only, idempotent.
   void integrationBroker.start().then((r) => {

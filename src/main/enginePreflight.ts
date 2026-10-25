@@ -207,6 +207,29 @@ export function scmAstralUnavailableCard(
   ].join('\n');
 }
 
+/**
+ * t-2062 S9 — the ONE startup banner for "ASTRAL is the default and it cannot run here".
+ *
+ * Distinct from `scmAstralUnavailableCard` above on purpose. That one is per spawn and per agent,
+ * and it was written when `astral` could only be asked for EXPLICITLY. Now that it is the default,
+ * the same breakage would open one card per agent for a condition that is neither the agent's
+ * fault nor fixable agent by agent — so the floor says it ONCE, names what failed, and gives the
+ * two ways out: repair the vendored package, or ask for git.
+ *
+ * Text only, no electron, so the exact wording is testable (god asked for it in the design note
+ * precisely so Jim and Kelly can simulate ASTRAL not loading and read what the human would read).
+ */
+export function scmAstralDefaultBlockedCard(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  input: { reason: string }
+): string {
+  return [
+    t('mainUi.scmAstralDefaultBlockedHeader'),
+    t('mainUi.scmAstralDefaultBlockedDetail', { reason: input.reason }),
+    t('mainUi.scmAstralDefaultBlockedFix')
+  ].join('\n');
+}
+
 /** The last maxLines non-empty lines of a dead PTY's merged output, ANSI-stripped,
  *  for the failed-start card. Empty/whitespace-only input → '' (the caller then
  *  omits the section rather than printing a dangling header). Line endings are

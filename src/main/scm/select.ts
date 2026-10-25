@@ -64,6 +64,78 @@ export interface SelectResult {
 
 export const DEFAULT_ASTRAL_MODULE = 'astral-scm';
 
+/**
+ * t-2062 S9 — every ASTRAL store MSPC opens, in one place.
+ *
+ * `loadAstral` below is the ONLY place this process constructs an AstralBackend: `selectBackend`
+ * and the quarantine dashboard both come through it. That makes it the honest home for the three
+ * things S9 asks of MSPC for every store, rather than three lists of call sites to keep in step:
+ * the PN-1 lock lease on Linux, the handle the shutdown needs to close, and the handle the idle
+ * verify runs against.
+ */
+export interface AstralHandle {
+  /** ASTRAL's own object — the adapter exposes it as `readonly astral`. Narrow on purpose: these
+   *  are the only members MSPC calls on it, and each is optional so a build of astral-scm that
+   *  predates one of them degrades instead of throwing. */
+  astral?: {
+    close?: () => void;
+    verify?: () => Promise<unknown>;
+    enableLockLease?: () => Promise<{ features: string[] }>;
+  };
+}
+
+/** Opened in this process and not yet closed. A Set, so the same backend tracked twice closes
+ *  once; cleared by `closeAstralBackends` so a second shutdown pass is a no-op. */
+const openBackends = new Set<SourceControlBackend>();
+
+/** PN-1 (t-2068) is OPT-IN: a store without the `lockLease` feature is unprotected against a
+ *  binary from another pid namespace. The option below only arms a NEW store, so an existing one
+ *  needs `enableLockLease()` — this is that call, best-effort.
+ *
+ *  Best-effort DELIBERATELY: `enableLockLease` throws on a system with no pid namespace, and can
+ *  refuse while another process is using the store. Letting that turn into "astral unavailable"
+ *  would trade a store that is merely unprotected for no source control at all, which is the worse
+ *  failure — but it is a real downgrade, so it is logged rather than swallowed. */
+async function armLockLease(
+  backend: SourceControlBackend,
+  log: (event: Record<string, unknown>) => void
+): Promise<void> {
+  if (process.platform !== 'linux') return;
+  const astral = (backend as SourceControlBackend & AstralHandle).astral;
+  if (typeof astral?.enableLockLease !== 'function') {
+    log({ kind: 'scm', op: 'lock-lease', ok: false, reason: 'this build of astral-scm has no enableLockLease()' });
+    return;
+  }
+  try {
+    const { features } = await astral.enableLockLease();
+    log({ kind: 'scm', op: 'lock-lease', ok: true, features });
+  } catch (e) {
+    log({ kind: 'scm', op: 'lock-lease', ok: false, reason: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** t-2062 S9: `Astral.close()` on shutdown, for every store this process opened. Never throws —
+ *  a shutdown that dies here would lose exactly what closing is for. Returns how many it closed. */
+export function closeAstralBackends(log?: (event: Record<string, unknown>) => void): number {
+  let closed = 0;
+  for (const backend of openBackends) {
+    const astral = (backend as SourceControlBackend & AstralHandle).astral;
+    try {
+      if (typeof astral?.close === 'function') { astral.close(); closed++; }
+    } catch (e) {
+      try { log?.({ kind: 'scm', op: 'close', ok: false, reason: e instanceof Error ? e.message : String(e) }); } catch { /* shutting down */ }
+    }
+  }
+  openBackends.clear();
+  try { log?.({ kind: 'scm', op: 'close', ok: true, closed }); } catch { /* shutting down */ }
+  return closed;
+}
+
+/** The stores open right now, for the idle verify (t-2062 S9) — a copy, never the live Set. */
+export function openAstralBackends(): SourceControlBackend[] {
+  return [...openBackends];
+}
+
 /** The shape the real `astral-scm` package exports: a class `AstralBackend`,
  *  constructed `new AstralBackend(storeDir?)`. Returns null on anything that
  *  doesn't look like that — a missing/incompatible package is "unavailable", not
@@ -81,7 +153,12 @@ export async function loadAstral(
   modulePath: string,
   storeDir: string | undefined,
   watchBinaryDir?: string,
-  coreBinaryDir?: string
+  // LANDING-REBASE MERGE (Oscar, 2026-11-02): main added `coreBinaryDir` (t-2096, the native core
+  // prebuilds) and S9 added `log` to this same signature. Both are kept: the two changes are
+  // independent and neither is a substitute for the other. `log` keeps its default, so no existing
+  // caller changes, and `coreBinaryDir` stays positional exactly as main has it.
+  coreBinaryDir?: string,
+  log: (event: Record<string, unknown>) => void = () => { /* no-op */ }
 ): Promise<SourceControlBackend | null> {
   let mod: unknown;
   try {
@@ -96,9 +173,22 @@ export async function loadAstral(
   if (!Ctor) return null;
   try {
     // Literal object, never a spread of caller input — see SelectOptions.watchBinaryDir.
-    const openOpts = { ...(watchBinaryDir ? { watchBinaryDir } : {}), ...(coreBinaryDir ? { coreBinaryDir } : {}) };
-    const backend = new (Ctor as new (storeDir?: string, opts?: { watchBinaryDir?: string; coreBinaryDir?: string }) => SourceControlBackend)(storeDir, openOpts);
-    return backend && typeof backend.health === 'function' ? backend : null;
+    // t-2062 S9: `lockLease` arms PN-1 on a NEW store on Linux; an EXISTING one is armed by
+    // `armLockLease` below, because the option only applies at creation.
+    // LANDING-REBASE MERGE: main's `coreBinaryDir` is forwarded here too (t-2096 ships the native
+    // core prebuilds, and a vendored copy that cannot find them loses the core silently). Same
+    // literal-object rule as before — never a spread of caller input.
+    const openOpts: { watchBinaryDir?: string; coreBinaryDir?: string; lockLease?: boolean } = {};
+    if (watchBinaryDir) openOpts.watchBinaryDir = watchBinaryDir;
+    if (coreBinaryDir) openOpts.coreBinaryDir = coreBinaryDir;
+    if (process.platform === 'linux') openOpts.lockLease = true;
+    const backend = new (Ctor as new (storeDir?: string, opts?: { watchBinaryDir?: string; coreBinaryDir?: string; lockLease?: boolean }) => SourceControlBackend)(storeDir, openOpts);
+    if (!backend || typeof backend.health !== 'function') return null;
+    // Tracked BEFORE the lease call: if arming throws its way out of every guard, the store is
+    // still open and the shutdown still has to close it.
+    openBackends.add(backend);
+    await armLockLease(backend, log);
+    return backend;
   } catch {
     return null;
   }
@@ -123,6 +213,15 @@ async function astralModuleLoadedButEmpty(modulePath: string): Promise<boolean> 
   }
   const exported = mod as { AstralBackend?: unknown; default?: unknown };
   return typeof exported.AstralBackend !== 'function' && typeof exported.default !== 'function';
+}
+
+/** Why `loadAstral` returned null, in the words the operator needs — ONE definition, because
+ *  t-2062 S9 added a second reader: the startup banner for a build that cannot run the DEFAULT
+ *  backend says the same thing `select` would have said per spawn. */
+export async function astralUnavailableReason(astralModule: string): Promise<string> {
+  return await astralModuleLoadedButEmpty(astralModule)
+    ? `astral unavailable: "${astralModule}" loaded but exports no AstralBackend — likely the vendor stub (did a plain "npm install"/"npm ci" revert "npm run vendor:astral"? re-run it)`
+    : `astral unavailable: package not found ("${astralModule}")`;
 }
 
 /** N1 (angela's t-2033 review, closed here): `astral.health()` is third-party code
@@ -154,11 +253,9 @@ export async function selectBackend(
   // 'astral' or 'auto': resolve + health-check astral exactly once, before the
   // caller does anything with the result — the backend is then fixed for the
   // whole workspace (§4.2: "never changes mid-flight").
-  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.coreBinaryDir);
+  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.coreBinaryDir, log);
   if (!astral) {
-    const reason = await astralModuleLoadedButEmpty(astralModule)
-      ? `astral unavailable: "${astralModule}" loaded but exports no AstralBackend — likely the vendor stub (did a plain "npm install"/"npm ci" revert "npm run vendor:astral"? re-run it)`
-      : `astral unavailable: package not found ("${astralModule}")`;
+    const reason = await astralUnavailableReason(astralModule);
     if (mode === 'astral') {
       const err = new ScmError('unavailable', reason, undefined, false);
       log({ kind: 'scm', op: 'select', backend: 'astral', mode, fallback: false, ok: false, code: err.code });

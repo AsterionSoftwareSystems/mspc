@@ -1,0 +1,279 @@
+'use strict';
+
+/**
+ * t-2062 S9 — ASTRAL becomes MSPC's default VCS (0.4.677), and the four things that must be true
+ * of EVERY store MSPC opens once it is the default.
+ *
+ * The human's decision (2026-10-24) is final and is quoted in config.ts: "677 ships with ASTRAL
+ * as the default, not Git. There is no Git-default 677." god's decision A on this card settles
+ * what a failure then means: fail CLOSED with ONE actionable banner, never a silent fallback to
+ * git — a build that quietly became git would BE the Git-default 677 the human ruled out, and
+ * would also hide exactly what the 677 performance gate exists to measure.
+ *
+ * What executes here: the pure decisions (idle verify, migration reporting), the banner text, and
+ * the lock-lease/close/track behaviour of `loadAstral` driven through a fake astral-scm module —
+ * a real one is not importable from a .cjs test, and a stub that lied about the interface would
+ * prove nothing (twice on t-2023 a no-op fake hid a product call). The fake records what MSPC
+ * asked it to do, which is the part under test.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const SELECT = loadTs('src/main/scm/select.ts');
+const IDLE = loadTs('src/main/scm/astralIdleVerify.ts');
+const MIG = loadTs('src/main/scm/astralStoreMigrate.ts');
+const PRE = loadTs('src/main/enginePreflight.ts');
+
+// ── the default itself ──────────────────────────────────────────────────────
+
+test('the shipped default is astral, and git is still a first-class choice', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/config.ts'), 'utf8');
+  assert.match(src, /sourceControl: \{ mode: 'astral' \}/, "0.4.677's default backend");
+  // SOURCE CHECK, labelled: the default is a literal in the config defaults, and config.ts pulls
+  // in electron. What it protects is the decision itself — a future edit back to 'git' has to be
+  // deliberate enough to change this line too.
+  const types = fs.readFileSync(path.join(__dirname, '..', 'src/main/scm/types.ts'), 'utf8');
+  assert.match(types, /BackendMode = 'git' \| 'astral' \| 'auto'/, 'git remains a mode you can ask for');
+});
+
+// ── the ONE startup banner (god's decision A) ───────────────────────────────
+
+test('the banner says what failed and the two ways out, and never mentions a silent fallback', () => {
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+  const t = (key, vars = {}) => {
+    const s = key.split('.').reduce((o, k) => o?.[k], en);
+    assert.ok(typeof s === 'string', `missing key ${key}`);
+    return s.replace(/\{\{(\w+)\}\}/g, (_, v) => String(vars[v] ?? `{{${v}}}`));
+  };
+  const text = PRE.scmAstralDefaultBlockedCard(t, { reason: 'astral unavailable: package not found ("astral-scm")' });
+  assert.match(text, /ASTRAL is this version's source control/);
+  assert.match(text, /No agent can start until this is fixed/, 'the consequence, stated plainly');
+  assert.match(text, /package not found \("astral-scm"\)/, 'the actual reason, not a generic one');
+  assert.match(text, /npm run vendor:astral/, 'way out 1: repair the vendored package');
+  assert.match(text, /sourceControl\.mode to "git"/, 'way out 2: ask for git');
+  // It must not promise what god ruled out.
+  assert.doesNotMatch(text, /automatically|fell back|falling back/i, 'there is no silent fallback to promise');
+});
+
+test('the banner reason comes from the SAME definition select uses, including the vendor-stub case', async () => {
+  // A CJS stub on purpose: load-ts compiles select.ts's dynamic `import()` down to `require()`,
+  // which cannot load an .mjs. That is this harness, not the product — real main is ESM and
+  // imports the real package. What is under test is the REASON for an empty module either way.
+  const stub = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 't2062-')), 'stub.cjs');
+  fs.writeFileSync(stub, 'module.exports = { nothing: 1 };\n');     // loads, exports no AstralBackend
+  const vendored = await SELECT.astralUnavailableReason(stub);
+  assert.match(vendored, /loaded but exports no AstralBackend/);
+  assert.match(vendored, /npm run vendor:astral/, 'names the step that silently reverts');
+  const missing = await SELECT.astralUnavailableReason('/nope/not/a/module.mjs');
+  assert.match(missing, /package not found/);
+});
+
+// ── the idle full verify ────────────────────────────────────────────────────
+
+test('shouldIdleVerify runs only on a quiet floor, and every refusal says why', () => {
+  const base = { storesOpen: 1, floorQuiet: true, running: false, closing: false, lastRunAt: null, now: 1_000_000 };
+  assert.deepEqual(IDLE.shouldIdleVerify(base), { run: true });
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, storesOpen: 0 }), { run: false, skip: 'no astral store open' });
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, running: true }), { run: false, skip: 'a verify is already running' });
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, closing: true }), { run: false, skip: 'closing time is running' });
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, floorQuiet: false }), { run: false, skip: 'the floor is not quiet' });
+  // The gap is measured from the END of the last pass, and a long-ago one does not block.
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, lastRunAt: base.now - 60_000 }),
+    { run: false, skip: 'the last verify was too recent' });
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, lastRunAt: base.now - IDLE.IDLE_VERIFY_MIN_GAP_MS - 1 }), { run: true });
+  // Order of precedence: a busy floor with no store open reports the store, which is the cheaper truth.
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, storesOpen: 0, floorQuiet: false }),
+    { run: false, skip: 'no astral store open' });
+});
+
+test('verifyOneStore reports corruption, a blocked purge, a throw — and "we did not look"', async () => {
+  assert.deepEqual(await IDLE.verifyOneStore({ verify: async () => ({ checkpoints: 9, objects: 120, corrupt: [] }) }),
+    { ok: true, checkpoints: 9, objects: 120, corrupt: [], healed: 0 });
+  const bad = await IDLE.verifyOneStore({ verify: async () => ({ corrupt: ['cp_1'], checkpoints: 1, objects: 2 }) });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.corrupt, ['cp_1']);
+  const blocked = await IDLE.verifyOneStore({ verify: async () => ({ corrupt: [], purgeBlocked: { code: 'X' } }) });
+  assert.equal(blocked.ok, false, 'a purge that cannot finish is not a clean store');
+  const healed = await IDLE.verifyOneStore({ verify: async () => ({ corrupt: [], healed: [{ oid: 'a' }, { oid: 'b' }] }) });
+  assert.equal(healed.ok, true, 'healed objects are good news, not a fault');
+  assert.equal(healed.healed, 2);
+  const threw = await IDLE.verifyOneStore({ verify: async () => { throw new Error('store locked'); } });
+  assert.deepEqual(threw, { ok: false, error: 'store locked' });
+  // The distinction that matters: a build that cannot be asked is NOT a clean store.
+  const absent = await IDLE.verifyOneStore({});
+  assert.equal(absent.ok, false);
+  assert.match(absent.error, /no verify\(\)/);
+});
+
+// ── the store migration MSPC now drives ─────────────────────────────────────
+
+test('migrateAstralStore: current, migrated, unsupported, failed — each distinguishable', async () => {
+  assert.deepEqual(await MIG.migrateAstralStore({ migrate: async () => undefined }), { kind: 'current' });
+  const out = await MIG.migrateAstralStore({
+    migrate: async () => ({ from: 1, to: 2, backup: '/store.bak', states: 42, refs: ['main'], unresolved: [] })
+  });
+  assert.deepEqual(out, { kind: 'migrated', from: 1, to: 2, backup: '/store.bak', states: 42, unresolved: 0 });
+  const unsupported = await MIG.migrateAstralStore({});
+  assert.equal(unsupported.kind, 'unsupported');
+  const failed = await MIG.migrateAstralStore({ migrate: async () => { throw new Error('busy'); } });
+  assert.deepEqual(failed, { kind: 'failed', error: 'busy' });
+});
+
+test('the migration report carries the BACKUP PATH, and unresolved records are spoken aloud', async () => {
+  // The one path a human needs if an upgrade goes wrong is ASTRAL's own pre-migration copy.
+  const migrated = await MIG.migrateAstralStore({
+    migrate: async () => ({ from: 1, to: 2, backup: '/var/astral.bak-2026', states: 7, unresolved: [{ kind: 'cp', id: 'c1', reason: 'repo gone' }] })
+  });
+  const { event, speak } = MIG.migrationLogEvent(migrated);
+  assert.equal(event.backup, '/var/astral.bak-2026');
+  assert.equal(event.unresolved, 1);
+  assert.equal(event.ok, true, 'unresolved records are a warning: nothing about them was changed');
+  assert.equal(speak, true, '"migrated, and 1 record could not be resolved" is a different sentence');
+  const clean = MIG.migrationLogEvent(await MIG.migrateAstralStore({ migrate: async () => ({ from: 1, to: 2, backup: '/b', states: 7, unresolved: [] }) }));
+  assert.equal(clean.speak, false);
+  assert.equal(MIG.migrationLogEvent({ kind: 'current' }).speak, false, 'the common case is silent');
+  assert.equal(MIG.migrationLogEvent({ kind: 'failed', error: 'x' }).speak, true);
+});
+
+// ── every store MSPC opens: the lock lease, the tracking, the close ─────────
+//
+// `loadAstral` is the ONLY place this process constructs an AstralBackend (selectBackend and the
+// quarantine dashboard both come through it), which is why S9's per-store duties live there
+// rather than in a list of call sites. These drive it with a fake astral-scm that RECORDS what
+// MSPC asked of it — the part under test is what MSPC does, not what ASTRAL does with it.
+
+/** A fake astral-scm on disk, in CJS so the transpiled dynamic import can require it. */
+function fakeAstralModule(t, body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2062-mod-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'fake-astral.cjs');
+  fs.writeFileSync(file, body);
+  return file;
+}
+
+const RECORDING_FAKE = `
+const calls = { ctor: [], enableLockLease: 0, close: 0, verify: 0 };
+class AstralBackend {
+  constructor(storeDir, opts) {
+    calls.ctor.push({ storeDir, opts });
+    this.id = 'astral';
+    this.astral = {
+      enableLockLease: async () => { calls.enableLockLease++; return { features: ['lockLease'] }; },
+      close: () => { calls.close++; },
+      verify: async () => { calls.verify++; return { checkpoints: 1, objects: 1, corrupt: [] }; }
+    };
+  }
+  async health() { return { ok: true }; }
+}
+module.exports = { AstralBackend, calls };
+`;
+
+const onLinux = (value, fn) => {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value, configurable: true });
+  return Promise.resolve(fn()).finally(() => Object.defineProperty(process, 'platform', real));
+};
+
+test('on Linux every store is opened with lockLease AND an existing one is armed explicitly', async (t) => {
+  const mod = fakeAstralModule(t, RECORDING_FAKE);
+  const events = [];
+  const backend = await onLinux('linux', () => SELECT.loadAstral(mod, '/tmp/store-a', undefined, (e) => events.push(e)));
+  t.after(() => SELECT.closeAstralBackends());
+  assert.ok(backend, 'the fake loaded');
+  const { calls } = require(mod);
+  // NEW stores: the option. PN-1 is opt-in, so without it a fresh store is unprotected.
+  assert.equal(calls.ctor[0].opts.lockLease, true);
+  // EXISTING stores: the option does nothing at all, so the call is the only way.
+  assert.equal(calls.enableLockLease, 1);
+  const lease = events.find((e) => e.op === 'lock-lease');
+  assert.deepEqual(lease, { kind: 'scm', op: 'lock-lease', ok: true, features: ['lockLease'] });
+});
+
+test('off Linux neither happens — lockLease is for systems with pid namespaces', async (t) => {
+  const mod = fakeAstralModule(t, RECORDING_FAKE);
+  const events = [];
+  const backend = await onLinux('win32', () => SELECT.loadAstral(mod, '/tmp/store-b', undefined, (e) => events.push(e)));
+  t.after(() => SELECT.closeAstralBackends());
+  assert.ok(backend);
+  const { calls } = require(mod);
+  assert.equal(calls.ctor[0].opts.lockLease, undefined, 'no option on a platform without pid namespaces');
+  assert.equal(calls.enableLockLease, 0);
+  assert.equal(events.find((e) => e.op === 'lock-lease'), undefined, 'and nothing to report');
+});
+
+test('a lease that cannot be armed logs the downgrade and still returns a usable backend', async (t) => {
+  const mod = fakeAstralModule(t, `
+    class AstralBackend {
+      constructor() { this.id = 'astral'; this.astral = { enableLockLease: async () => { throw new Error('another process is using this store'); } }; }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend };
+  `);
+  const events = [];
+  const backend = await onLinux('linux', () => SELECT.loadAstral(mod, '/tmp/store-c', undefined, (e) => events.push(e)));
+  t.after(() => SELECT.closeAstralBackends());
+  // The trade this makes on purpose: an UNPROTECTED store beats NO source control. But it is a
+  // real downgrade, so it must be in the log rather than swallowed.
+  assert.ok(backend, 'still usable');
+  assert.deepEqual(events.find((e) => e.op === 'lock-lease'),
+    { kind: 'scm', op: 'lock-lease', ok: false, reason: 'another process is using this store' });
+});
+
+test('an older astral-scm with no enableLockLease() says so instead of looking armed', async (t) => {
+  const mod = fakeAstralModule(t, `
+    class AstralBackend { constructor() { this.id = 'astral'; this.astral = {}; } async health() { return { ok: true }; } }
+    module.exports = { AstralBackend };
+  `);
+  const events = [];
+  await onLinux('linux', () => SELECT.loadAstral(mod, '/tmp/store-d', undefined, (e) => events.push(e)));
+  t.after(() => SELECT.closeAstralBackends());
+  assert.match(events.find((e) => e.op === 'lock-lease').reason, /no enableLockLease\(\)/);
+});
+
+test('every opened store is tracked and closed on shutdown, once, and the registry empties', async (t) => {
+  const mod = fakeAstralModule(t, RECORDING_FAKE);
+  await onLinux('linux', async () => {
+    await SELECT.loadAstral(mod, '/tmp/store-e', undefined, () => {});
+    await SELECT.loadAstral(mod, '/tmp/store-f', undefined, () => {});
+  });
+  assert.equal(SELECT.openAstralBackends().length, 2, 'both tracked');
+  const events = [];
+  assert.equal(SELECT.closeAstralBackends((e) => events.push(e)), 2, 'both closed');
+  const { calls } = require(mod);
+  assert.equal(calls.close, 2);
+  assert.deepEqual(SELECT.openAstralBackends(), [], 'and the registry is empty');
+  // A second shutdown pass closes nothing and does not throw: teardown runs more than once.
+  assert.equal(SELECT.closeAstralBackends((e) => events.push(e)), 0);
+  assert.equal(calls.close, 2, 'never closed twice');
+  assert.equal(events.filter((e) => e.op === 'close' && e.ok === true).length, 2);
+});
+
+test('a close that throws does not stop the others, and never takes the shutdown down', async (t) => {
+  const mod = fakeAstralModule(t, `
+    let n = 0;
+    class AstralBackend {
+      constructor() { this.id = 'astral'; const mine = n++; this.astral = { close: () => { if (mine === 0) throw new Error('watcher stuck'); module.exports.closed++; } }; }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend, closed: 0 };
+  `);
+  await SELECT.loadAstral(mod, '/tmp/store-g', undefined, () => {});
+  await SELECT.loadAstral(mod, '/tmp/store-h', undefined, () => {});
+  const events = [];
+  assert.doesNotThrow(() => SELECT.closeAstralBackends((e) => events.push(e)));
+  assert.equal(require(mod).closed, 1, 'the second store still closed');
+  assert.match(events.find((e) => e.op === 'close' && e.ok === false).reason, /watcher stuck/);
+  assert.deepEqual(SELECT.openAstralBackends(), [], 'cleared even so: a shutdown does not retry');
+});
+
+test('a module that is not an AstralBackend is not tracked, so shutdown has nothing to close', async (t) => {
+  const mod = fakeAstralModule(t, 'module.exports = { AstralBackend: function () { return { nope: true }; } };');
+  const backend = await SELECT.loadAstral(mod, '/tmp/store-i', undefined, () => {});
+  assert.equal(backend, null, 'no health() means not a backend');
+  assert.deepEqual(SELECT.openAstralBackends(), []);
+});

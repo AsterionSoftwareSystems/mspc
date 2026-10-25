@@ -582,7 +582,18 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // and one for the heartbeat age on the locked banner, which is what tells a frozen holder from a
   // recycled pid. +5, existing section. ar and zh-CN carry the ENGLISH for all five, declared by
   // name in the PENDING_HUMAN sets of arabic-ui and zh-cn-ui.
-  assert.equal(EN_KEYS.length, 2873, 'the key count is pinned so a silent gain or loss is visible');
+  // 2873 -> 2876 (t-2062 S9, ASTRAL becomes the default VCS): the ONE startup banner for a build
+  // that cannot run the default backend — `mainUi.scmAstralDefaultBlockedHeader`, `…Detail`
+  // ({{reason}}) and `…Fix` (repair the vendored package, or ask for git). Distinct from the
+  // per-spawn scmAstralUnavailable* card above it: that one is per agent and said "requested",
+  // which stopped being true the day astral became the default — 3 keys x 4 locales.
+  // LANDING-REBASE MERGE (Oscar): both provenance notes are kept, because each explains keys that
+  // are really there — this card's +3 landed on top of t-2085's +5, so the pin is 2873 + 3. The
+  // NUMBER is not arithmetic I trust: it is RE-DERIVED by the run in s9land.sh, which reports
+  // "PIN MOVED: a !== b" if this is wrong. I computed a pin by hand once on this very branch
+  // (2880 when the suite said 2881), which is why the rule is now "derived from a run or it is not
+  // a number".
+  assert.equal(EN_KEYS.length, 2876, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

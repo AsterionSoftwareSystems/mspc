@@ -2489,7 +2489,10 @@
     "scmAstralUnavailableHeader": "请求了 ASTRAL 后端，但它不可用 —— {{agent}} 未启动",
     "scmAstralUnavailableDetail": "{{reason}}",
     "scmAstralUnavailableFix": "请在配置的位置安装或构建 ASTRAL，或在 config.json 中将 sourceControl.mode 切换为 \"git\" 或 \"auto\"。",
-    "scmAstralUnavailableFixNoRepo": "在一个 Git 仓库中启动该代理，或在该文件夹中运行 `git init`——切换 sourceControl.mode 只会恢复共享、未隔离的工作目录。"
+    "scmAstralUnavailableFixNoRepo": "在一个 Git 仓库中启动该代理，或在该文件夹中运行 `git init`——切换 sourceControl.mode 只会恢复共享、未隔离的工作目录。",
+    "scmAstralDefaultBlockedHeader": "ASTRAL is this version's source control, and it cannot run here",
+    "scmAstralDefaultBlockedDetail": "No agent can start until this is fixed. What failed: {{reason}}",
+    "scmAstralDefaultBlockedFix": "Repair the vendored package (run `npm run vendor:astral` again — a plain `npm install` or `npm ci` after it silently puts the stub back), or set sourceControl.mode to \"git\" in config.json to work with Git as before."
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

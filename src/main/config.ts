@@ -659,7 +659,12 @@ const DEFAULTS: HarnessConfig = {
   // OFF / dark until enabled") — the true default contradicted it. Existing
   // installs keep their persisted value.
   knowledgeGraph: { enabled: false },
-  sourceControl: { mode: 'git' },
+  // t-2062 S9: ASTRAL is the default VCS from 0.4.677 (human decision 2026-10-24, final:
+  // "677 ships with ASTRAL as the default, not Git. There is no Git-default 677"). Git is not
+  // gone and is not a fallback — it stays a first-class backend, selected by asking for it
+  // (`sourceControl.mode: 'git'`). A build that cannot run ASTRAL says so and fails closed
+  // (god's decision A on this card); it never quietly becomes a Git-default 677.
+  sourceControl: { mode: 'astral' },
   // Card archiving (t-2004) — on by default, 7 days. Measured on the live hive
   // 2026-10-06: 595 cards / 2.10 MB becomes 451 / ~1.15 MB on the first run.
   taskArchiveEnabled: true,

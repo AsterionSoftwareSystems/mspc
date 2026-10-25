@@ -2489,7 +2489,10 @@
     "scmAstralUnavailableHeader": "تم طلب واجهة ASTRAL الخلفية لكنها غير متوفرة — لم يتم تشغيل {{agent}}",
     "scmAstralUnavailableDetail": "{{reason}}",
     "scmAstralUnavailableFix": "ثبّت أو ابنِ ASTRAL في المسار المُهيّأ، أو بدّل sourceControl.mode إلى \"git\" أو \"auto\" في config.json.",
-    "scmAstralUnavailableFixNoRepo": "شغّل الوكيل داخل مستودع Git، أو نفّذ `git init` في المجلد — تبديل sourceControl.mode سيعيد فقط المجلد الحالي المشترك وغير المعزول."
+    "scmAstralUnavailableFixNoRepo": "شغّل الوكيل داخل مستودع Git، أو نفّذ `git init` في المجلد — تبديل sourceControl.mode سيعيد فقط المجلد الحالي المشترك وغير المعزول.",
+    "scmAstralDefaultBlockedHeader": "ASTRAL is this version's source control, and it cannot run here",
+    "scmAstralDefaultBlockedDetail": "No agent can start until this is fixed. What failed: {{reason}}",
+    "scmAstralDefaultBlockedFix": "Repair the vendored package (run `npm run vendor:astral` again — a plain `npm install` or `npm ci` after it silently puts the stub back), or set sourceControl.mode to \"git\" in config.json to work with Git as before."
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

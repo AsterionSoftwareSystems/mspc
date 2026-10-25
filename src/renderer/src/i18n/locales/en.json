@@ -2489,7 +2489,10 @@
     "scmAstralUnavailableHeader": "ASTRAL backend requested but unavailable — {{agent}} was not started",
     "scmAstralUnavailableDetail": "{{reason}}",
     "scmAstralUnavailableFix": "Install or build ASTRAL at the configured location, or switch sourceControl.mode to \"git\" or \"auto\" in config.json.",
-    "scmAstralUnavailableFixNoRepo": "Start the agent in a Git repository, or run `git init` in the folder — switching sourceControl.mode would only bring back the shared, un-isolated cwd."
+    "scmAstralUnavailableFixNoRepo": "Start the agent in a Git repository, or run `git init` in the folder — switching sourceControl.mode would only bring back the shared, un-isolated cwd.",
+    "scmAstralDefaultBlockedHeader": "ASTRAL is this version's source control, and it cannot run here",
+    "scmAstralDefaultBlockedDetail": "No agent can start until this is fixed. What failed: {{reason}}",
+    "scmAstralDefaultBlockedFix": "Repair the vendored package (run `npm run vendor:astral` again — a plain `npm install` or `npm ci` after it silently puts the stub back), or set sourceControl.mode to \"git\" in config.json to work with Git as before."
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",
