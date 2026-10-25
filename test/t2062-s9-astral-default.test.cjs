@@ -330,6 +330,33 @@ test('the startup preflight cannot take the start down, and needs a hive to writ
   assert.match(src, /console\.error\(`\[scm\] \$\{message\.replace/, 'the message is printed before any ledger write');
 });
 
+test('the shutdown really is wired: teardownAndQuit stops the timer and closes every handle', () => {
+  // SOURCE CHECK, labelled, and in t-731's style because index.ts cannot run under node:test.
+  // The BEHAVIOUR of closeAstralBackends executes above (tracked once, closed once, a throw does
+  // not stop the others). What no executable test could reach is whether teardownAndQuit still
+  // CALLS it: delete that one line and every other test in this file stays green while
+  // `Astral.close()` on shutdown — one of the four things this card promises — silently stops
+  // happening. That is the gap this pins.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const from = src.indexOf('function teardownAndQuit(): void {');
+  const to = src.indexOf("ipcMain.handle('app:confirmClose'");
+  assert.ok(from > 0 && to > from, 'teardownAndQuit is gone from index.ts, or moved past its old end anchor');
+  const body = src.slice(from, to);
+
+  const stop = body.indexOf('stopAstralIdleVerify()');
+  const close = body.indexOf('closeAstralBackends(');
+  const persist = body.indexOf('persist.close()');
+  assert.ok(stop > 0, 'teardownAndQuit stops the idle-verify timer');
+  assert.ok(close > 0, 'teardownAndQuit closes every ASTRAL handle');
+  // Order is the point, not decoration: a verify must not be STARTED while we are tearing down,
+  // and the handles close AFTER persist.close() so nothing still wants to write when they go.
+  assert.ok(stop < close, 'the timer stops before the handles close');
+  assert.ok(persist > 0 && persist < close, 'the handles close after persist.close(), not before');
+  // Best-effort like every other teardown step: a dying store must not abort the quit.
+  assert.match(body, /try \{ closeAstralBackends\(\(e\) => hive\.appendLog\(e\)\); \} catch/);
+  assert.match(body, /try \{ stopAstralIdleVerify\(\); \} catch/);
+});
+
 test('index.ts routes the banner through that decision and only ever touches its own card id', () => {
   // SOURCE CHECK, labelled: astralDefaultPreflight needs Electron, a hive and a config. The RULES
   // execute above; what is pinned here is that index.ts asks them and acts on all four answers.
