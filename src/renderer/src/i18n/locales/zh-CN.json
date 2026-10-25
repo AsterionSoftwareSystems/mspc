@@ -2368,7 +2368,8 @@
     "closingSteer": "an old closing-time order is still queued for it",
     "closingInbox": "a closing-time message is still in its inbox",
     "closingNoNewShift": "it got a closing time and never the new-shift note",
-    "terminalBlocked": "its terminal is showing a menu and cannot take input"
+    "terminalBlocked": "its terminal is showing a menu and cannot take input",
+    "deliveryHeld": "a message has sat unsent on its prompt for several minutes"
   },
   "stapler": {
     "face": "订书机",

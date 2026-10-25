@@ -8,7 +8,16 @@ import { isWedged, type BlockedState } from '../shared/deliveryBackoff';
 /** Halted and silent for longer than this = the stop never finished. */
 export const STUCK_SILENT_MS = 60_000;
 
-export type StuckSignal = 'haltedSilent' | 'cwdMissing' | 'terminalBlocked' | 'closingSteer' | 'closingInbox' | 'closingNoNewShift';
+/** t-2077: an unsubmitted-nudge/Enter-retry hold (workerWake's unsubmittedAt) older than this
+ *  counts as stuck. retryUnsubmittedEnter's own backoff is 10s/30s/1m/2m then every 2m forever
+ *  (t-2021 — the human's own call: no stuck card, no human intervention, just keep pressing
+ *  Enter) — this threshold is well past that first cycle, so it never flags a hold still
+ *  inside its own normal early retries, only one that has settled into the long tail with
+ *  nothing resolving it. Matches WORKER_WAKE_HITL_REARM_MS's existing 5-minute grace in the
+ *  same file this reads from, rather than inventing a new number. */
+export const DELIVERY_HELD_STUCK_MS = 5 * 60_000;
+
+export type StuckSignal = 'haltedSilent' | 'cwdMissing' | 'terminalBlocked' | 'deliveryHeld' | 'closingSteer' | 'closingInbox' | 'closingNoNewShift';
 
 export interface StuckFacts {
   agentId: string;
@@ -23,6 +32,8 @@ export interface StuckFacts {
   cwdExists: boolean | null;
   /** t-653: the agent's screen has been REFUSING delivery (a dialog, not a prompt), or null. */
   terminalBlocked: BlockedState | null;
+  /** t-2077: when the agent's current unsubmitted/enter-retry hold started (0 = not held). */
+  unsubmittedSince: number;
   closingActive: boolean;
   steers: string[];
   inboxSubjects: string[];
@@ -50,6 +61,12 @@ export function stuckSignals(f: StuckFacts): StuckSignal[] {
   // signals before acting, so without this its resend answered "no stuck signal" about the one
   // genuinely wedged agent on the floor.
   if (isWedged(f.terminalBlocked, f.now)) out.push('terminalBlocked');
+  // t-2077: an unsubmitted nudge or a stalled Enter-retry held the agent's whole queue for
+  // hours on 0.4.676 with NO stuck signal at all — UNSTICK's resend answered "no stuck
+  // signal" every time, so restart (which only runs after a successful resend) was
+  // unreachable too. This is god-initiated only (UNSTICK still has to be called): it does
+  // not touch the retry loop itself, which keeps running exactly as t-2021 decided.
+  if (f.unsubmittedSince > 0 && f.now - f.unsubmittedSince > DELIVERY_HELD_STUCK_MS) out.push('deliveryHeld');
   // While a closing time IS active its order is current, not old.
   if (!f.closingActive) {
     if (f.steers.some(isClosingOrder)) out.push('closingSteer');
@@ -78,6 +95,8 @@ export interface StuckDeps {
   inboxSubjects: (agentId: string) => string[];
   /** t-653: the agent's delivery back-off state (main's watchdog owns it). */
   terminalBlocked: (agentId: string) => BlockedState | null;
+  /** t-2077: workerWake's unsubmittedSince (main's watchdog owns it, same as terminalBlocked). */
+  unsubmittedSince: (agentId: string) => number;
   marker: () => ClosingMarker | null;
 }
 export function stuckFactsFor(agentId: string, d: StuckDeps): StuckFacts {
@@ -92,6 +111,7 @@ export function stuckFactsFor(agentId: string, d: StuckDeps): StuckFacts {
     lastOutputAt: d.lastOutputAt(agentId),
     cwdExists: cwd ? d.exists(d.expand(cwd)) : null,
     terminalBlocked: d.terminalBlocked(agentId),
+    unsubmittedSince: d.unsubmittedSince(agentId),
     closingActive: d.closingActive(),
     steers: d.steers(agentId),
     inboxSubjects: d.inboxSubjects(agentId),

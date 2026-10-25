@@ -4135,6 +4135,7 @@ function agentStuckSignals(agentId: string): string[] {
       return pty ? pty.lastOutputAt : null;
     },
     terminalBlocked: (id) => workerWake.blockedState(id), // t-653: UNSTICK reads the wedge too
+    unsubmittedSince: (id) => workerWake.unsubmittedSince(id), // t-2077: UNSTICK reads the hold too
     closingActive: () => closingTime.isActive(),
     steers: (id) => control.peekSteers(id),
     inboxSubjects: (id) => hive.inbox(id).map((m) => String(m.subject ?? '')),

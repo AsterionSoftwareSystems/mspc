@@ -172,6 +172,16 @@ export class WorkerWakeWatchdog {
     return this.lastPromptSubmitAt.get(agentId) ?? 0;
   }
 
+  /** t-2077: when this agent's CURRENT unsubmitted/enter-retry hold started (0 = not held).
+   *  Read-only -- stuckAgent.ts uses it to flag a hold old enough that god's UNSTICK should be
+   *  able to act on it (god went deaf ~4h on 0.4.676 behind one of these with no stuck signal
+   *  at all: resend answered noop, so restart was unreachable too). The hold's own lifecycle
+   *  (set by noteUnsubmitted, cleared by a submit-evidence hook or settleUnverifiedHold) is
+   *  unchanged; this just exposes its start time. */
+  unsubmittedSince(agentId: string): number {
+    return this.unsubmittedAt.get(agentId) ?? 0;
+  }
+
   /** t-591b: a nudge's Enter did not submit; its text is still on the prompt.
    *  t-896: also the start of a bounded hold on a plain 'unverified' outcome (no hook, no
    *  screen shape to trust) — same field, same screenReady gate, so a provider with no
