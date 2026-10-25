@@ -9376,6 +9376,7 @@ const IDLE_VERIFY_TICK_MS = 5 * 60_000;
 async function idleVerifyTick(): Promise<void> {
   const backends = openAstralStores(); // t-2062 S9: one pass per STORE, not per handle
   const decision = shouldIdleVerify({
+    enabled: readConfig().sourceControl?.idleVerify === true,
     storesOpen: backends.length,
     floorQuiet: isFloorQuiet(IDLE_VERIFY_QUIET_MS),
     running: idleVerifyRunning,
@@ -9576,6 +9577,11 @@ function writeAstralDefaultCard(title: string, message: string): void {
 
 function startAstralIdleVerify(): void {
   if (idleVerifyTimer) return;
+  // t-2062 S9 (god's D1): OFF for 0.4.677. The tick would refuse on its own — `shouldIdleVerify`
+  // names the reason — but an interval that exists only to say no every minute is a timer the
+  // floor pays for and a line in every log. Opting in needs a restart, which is the honest cost
+  // of a feature that can hold the main thread.
+  if (readConfig().sourceControl?.idleVerify !== true) return;
   idleVerifyTimer = setInterval(() => { void idleVerifyTick(); }, IDLE_VERIFY_TICK_MS);
 }
 

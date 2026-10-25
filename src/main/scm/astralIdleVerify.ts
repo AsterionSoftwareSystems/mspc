@@ -26,6 +26,10 @@ export const IDLE_VERIFY_QUIET_MS = 15 * 60_000;
 export const IDLE_VERIFY_MIN_GAP_MS = 6 * 60 * 60_000;
 
 export interface IdleVerifyFacts {
+  /** `sourceControl.idleVerify`. OFF in 0.4.677 (god's D1): the pass blocks Electron's main
+   *  thread for its whole duration, because ASTRAL's `verifyAll` is synchronous and astral-scm
+   *  runs in-process. First fact checked, so the refusal is cheap and unambiguous. */
+  enabled: boolean;
   /** ASTRAL stores open in this process right now. Zero = nothing to verify. */
   storesOpen: number;
   /** `isFloorQuiet(IDLE_VERIFY_QUIET_MS)`. */
@@ -45,6 +49,7 @@ export type IdleVerifyDecision = { run: true } | { run: false; skip: string };
 /** Whether to start a full verify now. Every `false` names its reason, so a pass that never runs
  *  can be explained from the log instead of guessed at. */
 export function shouldIdleVerify(f: IdleVerifyFacts): IdleVerifyDecision {
+  if (!f.enabled) return { run: false, skip: 'the idle verify is off' };
   if (f.storesOpen === 0) return { run: false, skip: 'no astral store open' };
   if (f.running) return { run: false, skip: 'a verify is already running' };
   if (f.closing) return { run: false, skip: 'closing time is running' };

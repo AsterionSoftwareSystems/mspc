@@ -76,8 +76,14 @@ test('the banner reason comes from the SAME definition select uses, including th
 // ── the idle full verify ────────────────────────────────────────────────────
 
 test('shouldIdleVerify runs only on a quiet floor, and every refusal says why', () => {
-  const base = { storesOpen: 1, floorQuiet: true, running: false, closing: false, lastRunAt: null, now: 1_000_000 };
+  const base = { enabled: true, storesOpen: 1, floorQuiet: true, running: false, closing: false, lastRunAt: null, now: 1_000_000 };
   assert.deepEqual(IDLE.shouldIdleVerify(base), { run: true });
+  // god's D1 for 0.4.677: OFF, and it is the FIRST refusal — ahead of "no store open", because
+  // "we chose not to" is a different fact from "there was nothing to do" and the ledger should
+  // not have to guess which one it is reading.
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, enabled: false }), { run: false, skip: 'the idle verify is off' });
+  assert.deepEqual(IDLE.shouldIdleVerify({ ...base, enabled: false, storesOpen: 0 }),
+    { run: false, skip: 'the idle verify is off' }, 'off wins over every other reason');
   assert.deepEqual(IDLE.shouldIdleVerify({ ...base, storesOpen: 0 }), { run: false, skip: 'no astral store open' });
   assert.deepEqual(IDLE.shouldIdleVerify({ ...base, running: true }), { run: false, skip: 'a verify is already running' });
   assert.deepEqual(IDLE.shouldIdleVerify({ ...base, closing: true }), { run: false, skip: 'closing time is running' });
@@ -490,7 +496,7 @@ test('the startup preflight cannot take the start down, and needs a hive to writ
 // compared to an expected set, so adding a dependency to idleVerifyTick fails LOUDLY here instead
 // of being quietly faked.
 const TICK_DEPS = ['IDLE_VERIFY_QUIET_MS', 'closingTime', 'console', 'hive', 'isFloorQuiet',
-  'openAstralStores', 'shouldIdleVerify', 'verifyOneStore'];
+  'openAstralStores', 'readConfig', 'shouldIdleVerify', 'verifyOneStore'];
 
 function liftTick() {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
@@ -525,9 +531,13 @@ function tickRoots(body) {
   const KEYWORDS = ['if', 'else', 'return', 'try', 'catch', 'finally', 'for', 'of', 'in', 'while',
     'const', 'let', 'var', 'await', 'async', 'function', 'typeof', 'new', 'void', 'true', 'false',
     'null', 'undefined', 'this', 'throw', 'break', 'continue'];
+  // Object-literal KEYS land here, not in DEPS: `{ enabled: ..., storesOpen: ... }` is a value
+  // this body builds, not a name it reaches for. Keeping that list honest is exactly why I did
+  // not port this extractor to t562t — that body's key list is long enough to hide a real
+  // dependency inside it, and a denylist you stop reading is not a guard.
   const LOCALS = ['backends', 'decision', 'backend', 'outcome', 'startedAt', 'run',
-    'storesOpen', 'floorQuiet', 'running', 'closing', 'lastRunAt', 'now', 'kind', 'op', 'ms',
-    'idleVerifyRunning', 'idleVerifyLastAt'];
+    'enabled', 'storesOpen', 'floorQuiet', 'running', 'closing', 'lastRunAt', 'now',
+    'kind', 'op', 'ms', 'idleVerifyRunning', 'idleVerifyLastAt'];
   const GLOBALS = ['Date', 'JSON', 'Promise', 'Math', 'Object', 'Array', 'Error', 'Number',
     'String', 'Boolean', 'Set', 'Map', 'Symbol'];
   for (const name of [...KEYWORDS, ...LOCALS, ...GLOBALS]) roots.delete(name);
@@ -535,7 +545,7 @@ function tickRoots(body) {
 }
 
 /** One simulated tick-er: the two module-scope flags live here, like they do in index.ts. */
-function ticker({ stores = 1, quiet = true, closing = false, verify = null } = {}) {
+function ticker({ stores = 1, quiet = true, closing = false, verify = null, enabled = true } = {}) {
   const logged = [];
   const errors = [];
   const handles = Array.from({ length: stores }, (_, i) => ({ astral: { id: `s${i}` } }));
@@ -545,6 +555,7 @@ function ticker({ stores = 1, quiet = true, closing = false, verify = null } = {
     console: { error: (...a) => errors.push(a.join(' ')), log: () => {} },
     hive: { appendLog: (e) => logged.push(e) },
     isFloorQuiet: () => quiet,
+    readConfig: () => ({ sourceControl: { mode: 'astral', idleVerify: enabled } }),
     openAstralStores: () => handles,
     shouldIdleVerify: IDLE.shouldIdleVerify,
     verifyOneStore: verify || (async () => ({ ok: true, checkpoints: 1 }))
@@ -599,7 +610,8 @@ test('every refusal shouldIdleVerify can give really does skip the work', async 
   for (const [name, opts] of [
     ['no store open', { stores: 0 }],
     ['the floor is not quiet', { quiet: false }],
-    ['closing time is running', { closing: true }]
+    ['closing time is running', { closing: true }],
+    ['the idle verify is off (god D1)', { enabled: false }]
   ]) {
     const T = ticker(opts);
     await T.tick();
@@ -635,6 +647,26 @@ test('a ledger that refuses the line does not stop the remaining stores being ve
   await boom.tick();
   assert.equal(n, 3, 'all three stores were still visited');
   assert.equal(inst.flags().running, false);
+});
+
+test("god's D1: 0.4.677 ships with the idle verify OFF, and the timer is never even armed", () => {
+  // Two separate claims, because they fail separately.
+  const DEFAULTS = fs.readFileSync(path.join(__dirname, '..', 'src/main/config.ts'), 'utf8');
+  // 1. The shipped default. `idleVerify` is OPTIONAL and absent from DEFAULT_CONFIG, so the
+  //    default is "not true" — which is what the wiring tests for. An explicit `idleVerify: true`
+  //    in the defaults would ship the thing god turned off, so it must not be there.
+  assert.ok(!/idleVerify:\s*true/.test(DEFAULTS), 'the defaults must not turn it on');
+  assert.match(DEFAULTS, /idleVerify\?: boolean/, 'but the field exists, so a floor can opt in');
+
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  // 2. Opting OUT is not just a refusal inside the tick: the interval is not created at all.
+  //    A timer whose only job is to say no every minute is a cost with no product.
+  const start = src.slice(src.indexOf('function startAstralIdleVerify('), src.indexOf('function stopAstralIdleVerify('));
+  assert.match(start, /if \(readConfig\(\)\.sourceControl\?\.idleVerify !== true\) return;/);
+  assert.ok(start.indexOf('idleVerify') < start.indexOf('setInterval'), 'the check comes BEFORE the timer');
+  // And the tick still asks, so a config change cannot leave a running timer verifying.
+  const tick = src.slice(src.indexOf('async function idleVerifyTick('), src.indexOf('async function idleVerifyTick(') + 900);
+  assert.match(tick, /enabled: readConfig\(\)\.sourceControl\?\.idleVerify === true,/);
 });
 
 test('the shutdown really is wired: teardownAndQuit stops the timer and closes every handle', () => {

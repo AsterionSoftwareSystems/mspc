@@ -313,7 +313,13 @@ export interface HarnessConfig {
    *  ever vendored with one: `false` never even computes `watchBinaryDir`, so
    *  ASTRAL falls back to its existing full-scan `changes()` path, same as a
    *  build with no watcher at all — never a behavior difference beyond speed. */
-  sourceControl?: { mode: BackendMode; astralModulePath?: string; watchEnabled?: boolean };
+  sourceControl?: { mode: BackendMode; astralModulePath?: string; watchEnabled?: boolean;
+    /** t-2062 S9 (god's D1, from Jim's P1): the idle full ASTRAL verify. OFF for 0.4.677.
+     *  ASTRAL's `verifyAll` is synchronous and astral-scm runs in Electron main, so a pass
+     *  blocks IPC, PTY delivery, the router and every timer for its whole duration (25 s p50,
+     *  55 s p99 on a 10k-object store). It is opt-in until it can run out of process (its own
+     *  card) or ASTRAL's verifyAll is chunked and async (the real fix). */
+    idleVerify?: boolean };
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
   notifications?: boolean;
   /** Opt-in "strong keep-alive": while ≥1 agent PTY is live, escalate the power
