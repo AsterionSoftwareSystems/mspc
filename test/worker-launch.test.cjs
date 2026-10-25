@@ -99,6 +99,26 @@ test('a missing command falls back to the default, then to claude', () => {
   assert.equal(launch({}).bin, 'claude');
 });
 
+test("t-2076: a bare provider request (no command) defaults to THAT provider's own binary, not the app's configured default", () => {
+  // Before the fix: command stayed `defaultCommand ?? 'claude'` while `provider`
+  // was still honoured below for the auto-flag, so a Kimi spawn-request with no
+  // `command` produced `claude --auto` -- rejected by claude's own arg parser,
+  // failed-start within ~1.5s, nothing ever ran.
+  const l = launch({ requestProvider: 'kimi', autoMode: true });
+  assert.equal(l.bin, 'kimi');
+  assert.deepEqual(l.args, ['--auto']);
+});
+
+test('t-2076: an unrecognized requestProvider still falls back to the app default (unchanged behavior)', () => {
+  const l = launch({ requestProvider: 'not-a-real-provider', defaultCommand: 'codex --full-auto' });
+  assert.equal(l.bin, 'codex');
+});
+
+test('t-2076: an explicit command still wins over a bare provider request', () => {
+  const l = launch({ requestCommand: 'claude', requestProvider: 'kimi', autoMode: true });
+  assert.equal(l.bin, 'claude');
+});
+
 test('main and renderer split with the SAME tokenizer (shared module)', () => {
   // The old inline copy was byte-identical to the renderer's; now it IS the
   // renderer's. One example locks the routing through the shared function.

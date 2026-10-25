@@ -3,7 +3,14 @@
  * pure function: this exact translation silently killed real workers for days
  * while reporting success, which is what earned it a unit test.
  */
-import { autoModeExcludedByArgs, autoModeFlagForProvider, hasAutoModeStance, inferAgentProvider } from '../shared/agentProvider';
+import {
+  autoModeExcludedByArgs,
+  autoModeFlagForProvider,
+  defaultCommandForProvider,
+  hasAutoModeStance,
+  inferAgentProvider,
+  normalizeAgentProvider,
+} from '../shared/agentProvider';
 import { tokenizeCommand } from '../shared/commandLine';
 
 export interface WorkerLaunch {
@@ -25,10 +32,21 @@ export function buildWorkerLaunch(opts: {
   /** The app's auto (skip-permissions) setting. */
   autoMode: boolean;
 }): WorkerLaunch {
+  // t-2076: a request can name `provider` without `command` ("let the app pick
+  // the binary"). Falling back to the app's config default (`claude`) here
+  // ignored that provider entirely — command stayed `claude` while `provider`
+  // below still forced Kimi's flags onto it, producing `claude --auto
+  // --agent-file …`, which claude's own parser rejects (failed-start ~1.5s,
+  // nothing ever ran). The explicit provider, if any, picks its OWN preset's
+  // default command instead; only when no provider was named does the app's
+  // configured default apply, same as before.
+  const explicitProvider = normalizeAgentProvider(opts.requestProvider);
   let command =
     typeof opts.requestCommand === 'string' && opts.requestCommand.trim()
       ? opts.requestCommand.trim()
-      : (opts.defaultCommand ?? 'claude');
+      : explicitProvider
+        ? defaultCommandForProvider(explicitProvider, opts.defaultCommand ?? 'claude')
+        : (opts.defaultCommand ?? 'claude');
   // Inherit the app's auto (skip-permissions) mode when the request takes no
   // stance of its own: a headless worker has no human to click through tool
   // prompts, so without the flag it stalls at the first ask until the idle

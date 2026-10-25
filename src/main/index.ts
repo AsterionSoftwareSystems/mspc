@@ -8964,7 +8964,12 @@ function workerSignaledDone(workerId: string, spawnedAt: number): boolean {
 async function processSpawnRequest(filePath: string): Promise<void> {
   let raw: SpawnRequest;
   try {
-    raw = JSON.parse(readFileSync(filePath, 'utf8')) as SpawnRequest;
+    // t-2076: PowerShell's `Set-Content -Encoding utf8` writes a leading BOM
+    // (code point 0xFEFF); JSON.parse treats it as an invalid character and
+    // rejects the whole file.
+    let text = readFileSync(filePath, 'utf8');
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    raw = JSON.parse(text) as SpawnRequest;
   } catch (e) {
     console.error('[worker] unparseable spawn-request:', filePath, e);
     informGod('[worker spawn rejected] unparseable request', `Could not parse spawn-request ${basename(filePath)} — ${String(e)}`);
