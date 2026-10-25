@@ -400,7 +400,7 @@ test('index.ts: imports brokenShimCard + planBrokenShimMessage from enginePrefli
   // so a preflight that cannot open it raises a card from the same module. The list stays pinned
   // exactly rather than loosened to a wildcard: the point of this assertion is that the pair is
   // imported from enginePreflight and not re-declared locally, which a wildcard would stop proving.
-  assert.match(idx, /import \{ lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard, scmAstralDefaultBlockedCard \} from '\.\/enginePreflight';/);
+  assert.match(idx, /import \{ lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard, scmAstralDefaultBlockedCard, scmAstralLeaseDegradedCard \} from '\.\/enginePreflight';/);
 });
 
 test("index.ts: N1 (angela) — the headless spawn-request door names a broken shim instead of the generic 'not installed'", () => {

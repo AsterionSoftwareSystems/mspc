@@ -593,7 +593,16 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // "PIN MOVED: a !== b" if this is wrong. I computed a pin by hand once on this very branch
   // (2880 when the suite said 2881), which is why the rule is now "derived from a run or it is not
   // a number".
-  assert.equal(EN_KEYS.length, 2876, 'the key count is pinned so a silent gain or loss is visible');
+  // 2871 -> 2874 (t-2062 S9, Jim's item 3): the lock lease is best-effort, and a SAFETY feature
+  // that degrades silently is one people find out about afterwards. `mainUi.scmAstralLeaseDegraded
+  // Header`, `…Detail` ({{reason}}) and `…Fix` say it once, on its own card id — 3 keys x 4
+  // locales. Its text leads with "your work is being saved normally" on purpose: this is a
+  // weakened guarantee, not data loss, and a card that reads like data loss gets the wrong
+  // reaction.
+  // LANDING-REBASE MERGE (Oscar): this commit's own delta is +3 (2871 -> 2874 on the OLD base), applied to the 2876 this file
+  //   carries on the NEW base: 2876 + 3 = 2879. Its absolute number was about a base that no
+  //   longer exists. RE-DERIVED by the run; the suite is the authority, not this arithmetic.
+  assert.equal(EN_KEYS.length, 2879, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

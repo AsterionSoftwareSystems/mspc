@@ -191,7 +191,9 @@ test('on Linux every store is opened with lockLease AND an existing one is armed
   // EXISTING stores: the option does nothing at all, so the call is the only way.
   assert.equal(calls.enableLockLease, 1);
   const lease = events.find((e) => e.op === 'lock-lease');
-  assert.deepEqual(lease, { kind: 'scm', op: 'lock-lease', ok: true, features: ['lockLease'] });
+  // `when` distinguishes the arm at OPEN from the second arm after a migration (Jim's P2): a
+  // reader of the ledger must be able to tell "armed on the way in" from "armed on the retry".
+  assert.deepEqual(lease, { kind: 'scm', op: 'lock-lease', when: 'open', ok: true, features: ['lockLease'] });
 });
 
 test('off Linux neither happens — lockLease is for systems with pid namespaces', async (t) => {
@@ -221,7 +223,7 @@ test('a lease that cannot be armed logs the downgrade and still returns a usable
   // real downgrade, so it must be in the log rather than swallowed.
   assert.ok(backend, 'still usable');
   assert.deepEqual(events.find((e) => e.op === 'lock-lease'),
-    { kind: 'scm', op: 'lock-lease', ok: false, reason: 'another process is using this store' });
+    { kind: 'scm', op: 'lock-lease', when: 'open', ok: false, reason: 'another process is using this store' });
 });
 
 test('an older astral-scm with no enableLockLease() says so instead of looking armed', async (t) => {
@@ -233,6 +235,150 @@ test('an older astral-scm with no enableLockLease() says so instead of looking a
   await onLinux('linux', () => SELECT.loadAstral(mod, '/tmp/store-d', undefined, (e) => events.push(e)));
   t.after(() => SELECT.closeAstralBackends());
   assert.match(events.find((e) => e.op === 'lock-lease').reason, /no enableLockLease\(\)/);
+});
+
+// ── Jim's P2: a schema-1 store is armed too early, so it is armed AGAIN after the migration ──
+
+test("a schema-1 store refuses the lease at open — that is the 676 -> 677 upgrade, not a broken store", async (t) => {
+  // This is the exact ASTRAL behaviour the bug came from: enableLockLease throws BAD_ARGUMENT
+  // below schema 2 (src/astral.ts:309). loadAstral arms on the way in, and MSPC migrates AFTER
+  // selectBackend, so on the upgrade run the first arm could never succeed.
+  const mod = fakeAstralModule(t, `
+    class AstralBackend {
+      constructor() {
+        this.id = 'astral';
+        this.astral = { enableLockLease: async () => { throw new Error('the store is at schema 1: migrate it first'); } };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend };
+  `);
+  const events = [];
+  const backend = await onLinux('linux', () => SELECT.loadAstral(mod, '/tmp/store-schema1', undefined, (e) => events.push(e)));
+  t.after(() => SELECT.closeAstralBackends());
+  assert.ok(backend, 'a store that cannot be armed yet is still a usable store');
+  const lease = events.find((e) => e.op === 'lock-lease');
+  assert.equal(lease.ok, false);
+  assert.equal(lease.when, 'open', 'and the ledger says WHICH arm this was');
+  assert.match(lease.reason, /schema 1: migrate it first/);
+});
+
+test('armLockLease reports whether it armed, so the migrating caller can retry it', async (t) => {
+  // The return value is the whole point of the fix: index.ts arms again after a 'migrated'
+  // outcome, and a caller that cannot tell success from failure cannot decide to.
+  let attempts = 0;
+  const store = {
+    astral: {
+      enableLockLease: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('the store is at schema 1: migrate it first');
+        return { features: ['lockLease'] };
+      }
+    }
+  };
+  const events = [];
+  await onLinux('linux', async () => {
+    assert.equal(await SELECT.armLockLease(store, (e) => events.push(e)), false, 'schema 1: not armed');
+    assert.equal(await SELECT.armLockLease(store, (e) => events.push(e), 'after-migration'), true, 'schema 2: armed');
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(events.map((e) => [e.when, e.ok]), [['open', false], ['after-migration', true]]);
+  assert.deepEqual(events[1].features, ['lockLease']);
+});
+
+test('off Linux the re-arm is a no-op too, and says nothing', async (t) => {
+  let attempts = 0;
+  const store = { astral: { enableLockLease: async () => { attempts += 1; return { features: [] }; } } };
+  const events = [];
+  await onLinux('darwin', () => SELECT.armLockLease(store, (e) => events.push(e), 'after-migration'));
+  assert.equal(attempts, 0);
+  assert.deepEqual(events, []);
+});
+
+test('index.ts arms the lease again after a MIGRATED outcome, and only then', () => {
+  // SOURCE CHECK, labelled: maybeMigrateAstralStore needs Electron. What executes above is that
+  // armLockLease retries and reports; what is pinned here is that the migrating caller asks it —
+  // the call-site half, which is the half this card has already been bitten by twice.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const at = src.indexOf('async function maybeMigrateAstralStore(');
+  assert.ok(at > 0, 'maybeMigrateAstralStore is gone from index.ts');
+  const body = src.slice(at, at + 1600);
+  assert.match(body, /if \(outcome\.kind === 'migrated'\) await armLockLease\(backend, log, 'after-migration'\);/);
+  // Only on 'migrated': a store already at schema 2 was armed at open and must not be asked twice
+  // (enableLockLease takes the store lock, and this runs on every spawn).
+  assert.equal((body.match(/armLockLease\(/g) || []).length, 1, 'exactly one re-arm, guarded by the outcome');
+  assert.match(src, /import \{[^}]*\barmLockLease\b[^}]*\} from '\.\/scm\/select';/, 'and it comes from the choke point, not a copy');
+});
+
+test('the lease downgrade card says the work is safe BEFORE it says what is missing', () => {
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+  const t = (key, vars = {}) => {
+    const str = key.split('.').reduce((o, k) => o?.[k], en);
+    assert.ok(typeof str === 'string', `missing key ${key}`);
+    return str.replace(/\{\{(\w+)\}\}/g, (_, v) => String(vars[v] ?? `{{${v}}}`));
+  };
+  const card = PRE.scmAstralLeaseDegradedCard(t, { reason: 'another process is using this store' });
+  const [header, detail, fix] = card.split('\n');
+  assert.match(header, /without the pid-namespace lock lease/);
+  // The order is the point. This is a weakened guarantee, not data loss, and a card that opens
+  // with "PN-1 is off" reads like data loss to someone who does not know what PN-1 is.
+  assert.match(detail, /^Your work is being saved normally\./);
+  assert.match(detail, /another process is using this store/, 'and it carries the real reason');
+  assert.match(detail, /pid namespace/);
+  assert.match(fix, /restart Munder Difflin/);
+  assert.ok(!/vendor:astral/.test(card), 'this is not the vendored-package problem and must not suggest its fix');
+});
+
+test('leaseState records the last answer per handle, and nothing at all off Linux', async () => {
+  const good = { astral: { enableLockLease: async () => ({ features: ['lockLease'] }) } };
+  const bad = { astral: { enableLockLease: async () => { throw new Error('another process is using this store'); } } };
+  const elsewhere = { astral: { enableLockLease: async () => ({ features: [] }) } };
+  await onLinux('linux', async () => {
+    await SELECT.armLockLease(good, () => {});
+    await SELECT.armLockLease(bad, () => {});
+  });
+  await onLinux('win32', () => SELECT.armLockLease(elsewhere, () => {}));
+  assert.deepEqual(SELECT.leaseState(good), { ok: true });
+  assert.deepEqual(SELECT.leaseState(bad), { ok: false, reason: 'another process is using this store' });
+  // undefined, NOT {ok:false}: off Linux nothing was attempted, so there is no downgrade to
+  // report. A card raised there would be about a feature that does not apply.
+  assert.equal(SELECT.leaseState(elsewhere), undefined);
+  assert.equal(SELECT.leaseState(null), undefined);
+});
+
+test('a re-arm overwrites the earlier failure, so a migrated store stops being reported', async () => {
+  let n = 0;
+  const store = { astral: { enableLockLease: async () => {
+    n += 1;
+    if (n === 1) throw new Error('the store is at schema 1: migrate it first');
+    return { features: ['lockLease'] };
+  } } };
+  await onLinux('linux', async () => {
+    await SELECT.armLockLease(store, () => {});
+    assert.equal(SELECT.leaseState(store).ok, false, 'schema 1: a real downgrade, so far');
+    await SELECT.armLockLease(store, () => {}, 'after-migration');
+  });
+  assert.deepEqual(SELECT.leaseState(store), { ok: true }, 'and the migration cleared it');
+});
+
+test('the lease card is raised AFTER the migration, never from the boot preflight', () => {
+  // SOURCE CHECK, labelled. This is the design decision I most want read: enableLockLease refuses
+  // below schema 2, so on every 676 -> 677 upgrade the arm at boot fails and succeeds moments
+  // later. A card raised in astralDefaultPreflight would be a false alarm that clears itself.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const pre = src.slice(src.indexOf('async function astralDefaultPreflight('),
+                        src.indexOf('function noteAstralLeaseState('));
+  assert.ok(pre.length > 0);
+  assert.ok(!/noteAstralLeaseState\(/.test(pre), 'the boot preflight must NOT raise it');
+  const mig = src.slice(src.indexOf('async function maybeMigrateAstralStore('),
+                        src.indexOf('async function maybeMigrateAstralStore(') + 2000);
+  assert.match(mig, /noteAstralLeaseState\(backend, /, 'the migration step does');
+  // Two different conditions, two different card ids: the milder one must never overwrite the
+  // one that stops every spawn.
+  assert.match(src, /const SCM_ASTRAL_LEASE_CARD = 'ask-scm-astral-lease';/);
+  assert.notEqual('ask-scm-astral-lease', 'ask-scm-astral-default');
+  const writes = [...src.matchAll(/hive\.(patchTask|addTask)\(\s*\{?\s*(?:id:\s*)?([A-Z_]+)/g)].map((m) => m[2]);
+  assert.ok(writes.includes('SCM_ASTRAL_LEASE_CARD'), 'and its writes name the constant, never a computed id');
 });
 
 test('every opened store is tracked and closed on shutdown, once, and the registry empties', async (t) => {

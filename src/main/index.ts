@@ -117,7 +117,7 @@ import {
   removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import { bannerAction } from './scm/astralBannerDecision';
 import type { BackendMode, OpContext, SourceControlBackend, Workspace } from './scm/types';
@@ -204,7 +204,7 @@ import { pastePayloadFor } from '../shared/providerAutomation';
 import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
-import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard, scmAstralDefaultBlockedCard } from './enginePreflight';
+import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard, scmAstralDefaultBlockedCard, scmAstralLeaseDegradedCard } from './enginePreflight';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
@@ -9421,6 +9421,15 @@ async function maybeMigrateAstralStore(
     const { event, speak } = migrationLogEvent(outcome);
     try { log(event); } catch { /* best-effort */ }
     if (speak) console.error('[scm] astral store migration:', JSON.stringify(event));
+    // t-2062 S9, Jim's P2: the lease is armed inside `loadAstral`, which runs BEFORE this — and
+    // `enableLockLease` refuses a store below schema 2. So on the 676 -> 677 upgrade the first
+    // arm always failed and PN-1 protection only arrived on some later load, which is the one
+    // run where the store is most likely to be opened by two binaries at once. A store this
+    // process just migrated is armed again, here, while we still hold the handle.
+    if (outcome.kind === 'migrated') await armLockLease(backend, log, 'after-migration');
+    // The migration has had its chance, so the lease answer is now final for this store.
+    try { noteAstralLeaseState(backend, (readConfig().sourceControl?.mode ?? 'astral') as BackendMode); }
+    catch (e) { console.error('[scm] lock-lease card:', e); }
   })();
   migratedStores.set(astralStoreDir, run);
   return run;
@@ -9444,6 +9453,11 @@ async function maybeMigrateAstralStore(
  * resolved-looking warning on the board for ever.
  */
 const SCM_ASTRAL_DEFAULT_CARD = 'ask-scm-astral-default';
+/** t-2062 S9 (Jim's item 3): a SEPARATE stable id from the blocked-default card. They are
+ *  different conditions with different urgencies — one stops every spawn, the other weakens a
+ *  guarantee while everything keeps working — and folding them into one id would make the
+ *  milder one overwrite the fatal one. */
+const SCM_ASTRAL_LEASE_CARD = 'ask-scm-astral-lease';
 
 async function astralDefaultPreflight(): Promise<void> {
   // No hive, no board to put the card on. The check itself would still be honest, but there would
@@ -9489,6 +9503,61 @@ async function astralDefaultPreflight(): Promise<void> {
     // The console line above already carried the whole message, so the human can still be told
     // even when the board cannot take it.
     console.error('[scm] could not write the astral-default card:', e);
+  }
+}
+
+/**
+ * t-2062 S9 (Jim's item 3) — surface a failed lock-lease arm ONCE, instead of only logging it.
+ *
+ * Called from the migration step, not from the boot preflight, and that is the whole design:
+ * `enableLockLease` refuses a store below schema 2, so on the 676 -> 677 upgrade the arm at open
+ * fails and then succeeds a moment later once the store is migrated. A card raised at boot would
+ * be a false alarm that clears itself. Here the migration has already had its chance, so an
+ * unarmed store is really unarmed.
+ *
+ * Reuses `bannerAction` — the same lifecycle rules the blocked-default card needs are the ones
+ * this needs (one card under a stable id, refreshed not duplicated, re-opened if the problem
+ * comes back after someone closed it, and CLOSED when it stops being true).
+ */
+function noteAstralLeaseState(backend: object, mode: BackendMode): void {
+  if (!hive.enabled()) return;
+  const state = leaseState(backend);
+  // undefined = nothing was attempted here (not Linux): not a downgrade, and not our business.
+  if (state === undefined) return;
+  const reason = state.ok ? null : (state.reason ?? 'unknown');
+  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; status?: unknown }> } | null;
+  const existing = ledger?.tasks?.find((t) => t?.id === SCM_ASTRAL_LEASE_CARD);
+  const action = bannerAction({
+    mode,
+    reason,
+    cardStatus: typeof existing?.status === 'string' ? existing.status : undefined
+  });
+  if (action.kind === 'none') return;
+  if (action.kind === 'close') {
+    try {
+      hive.patchTask(SCM_ASTRAL_LEASE_CARD, { status: 'done' }); // only ever OUR card id
+      hive.appendLog({ kind: 'scm', op: 'lock-lease-card', cleared: true });
+    } catch (e) { console.error('[scm] could not clear the astral-lease card:', e); }
+    return;
+  }
+  const message = scmAstralLeaseDegradedCard(mainT, { reason: reason as string });
+  console.error(`[scm] ${message.replace(/\n/g, ' ')}`);
+  const title = mainT('mainUi.scmAstralLeaseDegradedHeader');
+  try {
+    if (action.kind === 'update' && hive.patchTask(SCM_ASTRAL_LEASE_CARD, { title, description: message, status: 'blocked' })) return;
+    hive.addTask({
+      id: SCM_ASTRAL_LEASE_CARD,
+      title,
+      description: message,
+      status: 'blocked',
+      dependsOn: [],
+      priority: 2, // below the blocked-default card: this one does not stop anyone working
+      createdAt: new Date().toISOString(),
+      humanQA: [{ q: message, askedAt: new Date().toISOString() }]
+    });
+  } catch (e) {
+    // The console line above already carried the whole message.
+    console.error('[scm] could not write the astral-lease card:', e);
   }
 }
 

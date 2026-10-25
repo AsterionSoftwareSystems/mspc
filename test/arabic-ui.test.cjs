@@ -367,6 +367,10 @@ test('no Arabic string is left as its English source', () => {
     // Carries the English until a native speaker translates it — declared, not invented.
     'mainUi.scmAstralDefaultBlockedHeader', 'mainUi.scmAstralDefaultBlockedDetail',
     'mainUi.scmAstralDefaultBlockedFix',
+    // t-2062 S9 (Jim's item 3): the lock-lease downgrade card, declared here rather than
+    // invented — same three-key shape as the blocked-default card above.
+    'mainUi.scmAstralLeaseDegradedHeader', 'mainUi.scmAstralLeaseDegradedDetail',
+    'mainUi.scmAstralLeaseDegradedFix',
     // t-2023: the quit dialog now names the workers closing time is NOT waiting for (it stopped
     // demanding an ACK from agents the human had silenced). The line and its four reason words
     // carry the English until a native speaker translates them — declared, not invented.

@@ -2492,7 +2492,10 @@
     "scmAstralUnavailableFixNoRepo": "Arrancá el agente en un repositorio Git, o corré `git init` en la carpeta — cambiar sourceControl.mode sólo traería de vuelta el cwd compartido sin aislar.",
     "scmAstralDefaultBlockedHeader": "ASTRAL es el control de versiones de esta versión, y acá no puede arrancar",
     "scmAstralDefaultBlockedDetail": "Ningún agente va a arrancar hasta que se arregle. Qué falló: {{reason}}",
-    "scmAstralDefaultBlockedFix": "Arreglá el paquete vendorizado (volvé a correr `npm run vendor:astral` — un `npm install` o `npm ci` común después vuelve a dejar el stub sin avisar), o poné sourceControl.mode en \"git\" en config.json para trabajar con Git como siempre."
+    "scmAstralDefaultBlockedFix": "Arreglá la copia de astral-scm que arma `npm run vendor:astral` (volvé a correrlo — un `npm install` o `npm ci` común después vuelve a dejar el stub sin avisar), o poné sourceControl.mode en \"git\" en config.json para trabajar con Git como siempre.",
+    "scmAstralLeaseDegradedHeader": "El store ASTRAL de este piso está corriendo sin el lock lease de pid namespace",
+    "scmAstralLeaseDegradedDetail": "Tu trabajo se sigue guardando normalmente. Lo que falta es PN-1: mientras el lease esté apagado, un binario de ASTRAL corriendo en otro pid namespace (un agente en sandbox, un contenedor) puede sacarle el lock del store a quien lo tenga tomado. Por qué no se pudo armar: {{reason}}",
+    "scmAstralLeaseDegradedFix": "Cerrá cualquier otro proceso que esté usando este store y reiniciá Munder Difflin — el armado se reintenta en cada arranque. Si sigue fallando, corré `astral verify` contra el store y mandá la salida junto con esta tarjeta."
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

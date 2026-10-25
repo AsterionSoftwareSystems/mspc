@@ -224,6 +224,31 @@ export function scmAstralUnavailableCard(
  * Text only, no electron, so the exact wording is testable (god asked for it in the design note
  * precisely so Jim and Kelly can simulate ASTRAL not loading and read what the human would read).
  */
+/**
+ * t-2062 S9 (Jim's item 3) — the lock lease is best-effort, and a SAFETY feature that degrades
+ * silently is the kind people discover afterwards. A failed arm was only in the log; this is the
+ * card that says it once.
+ *
+ * Deliberately NOT raised at boot. `enableLockLease` refuses a store below schema 2, so on every
+ * 676 -> 677 upgrade the first arm fails and then succeeds moments later once MSPC has migrated
+ * the store — raising a card there would be a false alarm that clears itself, which is exactly
+ * the kind of card the floor learns to ignore. It is raised from the point that knows the FINAL
+ * answer, after the migration has had its chance.
+ *
+ * The text says the work is safe first, because it is: this is a weakened guarantee, not data
+ * loss, and a card that reads like data loss gets the wrong reaction.
+ */
+export function scmAstralLeaseDegradedCard(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  input: { reason: string }
+): string {
+  return [
+    t('mainUi.scmAstralLeaseDegradedHeader'),
+    t('mainUi.scmAstralLeaseDegradedDetail', { reason: input.reason }),
+    t('mainUi.scmAstralLeaseDegradedFix')
+  ].join('\n');
+}
+
 export function scmAstralDefaultBlockedCard(
   t: (key: string, vars?: Record<string, string | number>) => string,
   input: { reason: string }

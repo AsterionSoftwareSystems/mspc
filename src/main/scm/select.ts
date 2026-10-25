@@ -96,21 +96,44 @@ const openBackends = new Set<SourceControlBackend>();
  *  refuse while another process is using the store. Letting that turn into "astral unavailable"
  *  would trade a store that is merely unprotected for no source control at all, which is the worse
  *  failure — but it is a real downgrade, so it is logged rather than swallowed. */
-async function armLockLease(
-  backend: SourceControlBackend,
-  log: (event: Record<string, unknown>) => void
-): Promise<void> {
-  if (process.platform !== 'linux') return;
-  const astral = (backend as SourceControlBackend & AstralHandle).astral;
+/** t-2062 S9 (Jim's item 3): the LAST lease answer for a handle, so the caller that knows the
+ *  store's FINAL state — after a migration has had its chance — can surface a real downgrade
+ *  instead of the transient schema-1 refusal every 676 -> 677 upgrade produces at open. Keyed on
+ *  the handle itself and weak, so a closed backend takes its entry with it. Absent means "not
+ *  applicable here" (off Linux nothing is attempted and nothing is recorded). */
+const leaseByBackend = new WeakMap<object, { ok: boolean; reason?: string }>();
+
+export function leaseState(backend: object | null | undefined): { ok: boolean; reason?: string } | undefined {
+  return backend ? leaseByBackend.get(backend) : undefined;
+}
+
+export async function armLockLease(
+  backend: Partial<AstralHandle>,
+  log: (event: Record<string, unknown>) => void,
+  when: 'open' | 'after-migration' = 'open'
+): Promise<boolean> {
+  if (process.platform !== 'linux') return false;
+  const astral = backend.astral;
   if (typeof astral?.enableLockLease !== 'function') {
-    log({ kind: 'scm', op: 'lock-lease', ok: false, reason: 'this build of astral-scm has no enableLockLease()' });
-    return;
+    const reason = 'this build of astral-scm has no enableLockLease()';
+    leaseByBackend.set(backend, { ok: false, reason });
+    log({ kind: 'scm', op: 'lock-lease', when, ok: false, reason });
+    return false;
   }
   try {
     const { features } = await astral.enableLockLease();
-    log({ kind: 'scm', op: 'lock-lease', ok: true, features });
+    leaseByBackend.set(backend, { ok: true });
+    log({ kind: 'scm', op: 'lock-lease', when, ok: true, features });
+    return true;
   } catch (e) {
-    log({ kind: 'scm', op: 'lock-lease', ok: false, reason: e instanceof Error ? e.message : String(e) });
+    // t-2062 S9, Jim's P2: the commonest reason this throws is a store still at schema 1 —
+    // `enableLockLease` refuses below schema 2 — which is exactly the 676 -> 677 upgrade. It is
+    // not a permanent failure, so the caller that MIGRATES the store arms it again afterwards
+    // (`when: 'after-migration'`) instead of leaving PN-1 off until some later load.
+    const reason = e instanceof Error ? e.message : String(e);
+    leaseByBackend.set(backend, { ok: false, reason });
+    log({ kind: 'scm', op: 'lock-lease', when, ok: false, reason });
+    return false;
   }
 }
 
@@ -219,7 +242,7 @@ export async function loadAstral(
     // Tracked BEFORE the lease call: if arming throws its way out of every guard, the store is
     // still open and the shutdown still has to close it.
     openBackends.add(backend);
-    await armLockLease(backend, log);
+    await armLockLease(backend as SourceControlBackend & AstralHandle, log);
     return backend;
   } catch {
     return null;
