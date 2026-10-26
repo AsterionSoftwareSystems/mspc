@@ -124,6 +124,13 @@ test("t-2078 P3 (Jim's re-check): the empty-record guard is explicit in isOwnLef
   assert.equal(SV.isOwnLeftoverOnPrompt('/model opus', '   '), false, 'whitespace-only is the same as empty');
 });
 
+test("t-2078 N1 (Kelly's review): without the explicit guard, BOTH empty would match by squashed equality -- pin it directly, not just via a non-empty box", () => {
+  // Kelly's hand mutant: removing `if (!stripped.trim()) return false;` survives in the real call
+  // site's context (a slash-blocked box is never actually empty), but the guard is a real,
+  // standalone property of the function -- without it, '' === '' is true.
+  assert.equal(SV.isOwnLeftoverOnPrompt('', ''), false, 'an empty box and an empty record must never read as a match, even though they are trivially "equal"');
+});
+
 // -------------------------------------------- terminalPool.ts: lastAutomationTyped (pinned)
 
 test('t-2078 (Jim re-check): terminalPool tracks lastAutomationTyped separately from automationDraft/automationPending -- recordAutomationTyped sets it, lastAutomationTyped reads it', () => {
