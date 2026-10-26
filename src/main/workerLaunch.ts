@@ -37,16 +37,29 @@ export function buildWorkerLaunch(opts: {
   // ignored that provider entirely — command stayed `claude` while `provider`
   // below still forced Kimi's flags onto it, producing `claude --auto
   // --agent-file …`, which claude's own parser rejects (failed-start ~1.5s,
-  // nothing ever ran). The explicit provider, if any, picks its OWN preset's
-  // default command instead; only when no provider was named does the app's
-  // configured default apply, same as before.
+  // nothing ever ran).
+  //
+  // t-2076 P2 (Jim's review — a real regression in the first cut of this fix):
+  // overriding `defaultCommand` whenever ANY explicit provider was given threw
+  // away a CUSTOMIZED default that already agreed with it — `provider:'claude'`
+  // with `defaultCommand:'claude --model opus'` became plain `claude`, losing
+  // the flags. The override is only correct when the provider genuinely
+  // CONFLICTS with what `defaultCommand` already represents: ask the same
+  // question a request with no provider at all would answer —
+  // inferAgentProvider(defaultCommand, undefined), no override — and compare.
+  // Agreement (as with the customized claude wrapper above) means trust
+  // `defaultCommand` as-is; only a real mismatch (the Kimi bug itself:
+  // provider:'kimi', defaultCommand:'claude') is corrected to the provider's
+  // own preset.
   const explicitProvider = normalizeAgentProvider(opts.requestProvider);
+  const defaultCmd = opts.defaultCommand ?? 'claude';
+  const providerConflictsWithDefault = !!explicitProvider && explicitProvider !== inferAgentProvider(defaultCmd, undefined);
   let command =
     typeof opts.requestCommand === 'string' && opts.requestCommand.trim()
       ? opts.requestCommand.trim()
-      : explicitProvider
-        ? defaultCommandForProvider(explicitProvider, opts.defaultCommand ?? 'claude')
-        : (opts.defaultCommand ?? 'claude');
+      : providerConflictsWithDefault
+        ? defaultCommandForProvider(explicitProvider!, defaultCmd)
+        : defaultCmd;
   // Inherit the app's auto (skip-permissions) mode when the request takes no
   // stance of its own: a headless worker has no human to click through tool
   // prompts, so without the flag it stalls at the first ask until the idle

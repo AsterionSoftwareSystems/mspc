@@ -114,9 +114,27 @@ test('t-2076: an unrecognized requestProvider still falls back to the app defaul
   assert.equal(l.bin, 'codex');
 });
 
-test('t-2076: an explicit command still wins over a bare provider request', () => {
+test("t-2076 P2 (Jim's review, a regression in the first cut): an explicit provider that AGREES with a customized defaultCommand keeps the customization", () => {
+  // Before the P2 fix: ANY recognized explicit provider overrode defaultCommand with
+  // defaultCommandForProvider(...) -- so provider:'claude' + defaultCommand:'claude --model
+  // opus' threw the --model flag away and became plain 'claude'. The provider here agrees
+  // with what defaultCommand's OWN binary already says (inferAgentProvider('claude --model
+  // opus', undefined) === 'claude'), so there is no conflict to correct.
+  const l = launch({ requestProvider: 'claude', defaultCommand: 'claude --model opus' });
+  assert.equal(l.bin, 'claude');
+  assert.deepEqual(l.args, ['--model', 'opus']);
+});
+
+test("t-2076 P2: a genuinely conflicting provider still corrects defaultCommand (the original Kimi bug stays fixed)", () => {
+  const l = launch({ requestProvider: 'kimi', defaultCommand: 'claude', autoMode: true });
+  assert.equal(l.bin, 'kimi');
+  assert.deepEqual(l.args, ['--auto']);
+});
+
+test("t-2076 P3 (Jim's review): an explicit command still wins over a bare provider request -- but a CONTRADICTING explicit provider still produces the pre-existing hybrid (unchanged by this card, not newly introduced: the auto-flag line below always honoured `provider` on its own, independent of where `command` came from)", () => {
   const l = launch({ requestCommand: 'claude', requestProvider: 'kimi', autoMode: true });
   assert.equal(l.bin, 'claude');
+  assert.deepEqual(l.args, ['--auto'], "an explicit command is never rewritten, but the explicit (contradicting) provider's auto-flag is still appended -- the same hybrid the Kimi bug was, just from an explicit command instead of a missing one. Pre-existing, not this card's job to fix (Jim's triage marks a reject-on-contradiction as 'optionally', a separate follow-up).");
 });
 
 test('main and renderer split with the SAME tokenizer (shared module)', () => {
