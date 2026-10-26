@@ -117,7 +117,7 @@ import {
   removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { selectBackend, closeAstralBackends, closeAstralStoreHandles, openAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, noteLeaseRolledBack, wasLeaseRolledBack, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { selectBackend, closeAstralBackends, closeAstralStoreHandles, openAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, storeLeaseState, noteLeaseRolledBack, wasLeaseRolledBack, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
 import { planLeaseRollbackFor, runLeaseRollback, leaseRollbackSummary, type RollbackableStore } from './scm/astralLeaseRollback';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import { bannerAction } from './scm/astralBannerDecision';
@@ -9529,7 +9529,13 @@ async function astralDefaultPreflight(): Promise<void> {
  */
 function noteAstralLeaseState(backend: object, mode: BackendMode): void {
   if (!hive.enabled()) return;
-  const state = leaseState(backend);
+  // The STORE's answer, not this handle's. Kelly's K2 established the rule for the hatch and it
+  // governs the card for the same reason: MSPC holds several handles on one store, so a store
+  // another handle armed perfectly well must not be reported as unprotected merely because the
+  // handle that happened to migrate it could not arm. Falls back to this handle when the store
+  // cannot be named.
+  const storeDir = (backend as { astral?: { storeDir?: unknown } }).astral?.storeDir;
+  const state = storeLeaseState(storeDir) ?? leaseState(backend);
   // undefined = nothing was attempted here (not Linux): not a downgrade, and not our business.
   if (state === undefined) return;
   const reason = state.ok ? null : (state.reason ?? 'unknown');

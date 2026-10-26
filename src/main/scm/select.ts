@@ -113,6 +113,32 @@ export function leaseState(backend: object | null | undefined): { ok: boolean; r
 }
 
 /**
+ * t-2062 S9 — the lease answer for a STORE, not for one handle.
+ *
+ * Kelly's K2 made the rule explicit for the hatch: MSPC holds several handles on one store, the
+ * lease is a property of the STORE, and any handle that armed it is evidence the store has it.
+ * The same rule has to govern the downgrade CARD, or a store another handle armed perfectly well
+ * gets reported as unprotected because the handle that happened to migrate it could not arm.
+ *
+ * A store nothing was attempted on is `undefined`, exactly like the per-handle answer: off Linux
+ * there is no downgrade to report. Otherwise the best answer wins, and the reason carried is the
+ * first real failure, so the card still names something a human can act on.
+ */
+export function storeLeaseState(storeDir: unknown): { ok: boolean; reason?: string } | undefined {
+  if (typeof storeDir !== 'string' || !storeDir) return undefined;
+  let worst: { ok: boolean; reason?: string } | undefined;
+  for (const backend of openBackends) {
+    const handle = backend as SourceControlBackend & AstralHandle;
+    if (handle.astral?.storeDir !== storeDir) continue;
+    const state = leaseByBackend.get(backend);
+    if (!state) continue;
+    if (state.ok) return { ok: true };
+    worst ??= state;
+  }
+  return worst;
+}
+
+/**
  * t-2062 S9 (Jim's second-pass P1 and P2): stores this process has taken the lock lease OFF.
  *
  * Two bugs share one cause, and Jim proved both by running them rather than reading them.

@@ -1045,6 +1045,70 @@ test('a sibling whose close() THROWS is still untracked — it must not resurrec
   assert.ok(events.some((e) => e.op === 'close-store' && e.ok === false), 'and the throw is reported');
 });
 
+test("the lease CARD answers for the STORE too — I went looking after Kelly's K2", async (t) => {
+  // Her K2 established the rule for the hatch: several handles, the lease belongs to the STORE,
+  // any handle that armed it is evidence. I applied it to the card rather than wait to be told
+  // twice — otherwise a store another handle armed perfectly well is reported as unprotected
+  // because the handle that happened to migrate it could not arm.
+  SELECT.forgetLeaseRollbacks();
+  const mod = fakeAstralModule(t, `
+    let n = 0;
+    class AstralBackend {
+      constructor(storeDir) {
+        n += 1;
+        const mine = n;
+        this.id = 'astral';
+        this.astral = {
+          storeDir,
+          close: () => {},
+          // the FIRST handle cannot arm (a schema-1 store at boot); the second can
+          enableLockLease: async () => {
+            if (mine === 1) throw new Error('the store is at schema 1: migrate it first');
+            return { features: ['lockLease'] };
+          }
+        };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend };
+  `);
+  const first = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/card', undefined, () => {}));
+  const second = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/card', undefined, () => {}));
+  t.after(() => { SELECT.closeAstralBackends(); SELECT.forgetLeaseRollbacks(); });
+
+  assert.equal(SELECT.leaseState(first).ok, false, 'the handle that migrated could not arm');
+  assert.equal(SELECT.leaseState(second).ok, true);
+  assert.deepEqual(SELECT.storeLeaseState('/s/card'), { ok: true },
+    'but the STORE is armed, so no card is owed');
+
+  // And the other direction: when NO handle armed, the store carries a real reason, not silence.
+  const mod2 = fakeAstralModule(t, `
+    class AstralBackend {
+      constructor(storeDir) {
+        this.id = 'astral';
+        this.astral = { storeDir, close: () => {}, enableLockLease: async () => { throw new Error('another process is using this store'); } };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend };
+  `);
+  await onLinux('linux', () => SELECT.loadAstral(mod2, '/s/none2', undefined, () => {}));
+  await onLinux('linux', () => SELECT.loadAstral(mod2, '/s/none2', undefined, () => {}));
+  const none = SELECT.storeLeaseState('/s/none2');
+  assert.equal(none.ok, false);
+  assert.match(none.reason, /another process is using this store/);
+
+  assert.equal(SELECT.storeLeaseState('/s/never-opened'), undefined, 'a store we never touched owes nothing');
+  assert.equal(SELECT.storeLeaseState(undefined), undefined);
+});
+
+test('index.ts asks the STORE for the card, falling back to the handle when it cannot be named', () => {
+  // SOURCE CHECK, labelled.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const fn = src.slice(src.indexOf('function noteAstralLeaseState('), src.indexOf('function writeAstralDefaultCard('));
+  assert.match(fn, /const state = storeLeaseState\(storeDir\) \?\? leaseState\(backend\);/);
+});
+
 test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {
   // SOURCE CHECK, labelled: the menu needs Electron. god asked for "menu or CLI, documented" —
   // an escape hatch nobody can reach is not one, so the REACHABILITY is pinned, not just the
