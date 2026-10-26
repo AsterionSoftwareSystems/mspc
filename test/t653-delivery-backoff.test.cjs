@@ -210,7 +210,8 @@ test('b4b: stuckFactsFor actually READS the wedge from main\'s state (a spy, not
     registeredCwd: () => '/w', expand: (x) => x, exists: () => true,
     halted: () => false, haltInfo: () => ({ haltedAt: null, enforced: false }), lastOutputAt: () => T0,
     closingActive: () => false, steers: () => [], inboxSubjects: () => [], marker: () => null,
-    terminalBlocked: (id) => { asked.push(id); return wedged(); }
+    terminalBlocked: (id) => { asked.push(id); return wedged(); },
+    unsubmittedSince: () => 0 // t-2077: no hold
   };
   const facts = S.stuckFactsFor('pam', deps);
   assert.deepEqual(asked, ['pam'], 'the gatherer asks for THIS agent');
