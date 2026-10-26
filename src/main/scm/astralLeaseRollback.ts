@@ -33,6 +33,12 @@ export interface LeaseRollbackTarget {
   storeDir: string;
   /** What `leaseState()` says about the handle: undefined when nothing was attempted. */
   lease: { ok: boolean; reason?: string } | undefined;
+  /** t-2062 S9 (Jim's P1): this process already took the lease off this store. A SECOND call does
+   *  not no-op — ASTRAL decides from the handle's in-memory feature list, which no longer has the
+   *  lease, so the next call undoes the JOURNAL instead ({from:3,to:2}, measured). There is no
+   *  "ask the store" that avoids this: a features getter would read the same stale cache. The
+   *  only safe answer is to remember and refuse. */
+  alreadyRolledBack: boolean;
   store: RollbackableStore;
 }
 
@@ -52,12 +58,19 @@ export function planLeaseRollback(targets: LeaseRollbackTarget[]): LeasePlanEntr
   for (const t of targets) {
     if (seen.has(t.storeDir)) continue; // one pass per STORE: the lease is a store-wide feature
     seen.add(t.storeDir);
-    if (t.lease === undefined) {
+    if (t.alreadyRolledBack) {
+      plan.push({
+        storeDir: t.storeDir, act: false,
+        why: 'this run already took the lease off this store — asking again would roll back the journal instead, not the lease'
+      });
+    } else if (t.lease === undefined) {
       plan.push({ storeDir: t.storeDir, act: false, why: 'this platform never arms the lock lease, so there is nothing to undo' });
     } else if (!t.lease.ok) {
       plan.push({
         storeDir: t.storeDir, act: false,
-        why: `this run could not arm the lease here (${t.lease.reason ?? 'unknown'}), so it cannot tell whether the store has it — undo it with \`astral migrate --rollback\` instead`
+        // `astral migrate --rollback` is the SAME staged call (Jim), so the advice has to carry
+        // its conditions or it is the cascade again with a different hand on it.
+        why: `this run could not arm the lease here (${t.lease.reason ?? 'unknown'}), so it cannot tell whether the store has it — quit Munder Difflin and run \`astral migrate --rollback\` ONCE against this store, and only if its FEATURES file lists lockLease`
       });
     } else if (typeof t.store.rollbackMigration !== 'function') {
       plan.push({ storeDir: t.storeDir, act: false, why: 'this build of astral-scm has no rollbackMigration()' });

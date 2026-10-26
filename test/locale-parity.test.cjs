@@ -611,6 +611,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // LANDING-REBASE MERGE (Oscar): this commit's own delta is +6 (2874 -> 2880 on the OLD base), applied to the 2879 this file
   //   carries on the NEW base: 2879 + 6 = 2885. Its absolute number was about a base that no
   //   longer exists. RE-DERIVED by the run; the suite is the authority, not this arithmetic.
+  // 2880 -> 2881 (t-2062 S9, Jim's second-pass P2): `mainUi.scmLeaseRollbackQuitNow`. "Removed"
+  // stops being true the next time 0.4.677 starts — it arms the lease again on every store it
+  // opens — so the dialog that says "removed" has to say "quit now" in the same breath.
+  // LANDING-REBASE MERGE (Oscar): this commit's own delta is +0 (2880 -> 2880 on the OLD base), applied to the 2885 this file
+  //   carries on the NEW base: 2885 + 0 = 2885. Its absolute number was about a base that no
+  //   longer exists. RE-DERIVED by the run; the suite is the authority, not this arithmetic.
   assert.equal(EN_KEYS.length, 2885, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');

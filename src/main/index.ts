@@ -117,7 +117,7 @@ import {
   removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, noteLeaseRolledBack, wasLeaseRolledBack, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
 import { planLeaseRollback, rollbackLeaseOnStore, leaseRollbackSummary, type RollbackableStore } from './scm/astralLeaseRollback';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import { bannerAction } from './scm/astralBannerDecision';
@@ -9578,9 +9578,17 @@ function noteAstralLeaseState(backend: object, mode: BackendMode): void {
  * here is the moment (a menu item the human chooses), the confirmation, and the report.
  */
 async function runAstralLeaseRollback(): Promise<void> {
+  // Jim's P3: a handle that cannot name its store gets its OWN key. They used to share the
+  // literal '(unnamed store)', so the plan de-duplicated them into one and the rest disappeared
+  // without even a skipped line — the same rule openAstralStores already follows for the verify,
+  // and for the same reason: better to report a store twice than to lose one silently.
+  let unnamed = 0;
   const targets = openAstralStores().map((b) => ({
-    storeDir: typeof b.astral?.storeDir === 'string' ? b.astral.storeDir : '(unnamed store)',
+    storeDir: typeof b.astral?.storeDir === 'string' && b.astral.storeDir
+      ? b.astral.storeDir
+      : `(unnamed store ${++unnamed})`,
     lease: leaseState(b),
+    alreadyRolledBack: wasLeaseRolledBack(b.astral?.storeDir),
     store: (b.astral ?? {}) as RollbackableStore
   }));
   const plan = planLeaseRollback(targets);
@@ -9605,7 +9613,15 @@ async function runAstralLeaseRollback(): Promise<void> {
   });
   if (confirm.response !== 0) return;
   const outcomes = [];
-  for (const entry of doable) outcomes.push(await rollbackLeaseOnStore(entry));
+  for (const entry of doable) {
+    const outcome = await rollbackLeaseOnStore(entry);
+    // Jim's P1/P2, and it must happen on SUCCESS only: remembering a store we did not change
+    // would refuse a legitimate second attempt. On success it does two jobs — a second click is
+    // refused instead of cascading into the journal, and the next spawn's arm is skipped instead
+    // of silently putting the lease back on.
+    if (outcome.ok) noteLeaseRolledBack(entry.storeDir);
+    outcomes.push(outcome);
+  }
   const summary = leaseRollbackSummary(plan, outcomes);
   try {
     hive.appendLog({ kind: 'scm', op: 'lock-lease-rollback', removed: summary.removed, failed: summary.failed, skipped: summary.skipped });
@@ -9614,7 +9630,9 @@ async function runAstralLeaseRollback(): Promise<void> {
   await dialog.showMessageBox({
     type: summary.failed > 0 ? 'warning' : 'info',
     message: mainT('mainUi.scmLeaseRollbackDoneTitle', { removed: summary.removed, total: doable.length }),
-    detail: summary.lines.join('\n')
+    // Jim's P2: saying "removed" and stopping there is not true for long. This run will not arm
+    // it again, but the NEXT start of 0.4.677 will, so the human has to quit before downgrading.
+    detail: `${summary.removed > 0 ? `${mainT('mainUi.scmLeaseRollbackQuitNow')}\n\n` : ''}${summary.lines.join('\n')}`
   });
 }
 

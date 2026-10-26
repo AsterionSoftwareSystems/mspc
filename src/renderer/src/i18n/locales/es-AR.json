@@ -2501,7 +2501,8 @@
     "scmLeaseRollbackConfirmBody": "Munder Difflin 0.4.677 activa PN-1 (el lock lease de pid namespace) en cada store de ASTRAL que abre, y una versión anterior a la 0.4.677 va a rechazar un store que lo tenga. Esto lo saca de los {{count}} store(s) que esta corrida armó, así una versión anterior puede volver a abrirlos. No se revierte nada más y no se borra ningún trabajo. Apagarlo también saca la protección: mientras esté apagado, un binario de ASTRAL en otro pid namespace puede sacarle el lock del store a quien lo tenga tomado.",
     "scmLeaseRollbackConfirmGo": "Sacar el lease",
     "scmLeaseRollbackNothing": "No hay nada que hacer: esta corrida no armó el lock lease en ningún store abierto.",
-    "scmLeaseRollbackDoneTitle": "Lock lease sacado de {{removed}} de {{total}} store(s)"
+    "scmLeaseRollbackDoneTitle": "Lock lease sacado de {{removed}} de {{total}} store(s)",
+    "scmLeaseRollbackQuitNow": "Cerrá Munder Difflin ahora, antes de arrancar una versión anterior. No se revirtió nada más y no se borró ningún trabajo — pero la 0.4.677 vuelve a armar el lock lease en cada store que abre, así que si la arrancás de nuevo el lease vuelve y la versión anterior va a rechazar el store otra vez."
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

@@ -112,6 +112,41 @@ export function leaseState(backend: object | null | undefined): { ok: boolean; r
   return backend ? leaseByBackend.get(backend) : undefined;
 }
 
+/**
+ * t-2062 S9 (Jim's second-pass P1 and P2): stores this process has taken the lock lease OFF.
+ *
+ * Two bugs share one cause, and Jim proved both by running them rather than reading them.
+ *
+ * ASTRAL decides what `rollbackMigration()` undoes from the handle's IN-MEMORY feature list,
+ * loaded when the handle opened and changed only by its own add/remove. So after the hatch
+ * removes the lease on a handle, that handle believes the newest feature is now the JOURNAL — and
+ * a second click returns `{from:3,to:2}`: schema 2, journal gone. My code reported that as a
+ * failure, but only after the damage, under a dialog that had promised nothing else would be
+ * rolled back.
+ *
+ * The other half is the mirror image: a NEW handle reads the features from disk, so the very next
+ * spawn arms the lease again and silently undoes the hatch — and the human downgrades into a
+ * store 0.4.676 still refuses.
+ *
+ * Per STORE, not per handle, and for the life of the process: the fact being remembered is about
+ * the store on disk, and a restart is exactly when it stops being true (starting 0.4.677 again
+ * arms every store it opens, which the hatch's dialog says out loud).
+ */
+const leaseRolledBack = new Set<string>();
+
+export function noteLeaseRolledBack(storeDir: string): void {
+  if (storeDir) leaseRolledBack.add(storeDir);
+}
+
+export function wasLeaseRolledBack(storeDir: unknown): boolean {
+  return typeof storeDir === 'string' && leaseRolledBack.has(storeDir);
+}
+
+/** Test seam only: the set lives for the life of the process, which a test cannot restart. */
+export function forgetLeaseRollbacks(): void {
+  leaseRolledBack.clear();
+}
+
 export async function armLockLease(
   backend: Partial<AstralHandle>,
   log: (event: Record<string, unknown>) => void,
@@ -119,6 +154,15 @@ export async function armLockLease(
 ): Promise<boolean> {
   if (process.platform !== 'linux') return false;
   const astral = backend.astral;
+  // Jim's P2: a NEW handle reads the features from disk, so without this the next spawn arms the
+  // lease again and silently undoes the hatch the human just ran. Skipping is the whole point —
+  // and it is recorded, because "we deliberately did not arm this" is not the same event as a
+  // failed arm, and PN-1 really is off until 0.4.677 starts again.
+  if (wasLeaseRolledBack(astral?.storeDir)) {
+    log({ kind: 'scm', op: 'lock-lease', when, ok: false, skipped: true,
+      reason: 'this run took the lock lease off this store for a downgrade; it is armed again on the next start' });
+    return false;
+  }
   if (typeof astral?.enableLockLease !== 'function') {
     const reason = 'this build of astral-scm has no enableLockLease()';
     leaseByBackend.set(backend, { ok: false, reason });

@@ -676,10 +676,10 @@ const ROLL = loadTs('src/main/scm/astralLeaseRollback.ts');
 test('the hatch acts ONLY where this run armed the lease, and every refusal says why', () => {
   const store = { rollbackMigration: async () => ({ removed: 'lockLease' }) };
   const plan = ROLL.planLeaseRollback([
-    { storeDir: '/s/armed', lease: { ok: true }, store },
-    { storeDir: '/s/not-linux', lease: undefined, store },
-    { storeDir: '/s/arm-failed', lease: { ok: false, reason: 'another process is using this store' }, store },
-    { storeDir: '/s/old-build', lease: { ok: true }, store: {} }
+    { storeDir: '/s/armed', lease: { ok: true }, alreadyRolledBack: false, store },
+    { storeDir: '/s/not-linux', lease: undefined, alreadyRolledBack: false, store },
+    { storeDir: '/s/arm-failed', lease: { ok: false, reason: 'another process is using this store' }, alreadyRolledBack: false, store },
+    { storeDir: '/s/old-build', lease: { ok: true }, alreadyRolledBack: false, store: {} }
   ]);
   assert.deepEqual(plan.map((p) => [p.storeDir, p.act]), [
     ['/s/armed', true], ['/s/not-linux', false], ['/s/arm-failed', false], ['/s/old-build', false]
@@ -690,15 +690,20 @@ test('the hatch acts ONLY where this run armed the lease, and every refusal says
   assert.match(plan[1].why, /never arms the lock lease/);
   assert.match(plan[2].why, /could not arm the lease here \(another process is using this store\)/);
   assert.match(plan[2].why, /astral migrate --rollback/, 'and it names the tool that can still do it');
+  // Jim: that CLI call is the SAME staged call, so the advice carries its conditions or it is
+  // the cascade again with a different hand on it.
+  assert.match(plan[2].why, /ONCE against this store/);
+  assert.match(plan[2].why, /FEATURES file lists lockLease/);
+  assert.match(plan[2].why, /[Qq]uit Munder Difflin/);
   assert.match(plan[3].why, /no rollbackMigration\(\)/);
 });
 
 test('one pass per STORE, however many handles are open on it', () => {
   const store = { rollbackMigration: async () => ({ removed: 'lockLease' }) };
   const plan = ROLL.planLeaseRollback([
-    { storeDir: '/s/one', lease: { ok: true }, store },
-    { storeDir: '/s/one', lease: { ok: true }, store },
-    { storeDir: '/s/two', lease: { ok: true }, store }
+    { storeDir: '/s/one', lease: { ok: true }, alreadyRolledBack: false, store },
+    { storeDir: '/s/one', lease: { ok: true }, alreadyRolledBack: false, store },
+    { storeDir: '/s/two', lease: { ok: true }, alreadyRolledBack: false, store }
   ]);
   assert.deepEqual(plan.map((p) => p.storeDir), ['/s/one', '/s/two']);
 });
@@ -746,6 +751,111 @@ test('the summary counts what happened and never reads as a bare "done"', () => 
     'FAILED: /s/b — astral rolled something back, but not the lock lease ({"from":3,"to":2})',
     'skipped: /s/skip — this build of astral-scm has no rollbackMigration()'
   ]);
+});
+
+test("Jim P1: a SECOND hatch run makes no second rollbackMigration call — it would eat the journal", async () => {
+  // Executed, not asserted from the docs. ASTRAL decides what to undo from the HANDLE's in-memory
+  // feature list: once the lease is off that handle, the newest feature it still believes in is
+  // the journal, so a second call returns {from:3,to:2} and the journal is gone. The fake answers
+  // exactly as Jim's probe measured, so if the guard ever stops working this test eats the
+  // journal in miniature and says so.
+  SELECT.forgetLeaseRollbacks();
+  let calls = 0;
+  const store = {
+    storeDir: '/s/journal',
+    rollbackMigration: async () => { calls += 1; return calls === 1 ? { removed: 'lockLease' } : { from: 3, to: 2 }; }
+  };
+  const target = () => ({ storeDir: '/s/journal', lease: { ok: true }, alreadyRolledBack: SELECT.wasLeaseRolledBack('/s/journal'), store });
+
+  const first = ROLL.planLeaseRollback([target()]);
+  assert.equal(first[0].act, true);
+  const outcome = await ROLL.rollbackLeaseOnStore({ storeDir: '/s/journal', store });
+  assert.deepEqual(outcome, { storeDir: '/s/journal', ok: true });
+  SELECT.noteLeaseRolledBack('/s/journal');
+
+  const second = ROLL.planLeaseRollback([target()]);
+  assert.equal(second[0].act, false, 'the second run must refuse');
+  assert.match(second[0].why, /already took the lease off/);
+  assert.match(second[0].why, /journal/, 'and it says what the second call would actually do');
+  assert.equal(calls, 1, 'exactly ONE rollbackMigration call across two hatch runs');
+  SELECT.forgetLeaseRollbacks();
+});
+
+test('Jim P2: a spawn after the hatch does NOT arm the lease again', async (t) => {
+  // The mirror image of P1 and the one that reaches the human: a NEW handle reads the features
+  // from DISK, so without this guard the next spawn puts the lease straight back on and 0.4.676
+  // refuses a store the dialog said had been cleared.
+  SELECT.forgetLeaseRollbacks();
+  const mod = fakeAstralModule(t, `
+    const calls = { enableLockLease: 0 };
+    class AstralBackend {
+      constructor(storeDir) {
+        this.id = 'astral';
+        this.astral = {
+          storeDir,
+          enableLockLease: async () => { calls.enableLockLease++; return { features: ['lockLease'] }; },
+          close: () => {}
+        };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend, calls };
+  `);
+  const events = [];
+  await onLinux('linux', async () => {
+    await SELECT.loadAstral(mod, '/tmp/store-rb', undefined, (e) => events.push(e));
+    assert.equal(require(mod).calls.enableLockLease, 1, 'the first open arms it, as always');
+    SELECT.noteLeaseRolledBack('/tmp/store-rb');   // the human ran the hatch
+    await SELECT.loadAstral(mod, '/tmp/store-rb', undefined, (e) => events.push(e)); // a spawn
+  });
+  t.after(() => { SELECT.closeAstralBackends(); SELECT.forgetLeaseRollbacks(); });
+  assert.equal(require(mod).calls.enableLockLease, 1, 'the spawn must NOT arm it again');
+  const skipped = events.filter((e) => e.op === 'lock-lease' && e.skipped);
+  assert.equal(skipped.length, 1, 'and the skip is recorded, not silent');
+  assert.match(skipped[0].reason, /took the lock lease off this store for a downgrade/);
+  assert.match(skipped[0].reason, /armed again on the next start/, 'with the condition that ends it');
+  assert.equal(skipped[0].ok, false, 'not armed is not ok, even when it is deliberate');
+});
+
+test('the memory is per STORE, and another store is untouched by it', async () => {
+  SELECT.forgetLeaseRollbacks();
+  SELECT.noteLeaseRolledBack('/s/a');
+  assert.equal(SELECT.wasLeaseRolledBack('/s/a'), true);
+  assert.equal(SELECT.wasLeaseRolledBack('/s/b'), false);
+  assert.equal(SELECT.wasLeaseRolledBack(undefined), false, 'a handle that cannot name its store is not "rolled back"');
+  SELECT.forgetLeaseRollbacks();
+  assert.equal(SELECT.wasLeaseRolledBack('/s/a'), false);
+});
+
+test('Jim P3: handles that cannot name their store each get their own line, never one', () => {
+  // They used to share the literal '(unnamed store)', so the plan de-duplicated them into one and
+  // the rest vanished with no skipped line at all. Better to report a store twice than lose one.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
+  assert.match(run, /\(unnamed store \$\{\+\+unnamed\}\)/, 'each unnamed handle gets a distinct key');
+  // Comments stripped first: the paragraph above the fix QUOTES the old literal to explain it,
+  // and a guard that cannot tell code from the prose describing it fails on its own explanation.
+  const code = run.replace(/\/\/[^\n]*/g, '');
+  assert.ok(!/'\(unnamed store\)'/.test(code), 'and never the shared literal that collapsed them');
+  // The plan de-duplicates on storeDir, so distinct keys is exactly what keeps them apart.
+  const plan = ROLL.planLeaseRollback([
+    { storeDir: '(unnamed store 1)', lease: undefined, alreadyRolledBack: false, store: {} },
+    { storeDir: '(unnamed store 2)', lease: undefined, alreadyRolledBack: false, store: {} }
+  ]);
+  assert.equal(plan.length, 2, 'two handles, two skipped lines');
+});
+
+test('the done dialog tells the human to quit before downgrading, and only when it removed something', () => {
+  // SOURCE CHECK, labelled. Jim's P2 again, on the human-facing side: "removed" stops being true
+  // the next time 0.4.677 starts, so the dialog that says it must say that too.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
+  assert.match(run, /summary\.removed > 0 \? `\$\{mainT\('mainUi\.scmLeaseRollbackQuitNow'\)\}/);
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+  const text = en.mainUi.scmLeaseRollbackQuitNow;
+  assert.match(text, /Quit Munder Difflin now/);
+  assert.match(text, /arms the lock lease again on every store it opens/, 'it says WHY quitting matters');
+  assert.match(text, /no work was deleted/, 'and keeps the reassurance that is still true');
 });
 
 test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {
