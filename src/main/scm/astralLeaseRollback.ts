@@ -140,11 +140,35 @@ export interface LeaseRollbackHandle {
  * The memory is injected rather than imported so the test can supply a fresh one; in the product
  * both come from `scm/select.ts`, which owns it because `armLockLease` has to consult it too.
  */
+/**
+ * t-2062 S9 (Kelly's K2) — ONE handle per store, and the RIGHT one.
+ *
+ * MSPC holds several handles on the same store: the boot preflight's, the quarantine dashboard's,
+ * and one per spawn. The hatch used `openAstralStores()`, which keeps the FIRST — and on the one
+ * run that matters, the 676 -> 677 upgrade, the first is the boot preflight's, whose arm FAILED
+ * because the store was still at schema 1. The plan then refused its own target with "this run
+ * could not arm the lease here", so the hatch was useless on exactly the upgrade it exists for.
+ *
+ * The lease is a property of the STORE, so any handle that armed it is evidence the store has
+ * it. Prefer such a handle; fall back to the first when none armed, so the refusal that follows
+ * still names a real reason rather than silently dropping the store.
+ */
+export function pickHandlePerStore(handles: readonly LeaseRollbackHandle[]): LeaseRollbackHandle[] {
+  const best = new Map<string, LeaseRollbackHandle>();
+  const order: string[] = [];
+  for (const h of handles) {
+    const seen = best.get(h.storeDir);
+    if (!seen) { best.set(h.storeDir, h); order.push(h.storeDir); continue; }
+    if (seen.lease?.ok !== true && h.lease?.ok === true) best.set(h.storeDir, h);
+  }
+  return order.map((d) => best.get(d)!);
+}
+
 export function planLeaseRollbackFor(
   handles: readonly LeaseRollbackHandle[],
   wasRolledBack: (storeDir: string) => boolean
 ): LeasePlanEntry[] {
-  return planLeaseRollback(handles.map((h) => ({ ...h, alreadyRolledBack: wasRolledBack(h.storeDir) })));
+  return planLeaseRollback(pickHandlePerStore(handles).map((h) => ({ ...h, alreadyRolledBack: wasRolledBack(h.storeDir) })));
 }
 
 /**
@@ -160,6 +184,9 @@ export async function runLeaseRollback(
   plan: readonly LeasePlanEntry[],
   deps: {
     noteRolledBack: (storeDir: string) => void;
+    /** Kelly's K1: drop every OTHER handle on that store, so none of them can write the lease
+     *  back from a stale feature cache. Optional only so a test can leave it out and say so. */
+    closeOtherHandles?: (storeDir: string, keep: RollbackableStore) => void;
     rollback?: (entry: { storeDir: string; store: RollbackableStore }) => Promise<LeaseRollbackOutcome>;
   }
 ): Promise<{ plan: readonly LeasePlanEntry[]; outcomes: LeaseRollbackOutcome[] }> {
@@ -174,6 +201,12 @@ export async function runLeaseRollback(
     // today, and cheap. A plain FAILURE — a throw, a refusal — changed nothing, so a retry
     // stays available.
     if (outcome.ok || 'unexpected' in outcome) deps.noteRolledBack(entry.storeDir);
+    // Kelly's K1: a handle we did NOT act through still believes the lease is on, and ASTRAL's
+    // addFeature writes the feature list from that cache — so its next mutation (a native
+    // workspace, the journal, tree2) puts the lease straight back and 0.4.676 refuses a store
+    // the human was just told was cleared. MSPC cannot refresh another handle's cache; it can
+    // stop it existing. Only after a SUCCESS: a store we did not change has nothing to protect.
+    if (outcome.ok) deps.closeOtherHandles?.(entry.storeDir, entry.store);
     outcomes.push(outcome);
   }
   return { plan, outcomes };

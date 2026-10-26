@@ -919,13 +919,130 @@ test('index.ts drives that sequence, and no longer records by hand', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
   const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
   assert.match(run, /const plan = planLeaseRollbackFor\(handles, wasLeaseRolledBack\);/);
-  assert.match(run, /await runLeaseRollback\(plan, \{ noteRolledBack: noteLeaseRolledBack \}\);/);
+  assert.match(run, /await runLeaseRollback\(plan, \{/);
+  assert.match(run, /noteRolledBack: noteLeaseRolledBack,/);
+  // Kelly's K1: the sequence is given a way to drop the OTHER handles on a store it just
+  // cleared, and the handle it acted THROUGH is kept.
+  assert.match(run, /closeOtherHandles: \(storeDir, keep\) => \{/);
+  assert.match(run, /closeAstralStoreHandles\(storeDir, \(e\) => hive\.appendLog\(e\), keep as object\)/);
+  // Kelly's K2: every handle goes in, not one per store.
+  assert.match(run, /const handles = openAstralBackends\(\)\.map/);
+  assert.ok(!/openAstralStores\(\)/.test(run.replace(/\/\/[^\n]*/g, '')), 'the first-per-store accessor is gone from the hatch');
   // ONE plan: the one the human was shown is the one that is acted on. Two would let the
   // confirmation and the action disagree with nothing to notice it.
   assert.equal((run.match(/planLeaseRollbackFor\(/g) || []).length, 1);
   const code = run.replace(/\/\/[^\n]*/g, '');
   assert.ok(!/noteLeaseRolledBack\(entry\.storeDir\)/.test(code), 'the hand-rolled record is gone');
   assert.ok(!/rollbackLeaseOnStore\(/.test(code), 'and the hand-rolled loop with it');
+});
+
+// ── Kelly's HOLD: several handles on ONE store ─────────────────────────────
+
+test("Kelly K2: on the 676 -> 677 upgrade the hatch must not refuse its own target", async () => {
+  // MSPC holds several handles on a store: the boot preflight's (first, kept until quit), the
+  // quarantine dashboard's, one per spawn. The preflight's arm FAILED on a schema-1 store, and
+  // the hatch used the FIRST handle per store — so on the one run it exists for, the upgrade,
+  // it refused with "this run could not arm the lease here". Her exact two-handle order.
+  const store = { rollbackMigration: async () => ({ removed: 'lockLease' }) };
+  const preflight = { storeDir: '/s/up', lease: { ok: false, reason: 'the store is at schema 1: migrate it first' }, store };
+  const spawned = { storeDir: '/s/up', lease: { ok: true }, store };
+
+  const picked = ROLL.pickHandlePerStore([preflight, spawned]);
+  assert.equal(picked.length, 1, 'still one handle per store');
+  assert.equal(picked[0], spawned, 'and it is the one that actually armed the lease');
+
+  const plan = ROLL.planLeaseRollbackFor([preflight, spawned], () => false);
+  assert.equal(plan[0].act, true, 'so the hatch acts on the upgrade run instead of refusing');
+
+  // Order must not matter: the armed handle wins whichever way round they arrive.
+  assert.equal(ROLL.planLeaseRollbackFor([spawned, preflight], () => false)[0].act, true);
+});
+
+test('with NO handle armed, the store still appears — with a reason, never dropped', () => {
+  const store = { rollbackMigration: async () => ({ removed: 'lockLease' }) };
+  const a = { storeDir: '/s/none', lease: { ok: false, reason: 'another process is using this store' }, store };
+  const b = { storeDir: '/s/none', lease: undefined, store };
+  const plan = ROLL.planLeaseRollbackFor([a, b], () => false);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].act, false);
+  assert.match(plan[0].why, /could not arm the lease here/, 'the first handle’s real reason, not silence');
+});
+
+test('Kelly K1: after a successful rollback, the OTHER handles on that store are dropped', async () => {
+  // ASTRAL's addFeature writes the feature list from the HANDLE's cache. A sibling handle that
+  // still believes the lease is on puts it back on its next mutation — she measured
+  // ["journal","lockLease"] -> rollback -> ["journal"] -> B adds nativeWs ->
+  // ["journal","lockLease","nativeWs"]. MSPC cannot refresh B's cache; it can close B.
+  const acted = { id: 'A', rollbackMigration: async () => ({ removed: 'lockLease' }) };
+  const closed = [];
+  const memory = new Set();
+  const handles = [{ storeDir: '/s/two', lease: { ok: true }, store: acted }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d),
+    closeOtherHandles: (storeDir, keep) => closed.push([storeDir, keep.id])
+  });
+  assert.deepEqual(closed, [['/s/two', 'A']], 'asked once, for that store, keeping the handle we acted through');
+});
+
+test('a FAILED rollback closes nothing — there is nothing to protect', async () => {
+  const closed = [];
+  const memory = new Set();
+  const handles = [{ storeDir: '/s/busy', lease: { ok: true }, store: { rollbackMigration: async () => { throw new Error('another ASTRAL process is using this store'); } } }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d),
+    closeOtherHandles: (storeDir, keep) => closed.push([storeDir, keep])
+  });
+  assert.deepEqual(closed, [], 'the store still has its lease; closing handles would help nobody');
+});
+
+test('closeAstralStoreHandles drops only that store, keeps the one it is told to, and untracks them', async (t) => {
+  const mod = fakeAstralModule(t, `
+    const closed = [];
+    class AstralBackend {
+      constructor(storeDir) {
+        this.id = 'astral';
+        this.astral = { storeDir, close: () => closed.push(storeDir), enableLockLease: async () => ({ features: ['lockLease'] }) };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend, closed };
+  `);
+  const a1 = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/one', undefined, () => {}));
+  const a2 = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/one', undefined, () => {}));
+  const b1 = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/other', undefined, () => {}));
+  t.after(() => { SELECT.closeAstralBackends(); SELECT.forgetLeaseRollbacks(); });
+  assert.equal(SELECT.openAstralBackends().length, 3);
+
+  const events = [];
+  const n = SELECT.closeAstralStoreHandles('/s/one', (e) => events.push(e), a1);
+  assert.equal(n, 1, 'only the sibling on that store');
+  const left = SELECT.openAstralBackends();
+  assert.equal(left.length, 2, 'and it is UNTRACKED, so the shutdown will not close it twice');
+  assert.ok(left.includes(a1) && left.includes(b1));
+  assert.ok(!left.includes(a2));
+  assert.equal(require(mod).closed.filter((d) => d === '/s/one').length, 1);
+  assert.equal(require(mod).closed.filter((d) => d === '/s/other').length, 0, 'another store is untouched');
+  assert.equal(events.at(-1).op, 'close-store');
+});
+
+test('a sibling whose close() THROWS is still untracked — it must not resurrect anything', async (t) => {
+  const mod = fakeAstralModule(t, `
+    class AstralBackend {
+      constructor(storeDir) {
+        this.id = 'astral';
+        this.astral = { storeDir, close: () => { throw new Error('already closed'); }, enableLockLease: async () => ({ features: [] }) };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend };
+  `);
+  const keep = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/throws', undefined, () => {}));
+  await onLinux('linux', () => SELECT.loadAstral(mod, '/s/throws', undefined, () => {}));
+  t.after(() => { SELECT.closeAstralBackends(); SELECT.forgetLeaseRollbacks(); });
+  const events = [];
+  assert.equal(SELECT.closeAstralStoreHandles('/s/throws', (e) => events.push(e), keep), 1);
+  assert.equal(SELECT.openAstralBackends().length, 1, 'untracked despite the throw');
+  assert.ok(events.some((e) => e.op === 'close-store' && e.ok === false), 'and the throw is reported');
 });
 
 test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {

@@ -205,8 +205,10 @@ export function closeAstralBackends(log?: (event: Record<string, unknown>) => vo
 
 /** Every handle open right now — a copy, never the live Set. The SHUTDOWN wants this one: each
  *  handle owns its own watchers and timers, so each has to be closed. */
-export function openAstralBackends(): SourceControlBackend[] {
-  return [...openBackends];
+export function openAstralBackends(): (SourceControlBackend & AstralHandle)[] {
+  // t-2062 S9: typed as handles for the same reason openAstralStores is — every caller wants
+  // `.astral`, and the shutdown is the only one that does not.
+  return [...openBackends] as (SourceControlBackend & AstralHandle)[];
 }
 
 /**
@@ -222,6 +224,46 @@ export function openAstralBackends(): SourceControlBackend[] {
  * rather than being dropped: skipping it would mean never verifying it at all, and this function
  * exists to save duplicate work, not to decide what is worth verifying.
  */
+/**
+ * t-2062 S9 (Kelly's K1) — close every handle this process holds on ONE store.
+ *
+ * The hatch needs it. ASTRAL's `addFeature` writes the feature list from the HANDLE's cache, so
+ * a second handle that still believes the lease is on writes it straight back on its next
+ * mutation (a native workspace, the journal, tree2) — Kelly measured exactly that: the hatch
+ * removes the lease through handle A, handle B adds `nativeWs`, and the file comes back as
+ * `["journal","lockLease","nativeWs"]`. The human has been told "removed, quit now" and 0.4.676
+ * still refuses the store.
+ *
+ * So after a successful rollback the OTHER handles on that store stop existing. Closing is the
+ * only lever MSPC has: it cannot refresh another handle's cache, and it must not keep a handle
+ * alive that can resurrect what the human just removed. A later `loadAstral` on the same store
+ * re-opens with a fresh cache and does NOT re-arm, because `wasLeaseRolledBack` already stops it.
+ */
+export function closeAstralStoreHandles(
+  storeDir: string,
+  log?: (event: Record<string, unknown>) => void,
+  keep?: object
+): number {
+  if (!storeDir) return 0;
+  let closed = 0;
+  for (const backend of [...openBackends]) {
+    if (backend === keep) continue;
+    const astral = (backend as SourceControlBackend & AstralHandle).astral;
+    if (astral?.storeDir !== storeDir) continue;
+    try {
+      if (typeof astral?.close === 'function') astral.close();
+    } catch (e) {
+      try { log?.({ kind: 'scm', op: 'close-store', ok: false, reason: e instanceof Error ? e.message : String(e) }); } catch { /* best-effort */ }
+    }
+    // Untracked whether or not close() threw: a handle we have abandoned must not be closed
+    // again at shutdown, and must not be offered to the verify or to a later hatch run.
+    openBackends.delete(backend);
+    closed++;
+  }
+  try { log?.({ kind: 'scm', op: 'close-store', ok: true, closed }); } catch { /* best-effort */ }
+  return closed;
+}
+
 export function openAstralStores(): (SourceControlBackend & AstralHandle)[] {
   // The whole reason this returns handles is so the caller can reach `.astral`, so it says so in
   // the type instead of making every caller re-assert it. t-2062 S9: that also keeps the caller

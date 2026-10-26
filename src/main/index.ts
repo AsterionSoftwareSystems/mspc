@@ -117,7 +117,7 @@ import {
   removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { selectBackend, closeAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, noteLeaseRolledBack, wasLeaseRolledBack, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
+import { selectBackend, closeAstralBackends, closeAstralStoreHandles, openAstralBackends, openAstralStores, loadAstral, armLockLease, leaseState, noteLeaseRolledBack, wasLeaseRolledBack, astralUnavailableReason, DEFAULT_ASTRAL_MODULE, type AstralHandle } from './scm/select';
 import { planLeaseRollbackFor, runLeaseRollback, leaseRollbackSummary, type RollbackableStore } from './scm/astralLeaseRollback';
 import { shouldIdleVerify, verifyOneStore, IDLE_VERIFY_QUIET_MS } from './scm/astralIdleVerify';
 import { bannerAction } from './scm/astralBannerDecision';
@@ -9583,7 +9583,10 @@ async function runAstralLeaseRollback(): Promise<void> {
   // without even a skipped line — the same rule openAstralStores already follows for the verify,
   // and for the same reason: better to report a store twice than to lose one silently.
   let unnamed = 0;
-  const handles = openAstralStores().map((b) => ({
+  // Kelly's K2: EVERY handle, not one per store. openAstralStores keeps the FIRST, which on the
+  // 676 -> 677 upgrade run is the boot preflight's — whose arm failed on a schema-1 store, so the
+  // hatch refused its own target. planLeaseRollbackFor picks the right one per store.
+  const handles = openAstralBackends().map((b) => ({
     storeDir: typeof b.astral?.storeDir === 'string' && b.astral.storeDir
       ? b.astral.storeDir
       : `(unnamed store ${++unnamed})`,
@@ -9614,7 +9617,15 @@ async function runAstralLeaseRollback(): Promise<void> {
     detail: mainT('mainUi.scmLeaseRollbackConfirmBody', { count: doable.length })
   });
   if (confirm.response !== 0) return;
-  const { outcomes } = await runLeaseRollback(plan, { noteRolledBack: noteLeaseRolledBack });
+  const { outcomes } = await runLeaseRollback(plan, {
+    noteRolledBack: noteLeaseRolledBack,
+    // Kelly's K1. `keep` is the handle we acted THROUGH: its cache is correct now, and closing
+    // it here would leave the shutdown with nothing to close for this store.
+    closeOtherHandles: (storeDir, keep) => {
+      try { closeAstralStoreHandles(storeDir, (e) => hive.appendLog(e), keep as object); }
+      catch (e) { console.error('[scm] close other handles:', e); }
+    }
+  });
   const summary = leaseRollbackSummary(plan, outcomes);
   try {
     hive.appendLog({ kind: 'scm', op: 'lock-lease-rollback', removed: summary.removed, failed: summary.failed, skipped: summary.skipped });
