@@ -892,6 +892,11 @@
    "reason": "Delivery failure reason, only logged"
   },
   {
+   "pair": "src/shared/submitVerify.ts | the prompt no longer holds our draft",
+   "class": "model",
+   "reason": "t-2081 retry round reason, only logged (deliver-enter-retry skippedReason) on the round that ENDS an unsubmitted hold"
+  },
+  {
    "pair": "src/shared/submitVerify.ts | the prompt starts with a slash command that is not ours",
    "class": "model",
    "reason": "Submit-verify block reason, only logged (deliver-blocked)"
