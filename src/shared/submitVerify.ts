@@ -471,6 +471,30 @@ export function draftConsumedByScreen(screen: string, tail: string): boolean {
   return !screen.replace(/\s+/g, '').includes(tail);
 }
 
+/** t-2078: is the text sitting in the input `box` right now OUR OWN leftover from an earlier,
+ *  unsuccessful attempt to deliver EXACTLY `typed`? A stuck delivery retries the same queue head
+ *  every flush (nothing acknowledges it on a 'blocked' outcome), so if the box still holds what
+ *  THIS attempt was about to send, that is unambiguously ours -- never a stranger's command
+ *  (t-851's "already a slash command on the prompt" refusal stays deliberate for everything
+ *  else; this function exists to tell the two apart, not to loosen that refusal).
+ *
+ * Compared against the INPUT BOX specifically, read fresh at the call site -- never against a
+ * wider output tail or a renderer-tracked flag. A flag can desync from the real screen (two
+ * independently-maintained pieces of state can drift, as t-2021's own hypothesis (ii) about a
+ * related desync already notes); a wider tail risks matching a transcript ECHO of an
+ * already-submitted message rather than the live prompt (the same risk t-2021 flags for its own
+ * 40-line scan). Reuses draftConsumedByScreen/draftTail (t-896), the same whitespace-squashed,
+ * bounded-tail comparison already relied on elsewhere for "is our text still visible" -- not a
+ * new, parallel heuristic.
+ *
+ * An unreadable box (`null`) never matches: never clear on uncertain evidence, the same
+ * fail-safe direction every other box read in this module takes. */
+export function isOwnLeftoverOnPrompt(box: string | null, typed: string): boolean {
+  if (box === null) return false;
+  const stripped = typed.replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
+  return !draftConsumedByScreen(box, draftTail(stripped));
+}
+
 /** t-896: poll `screen()` until our typed text is no longer found in it (see
  *  `draftConsumedByScreen`) or `timeoutMs` elapses. This is the FLOOR evidence behind
  *  the bounded hold on an 'unverified' outcome (god's decision on t-896): Claude's own

@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, slashVerb, SLASH_ON_PROMPT_REASON, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed, retryUnsubmittedEnter } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SLASH_ON_PROMPT_REASON, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed, isOwnLeftoverOnPrompt, retryUnsubmittedEnter } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -39,7 +39,6 @@ import {
   terminalPromptBlock,
   terminalAutomationBlockFor,
   markAutomationPending,
-  isOwnAutomationDraft,
   clearTerminalDraft
 } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
@@ -1216,17 +1215,27 @@ export function useHive(config: HarnessConfig | null): void {
         if (verdict === 'blocked') {
           // t-2078: the "a slash command is already on the prompt" refusal (t-851) does
           // not distinguish WHOSE command it is. When it is a human's or another tool's,
-          // that is exactly right — we must stay hands-off (t-851). But the automation
-          // gate's own staleness timeout (terminalPool's hasTerminalDraft doc) lets a new
-          // delivery attempt through even while OUR OWN earlier draft is still physically
-          // sitting there (its Enter absorbed, its retry long since stale) — this refusal
-          // is the first evidence of that, and giving up behind our own leftover text
-          // (BLOCKED_GIVE_UP_AFTER, below) opened a permanent ASK ME card for a standup
-          // /compact the app itself typed. Clear it (the same Ctrl-U path t-591b already
-          // uses for an abandoned draft) and let the next flush retry clean, instead of
-          // counting this toward the give-up at all.
-          if (result?.reason === SLASH_ON_PROMPT_REASON && target.ptyId && isOwnAutomationDraft(target.ptyId)) {
-            const discarded = clearTerminalDraft(target.ptyId);
+          // that is exactly right — we must stay hands-off (t-851). But a STUCK delivery
+          // retries the SAME queue head every flush (nothing acknowledges it on a
+          // 'blocked' outcome), so a box that still holds exactly the text THIS attempt
+          // was about to send is unambiguously our own leftover from an earlier attempt,
+          // not a stranger's command — giving up behind it (BLOCKED_GIVE_UP_AFTER, below)
+          // opened a permanent ASK ME card for a standup /compact the app itself typed.
+          //
+          // Jim's review (first cut, P1): checking terminalPool's `automationDraft` flag
+          // here cannot work, by construction — the outer gate at the top of this drain
+          // function (`!isTerminalAutomationSafe`, which reads that SAME flag with no
+          // staleness expiry by design) already returns before this line whenever that
+          // flag is true, so by the time this branch runs it is always false. Compare
+          // against the box's ACTUAL content instead, via isOwnLeftoverOnPrompt
+          // (submitVerify.ts): it is read fresh right here, not a renderer-tracked flag
+          // that can desync from the real screen (t-2021's own hypothesis (ii) for a
+          // related desync).
+          const box = target.ptyId ? terminalPromptBlock(target.ptyId) : null;
+          const ownLeftover = result?.reason === SLASH_ON_PROMPT_REASON && target.ptyId
+            && isOwnLeftoverOnPrompt(box, typed);
+          if (ownLeftover) {
+            const discarded = clearTerminalDraft(target.ptyId!);
             logDelivery({
               kind: 'deliver-blocked', agentId: target.id, messageId: next.id, nudge,
               outcome: 'blocked', enters: result?.enters, chars: typed.length,
