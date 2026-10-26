@@ -617,7 +617,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // LANDING-REBASE MERGE (Oscar): this commit's own delta is +0 (2880 -> 2880 on the OLD base), applied to the 2885 this file
   //   carries on the NEW base: 2885 + 0 = 2885. Its absolute number was about a base that no
   //   longer exists. RE-DERIVED by the run; the suite is the authority, not this arithmetic.
-  assert.equal(EN_KEYS.length, 2885, 'the key count is pinned so a silent gain or loss is visible');
+  // LANDING-REBASE MERGE (Oscar): the incoming commit is S9's OWN earlier landing rebase
+  //   ("one pin, measured not computed"), where I replaced a hand-computed 2880 with the 2881 the
+  //   suite actually reported. Its delta is therefore +1, and it carries no "A -> B" comment to
+  //   read, which is why the mechanical resolver refused it instead of guessing: 2885 + 1 = 2886.
+  //   The lesson that commit exists to record is the one that governs this whole rebase — the pin
+  //   is RE-DERIVED from a run, and every number above is a prediction the suite gets to overrule.
+  assert.equal(EN_KEYS.length, 2886, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
