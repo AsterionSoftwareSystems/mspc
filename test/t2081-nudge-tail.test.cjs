@@ -265,3 +265,45 @@ test("the renderer's OWN hold reaches main, which is where the signal is read fr
   assert.match(idx, /else if \(ev\.kind === 'deliver-unsubmitted'\) workerWake\.noteUnsubmitted\(ev\.agentId\);/);
   assert.match(idx, /unsubmittedSince: \(id\) => workerWake\.unsubmittedSince\(id\)/);
 });
+
+// ── the bridge: main's validator is an allow-list ──────────────────────────
+
+test('the box sample survives main’s validator — an allow-list drops what it does not name', () => {
+  // Found by reading, not by a red test, and it would have made item 3 useless exactly where it
+  // is needed: every one of god's 3,569 rounds is logged from the RENDERER, and the renderer's
+  // event crosses IPC into sanitizeDeliveryLog, which copies only the fields it names.
+  const ev = SV.sanitizeDeliveryLog(
+    { kind: 'deliver-enter-retry', agentId: 'god', enters: 4, box: 'You have new hive inbox', boxEmpty: false },
+    'renderer'
+  );
+  assert.equal(ev.box, 'You have new hive inbox');
+  assert.equal(ev.boxEmpty, false);
+});
+
+test('an EMPTY box is kept, because "" is the answer that matters', () => {
+  const ev = SV.sanitizeDeliveryLog(
+    { kind: 'deliver-enter-retry', agentId: 'god', box: '   ', boxEmpty: true }, 'renderer'
+  );
+  assert.equal(ev.box, '', 'kept as an empty string, not dropped as falsy');
+  assert.equal(ev.boxEmpty, true);
+});
+
+test('a hostile box is cleaned and bounded like every other field off the wire', () => {
+  const ev = SV.sanitizeDeliveryLog(
+    { kind: 'deliver-enter-retry', agentId: 'god', box: `\u001b[2J\u0007${'x'.repeat(500)}`, boxEmpty: 'yes' },
+    'renderer'
+  );
+  assert.ok(!/[\u0000-\u001f\u007f]/.test(ev.box), 'control characters are gone');
+  assert.ok(ev.box.length <= SV.BOX_SAMPLE_CHARS);
+  assert.equal(ev.boxEmpty, undefined, 'a non-boolean is dropped, not coerced');
+});
+
+test('the renderer DECLARES the pair, so the next person does not have to find it by reading', () => {
+  // SOURCE CHECK, labelled. The fields reached main fine before this; TypeScript did not object
+  // because they went in through a spread, which skips excess-property checking. A green
+  // typecheck said nothing about whether main would keep them.
+  const hook = fsx.readFileSync(pathx.join(__dirname, '..', 'src/renderer/src/hooks/useHive.ts'), 'utf8');
+  const sig = hook.slice(hook.indexOf('function logDelivery(ev: {'), hook.indexOf('}): void {'));
+  assert.match(sig, /box\?: string;/);
+  assert.match(sig, /boxEmpty\?: boolean;/);
+});

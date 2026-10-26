@@ -199,6 +199,11 @@ function logDelivery(ev: {
   draftConsumedMs?: number;
   /** t-896: what a bounded hold decided — never present on an ordinary delivery. */
   holdResolution?: 'consumed' | 'released';
+  /** t-2081 'deliver-enter-retry': the bounded input-box sample and whether it was empty.
+   *  DECLARED here rather than smuggled in through a spread: the fields reached main fine but
+   *  sanitizeDeliveryLog is an allow-list, so an undeclared pair is dropped without a word. */
+  box?: string;
+  boxEmpty?: boolean;
 }): void {
   try { void window.cth.hiveDeliveryLog(ev).catch(() => { /* best-effort */ }); } catch { /* best-effort */ }
 }

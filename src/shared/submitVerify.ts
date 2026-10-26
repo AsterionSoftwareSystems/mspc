@@ -748,6 +748,13 @@ export interface DeliveryLogEvent {
    *  are what separates them. */
   menuFooter?: string;
   inputBoxAfter?: boolean;
+  /** t-2081 'deliver-enter-retry': a squashed, BOX_SAMPLE_CHARS-bounded copy of the INPUT BOX,
+   *  and whether it was empty. Sampled on round 1, every BOX_SAMPLE_EVERY rounds, and always on
+   *  the round that ends the hold. 53 episodes and 3,569 Enters were logged before this existed
+   *  and not one of them can say whether the prompt held our text or was already empty — the
+   *  retry logged a counter and nothing else. Renderer path only: main's watchdog has no box. */
+  box?: string;
+  boxEmpty?: boolean;
   /** t-896: how long `awaitDraftConsumed` took, and whether it found positive evidence within
    *  DRAFT_HOLD_TIMEOUT_MS. Present only when a bounded hold's poll actually ran (an 'unverified'
    *  outcome with no stronger, hook-based evidence) — logged for ORDINARY messages too, not just
@@ -808,6 +815,15 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     if (verb.startsWith('/')) out.verb = verb;
   }
   if (typeof r.inputBoxAfter === 'boolean') out.inputBoxAfter = r.inputBoxAfter;
+  // t-2081: this validator is an ALLOW-LIST, so a field the renderer adds and main does not name
+  // here is dropped in silence — and the renderer is the path every one of god's episodes ran
+  // on, so the diagnostic would have been dead exactly where it is needed. Same treatment as
+  // menuFooter/reason because it arrives over IPC: control characters out, whitespace squashed,
+  // bounded. An EMPTY box is a real answer, so '' is kept rather than dropped as falsy.
+  if (typeof r.box === 'string') {
+    out.box = r.box.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, BOX_SAMPLE_CHARS);
+  }
+  if (typeof r.boxEmpty === 'boolean') out.boxEmpty = r.boxEmpty;
   // t-896: same treatment as echoMs/echoTimedOut, for the generic draft-consumed hold.
   if (Number.isInteger(r.draftConsumedMs) && (r.draftConsumedMs as number) >= 0 && (r.draftConsumedMs as number) <= 60_000) {
     out.draftConsumedMs = r.draftConsumedMs as number;
