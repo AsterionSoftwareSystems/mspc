@@ -858,6 +858,76 @@ test('the done dialog tells the human to quit before downgrading, and only when 
   assert.match(text, /no work was deleted/, 'and keeps the reassurance that is still true');
 });
 
+test("Jim re-check P2: the REAL sequence run twice refuses the second time, wiring and all", async () => {
+  // His two surviving mutants were both in the WIRING, not the function: delete the
+  // record-on-success, or hard-code alreadyRolledBack:false, and 48/48 stayed green while the
+  // cascade came back. planning + acting + remembering now live in one function, so this drives
+  // the real sequence twice against the fake that answers exactly what his probe measured.
+  let calls = 0;
+  const store = {
+    storeDir: '/s/journal',
+    rollbackMigration: async () => { calls += 1; return calls === 1 ? { removed: 'lockLease' } : { from: 3, to: 2 }; }
+  };
+  const memory = new Set();
+  const deps = {
+    wasRolledBack: (d) => memory.has(d),
+    noteRolledBack: (d) => memory.add(d)
+  };
+  const handles = [{ storeDir: '/s/journal', lease: { ok: true }, store }];
+
+  const once = async () => ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, deps.wasRolledBack), deps);
+  const first = await once();
+  assert.deepEqual(first.outcomes, [{ storeDir: '/s/journal', ok: true }]);
+  assert.equal(calls, 1);
+
+  const second = await once();
+  assert.deepEqual(second.outcomes, [], 'the second run acts on nothing');
+  assert.equal(second.plan[0].act, false);
+  assert.match(second.plan[0].why, /already took the lease off/);
+  assert.equal(calls, 1, 'STILL exactly one rollbackMigration call, across two full runs');
+});
+
+test('the memory is written by the sequence itself, so deleting it cannot stay green', async () => {
+  // The direct statement of what his mutant killed: after a successful run, the store is in the
+  // memory. If the record is removed from runLeaseRollback, this fails on its own.
+  const memory = new Set();
+  const handles = [{ storeDir: '/s/a', lease: { ok: true }, store: { rollbackMigration: async () => ({ removed: 'lockLease' }) } }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, (d) => memory.has(d)), { noteRolledBack: (d) => memory.add(d) });
+  assert.deepEqual([...memory], ['/s/a']);
+});
+
+test('a plain FAILURE leaves the store retryable; an UNEXPECTED result does not', async () => {
+  // A throw or a refusal changed nothing, so the human may try again. An unexpected result means
+  // astral rolled back something we did not ask for — we no longer know what the store has, and
+  // asking again would compound it. (Jim's optional P3: unreachable today, cheap insurance.)
+  const memory = new Set();
+  const deps = { wasRolledBack: (d) => memory.has(d), noteRolledBack: (d) => memory.add(d) };
+  const threw = [{ storeDir: '/s/threw', lease: { ok: true }, store: { rollbackMigration: async () => { throw new Error('another ASTRAL process is using this store'); } } }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(threw, deps.wasRolledBack), deps);
+  assert.deepEqual([...memory], [], 'a throw changed nothing, so it stays retryable');
+
+  const weird = [{ storeDir: '/s/weird', lease: { ok: true }, store: { rollbackMigration: async () => ({ from: 3, to: 2 }) } }];
+  const r = await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(weird, deps.wasRolledBack), deps);
+  assert.equal(r.outcomes[0].ok, false);
+  assert.ok('unexpected' in r.outcomes[0]);
+  assert.deepEqual([...memory], ['/s/weird'], 'an unexpected result makes the store untouchable');
+});
+
+test('index.ts drives that sequence, and no longer records by hand', () => {
+  // SOURCE CHECK, labelled: the dialogs need Electron. What is pinned is that the call site uses
+  // the lifted function — the exact thing whose absence his mutants exploited.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
+  assert.match(run, /const plan = planLeaseRollbackFor\(handles, wasLeaseRolledBack\);/);
+  assert.match(run, /await runLeaseRollback\(plan, \{ noteRolledBack: noteLeaseRolledBack \}\);/);
+  // ONE plan: the one the human was shown is the one that is acted on. Two would let the
+  // confirmation and the action disagree with nothing to notice it.
+  assert.equal((run.match(/planLeaseRollbackFor\(/g) || []).length, 1);
+  const code = run.replace(/\/\/[^\n]*/g, '');
+  assert.ok(!/noteLeaseRolledBack\(entry\.storeDir\)/.test(code), 'the hand-rolled record is gone');
+  assert.ok(!/rollbackLeaseOnStore\(/.test(code), 'and the hand-rolled loop with it');
+});
+
 test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {
   // SOURCE CHECK, labelled: the menu needs Electron. god asked for "menu or CLI, documented" —
   // an escape hatch nobody can reach is not one, so the REACHABILITY is pinned, not just the
@@ -870,7 +940,9 @@ test('the hatch is reachable: a File-menu item, no accelerator, behind a confirm
   const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
   assert.match(run, /dialog\.showMessageBox\(\{\s*type: 'warning'/, 'it asks first');
   assert.match(run, /if \(confirm\.response !== 0\) return;/, 'and Cancel really cancels');
-  assert.ok(run.indexOf('confirm.response') < run.indexOf('rollbackLeaseOnStore('), 'nothing is rolled back before the answer');
+  const act = run.indexOf('runLeaseRollback(');
+  assert.ok(act > 0, 'the hatch acts through the lifted sequence');
+  assert.ok(run.indexOf('confirm.response') < act, 'nothing is rolled back before the answer');
   assert.match(run, /scmLeaseRollbackConfirmBody/, 'and the question states the cost of saying yes');
 });
 

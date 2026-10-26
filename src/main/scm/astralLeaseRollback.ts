@@ -120,3 +120,61 @@ export function leaseRollbackSummary(
   ];
   return { removed, failed, skipped: skipped.length, lines };
 }
+
+/** The handles this process has open, as the hatch sees them before it plans anything. */
+export interface LeaseRollbackHandle {
+  storeDir: string;
+  lease: { ok: boolean; reason?: string } | undefined;
+  store: RollbackableStore;
+}
+
+/**
+ * t-2062 S9 (Jim's re-check P2) — plan, act, and REMEMBER, in one place that executes.
+ *
+ * The previous shape split those three across index.ts, and Jim's mutants proved the split was
+ * the hole: deleting `if (outcome.ok) noteRolledBack(...)` from the wiring, or hard-coding
+ * `alreadyRolledBack: false`, both left 48/48 green while restoring the second-click cascade.
+ * The function was pinned; the wiring that makes it hold in the product was not. Lifting the
+ * whole sequence here means a test can run the real thing TWICE and watch the second run refuse.
+ *
+ * The memory is injected rather than imported so the test can supply a fresh one; in the product
+ * both come from `scm/select.ts`, which owns it because `armLockLease` has to consult it too.
+ */
+export function planLeaseRollbackFor(
+  handles: readonly LeaseRollbackHandle[],
+  wasRolledBack: (storeDir: string) => boolean
+): LeasePlanEntry[] {
+  return planLeaseRollback(handles.map((h) => ({ ...h, alreadyRolledBack: wasRolledBack(h.storeDir) })));
+}
+
+/**
+ * Act on a plan, and remember what was changed.
+ *
+ * It takes the PLAN rather than the handles on purpose. The caller has to show that plan in a
+ * confirmation before anything happens, and a version of this that re-planned internally left
+ * two plans in the system — at which point hard-coding the caller's one to "nothing was rolled
+ * back yet" changed what the human was asked about while the action quietly did the right
+ * thing, and no test could see the difference. One plan, computed once, shown and then acted on.
+ */
+export async function runLeaseRollback(
+  plan: readonly LeasePlanEntry[],
+  deps: {
+    noteRolledBack: (storeDir: string) => void;
+    rollback?: (entry: { storeDir: string; store: RollbackableStore }) => Promise<LeaseRollbackOutcome>;
+  }
+): Promise<{ plan: readonly LeasePlanEntry[]; outcomes: LeaseRollbackOutcome[] }> {
+  const run = deps.rollback ?? rollbackLeaseOnStore;
+  const outcomes: LeaseRollbackOutcome[] = [];
+  for (const entry of plan) {
+    if (!entry.act) continue;
+    const outcome = await run({ storeDir: entry.storeDir, store: entry.store });
+    // On SUCCESS, obviously: a second call would undo the journal instead of the lease.
+    // On an UNEXPECTED result too (Jim's optional P3): the store did something we did not ask
+    // for and we no longer know what it has, so asking again would compound it. Unreachable
+    // today, and cheap. A plain FAILURE — a throw, a refusal — changed nothing, so a retry
+    // stays available.
+    if (outcome.ok || 'unexpected' in outcome) deps.noteRolledBack(entry.storeDir);
+    outcomes.push(outcome);
+  }
+  return { plan, outcomes };
+}
