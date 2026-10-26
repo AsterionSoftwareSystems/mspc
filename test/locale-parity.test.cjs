@@ -576,7 +576,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // ({{path}}), `quarantineConfirmDeleteCurrentPath` ({{path}}), `quarantineConfirmDeleteCreated`
   // ({{date}}) — the dialog now names the real entry it's about to delete, instead of
   // identical fixed text regardless of which id was requested.
-  assert.equal(EN_KEYS.length, 2867, 'the key count is pinned so a silent gain or loss is visible');
+  // 2867 -> 2868 (t-2077, Kelly's review R1): `stuckBanner.deliveryHeld`, the new stuck signal.
+  assert.equal(EN_KEYS.length, 2868, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

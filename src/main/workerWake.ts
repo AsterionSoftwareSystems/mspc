@@ -152,6 +152,18 @@ export class WorkerWakeWatchdog {
    *  when the generation it was given still matches the current one. */
   private retrying = new Map<string, number>();
   private retryGeneration = 0;
+  /** t-2077 (Kelly's review, K1 -- a real bug in the first cut): agentId → when the CURRENT
+   *  deliveryHeld episode started. `unsubmittedAt` cannot serve this directly: `noteHook` clears
+   *  it unconditionally on ANY submit-evidence hook (Stop/PreToolUse/PostToolUse/...), including
+   *  one from the agent's own unrelated turn mid-retry -- the exact scenario `retrying` already
+   *  exists to survive for the NUDGE gate, and deliveryHeld needs the same survival for its OWN
+   *  clock: without it, every such hook would wipe the start time back to "just started," so the
+   *  hold could accumulate past DELIVERY_HELD_STUCK_MS almost never in the real multi-hour
+   *  incident this signal exists to catch (measured: 3,369 Enter-retries on god, almost
+   *  certainly interleaved with the agent's OWN unrelated hook events the whole time). Set ONCE
+   *  per episode (if absent) by noteUnsubmitted; cleared ONLY by settleUnverifiedHold,
+   *  endUnsubmittedRetry or forget — never by noteHook. */
+  private deliveryHeldSince = new Map<string, number>();
 
   /** Record a PTY spawn so its boot sequence is left alone. */
   noteSpawn(ptyId: string, at = Date.now()): void {
@@ -172,30 +184,36 @@ export class WorkerWakeWatchdog {
     return this.lastPromptSubmitAt.get(agentId) ?? 0;
   }
 
-  /** t-2077: when this agent's CURRENT unsubmitted/enter-retry hold started (0 = not held).
-   *  Read-only -- stuckAgent.ts uses it to flag a hold old enough that god's UNSTICK should be
-   *  able to act on it (god went deaf ~4h on 0.4.676 behind one of these with no stuck signal
-   *  at all: resend answered noop, so restart was unreachable too). The hold's own lifecycle
-   *  (set by noteUnsubmitted, cleared by a submit-evidence hook or settleUnverifiedHold) is
-   *  unchanged; this just exposes its start time. */
+  /** t-2077: when this agent's CURRENT deliveryHeld episode started (0 = not held). Read-only
+   *  -- stuckAgent.ts uses it to flag a hold old enough that god's UNSTICK should be able to
+   *  act on it (god went deaf ~4h on 0.4.676 behind one of these with no stuck signal at all:
+   *  resend answered noop, so restart was unreachable too). Backed by its OWN clock
+   *  (deliveryHeldSince), not unsubmittedAt directly (Kelly's K1: unsubmittedAt is cleared by
+   *  any unrelated hook mid-retry, which would wipe this signal's start time too). */
   unsubmittedSince(agentId: string): number {
-    return this.unsubmittedAt.get(agentId) ?? 0;
+    return this.deliveryHeldSince.get(agentId) ?? 0;
   }
 
   /** t-591b: a nudge's Enter did not submit; its text is still on the prompt.
    *  t-896: also the start of a bounded hold on a plain 'unverified' outcome (no hook, no
    *  screen shape to trust) — same field, same screenReady gate, so a provider with no
-   *  verification at all (Codex, Kimi) is held exactly like a Claude retry-failure is. */
+   *  verification at all (Codex, Kimi) is held exactly like a Claude retry-failure is.
+   *  t-2077: also arms deliveryHeldSince, once per episode (if it isn't already running) --
+   *  a repeat call for the SAME ongoing hold (another message also comes back unsubmitted
+   *  while this one is still held) must not restart its clock. */
   noteUnsubmitted(agentId: string, at = Date.now()): void {
     this.unsubmittedAt.set(agentId, at);
+    if (!this.deliveryHeldSince.has(agentId)) this.deliveryHeldSince.set(agentId, at);
   }
 
   /** t-896: release a bounded 'unverified' hold — on EITHER outcome (positive evidence
    *  arrived, or the timeout won) the screenReady gate must lift so this agent can be
    *  nudged again; which counter moves is the caller's job (noteUnverifiedSettled /
-   *  noteUnverifiedReleased), because only the caller knows which one happened. */
+   *  noteUnverifiedReleased), because only the caller knows which one happened.
+   *  t-2077: also disarms deliveryHeldSince -- this IS the hold actually ending. */
   settleUnverifiedHold(agentId: string): void {
     this.unsubmittedAt.delete(agentId);
+    this.deliveryHeldSince.delete(agentId);
   }
 
   /** t-896: a bounded hold found positive evidence (the generic screen check, or a hook)
@@ -220,9 +238,15 @@ export class WorkerWakeWatchdog {
    *  retryUnsubmittedEnter) — lift this agent's own hold, but only if `generation` is still the
    *  current one (angela N1): a stale completion for an agent whose retry already restarted
    *  (a respawn) must not clobber the new one's hold. The caller decides separately what to do
-   *  with `unsubmittedAt` (settleUnverifiedHold). */
+   *  with `unsubmittedAt` (settleUnverifiedHold). t-2077: also disarms deliveryHeldSince for a
+   *  still-current generation -- the retry concluding (whatever its outcome) ends THIS episode
+   *  of the hold from this watchdog's own point of view; a later noteUnsubmitted (a new episode)
+   *  arms a fresh clock. */
   endUnsubmittedRetry(agentId: string, generation: number): void {
-    if (this.retrying.get(agentId) === generation) this.retrying.delete(agentId);
+    if (this.retrying.get(agentId) === generation) {
+      this.retrying.delete(agentId);
+      this.deliveryHeldSince.delete(agentId);
+    }
   }
 
   /** t-2025: read-only check for a caller that is NOT the retry loop itself — rotation
@@ -273,6 +297,7 @@ export class WorkerWakeWatchdog {
     this.unverifiedReleaseCount.delete(agentId); // t-896: a new PTY is a new screen here too
     this.unverifiedReleaseFirstAt.delete(agentId);
     this.retrying.delete(agentId); // t-2021: a new PTY is a new screen here too
+    this.deliveryHeldSince.delete(agentId); // t-2077: a new PTY is a new screen here too
     this.blocked.clear(agentId); // a new PTY is a new screen
     if (ptyId) this.spawnedAt.delete(ptyId);
   }

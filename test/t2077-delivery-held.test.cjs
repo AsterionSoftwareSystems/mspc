@@ -79,11 +79,48 @@ test('unsubmittedSince: 0 before any hold, set by noteUnsubmitted, cleared by se
   assert.equal(w.unsubmittedSince('god'), 0);
 });
 
-test('unsubmittedSince is cleared by a submit-evidence hook, same as the existing unsubmittedAt lifecycle', () => {
+test("Kelly's K1 (a real bug in the first cut): unsubmittedSince survives an UNRELATED hook mid-retry -- unlike unsubmittedAt, which noteHook clears unconditionally on ANY submit-evidence event", () => {
+  // Kelly's exact probe: noteUnsubmitted; beginUnsubmittedRetry; noteHook('Stop') (the agent
+  // doing something else entirely, not our nudge's own submit) -- the retry hold (`retrying`)
+  // already survives this by design (workerWake.ts's own doc comment on `retrying`); before
+  // this fix, deliveryHeldSince was backed directly by unsubmittedAt, so the SAME hook wiped
+  // its start time back to 0 -- meaning deliveryHeld could accumulate past
+  // DELIVERY_HELD_STUCK_MS almost never in the real, hours-long incident it exists to catch,
+  // since an agent that is stuck typically keeps doing SOMETHING (just never submitting OUR
+  // nudge), generating exactly these unrelated hook events the whole time.
   const w = new WorkerWakeWatchdog();
   w.noteUnsubmitted('god', 500_000);
-  w.noteHook('god', 'UserPromptSubmit', 'whatever', 600_000);
-  assert.equal(w.unsubmittedSince('god'), 0, 'UserPromptSubmit is in SUBMIT_EVIDENCE_EVENTS -- a real submit lifts the hold');
+  w.beginUnsubmittedRetry('god');
+  w.noteHook('god', 'Stop', 'unrelated', 600_000);
+  assert.equal(w.isRetryingUnsubmitted('god'), true, 'sanity: the retry hold itself already survives this (pre-existing)');
+  assert.equal(w.unsubmittedSince('god'), 500_000, 'deliveryHeld\'s OWN clock must survive it too -- this is the fix');
+});
+
+test('unsubmittedSince still ends when the retry concludes (endUnsubmittedRetry), even with no settle call', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('god', 500_000);
+  const gen = w.beginUnsubmittedRetry('god');
+  w.noteHook('god', 'Stop', 'unrelated', 600_000);
+  w.endUnsubmittedRetry('god', gen);
+  assert.equal(w.unsubmittedSince('god'), 0, 'the retry concluding ends this episode of the hold');
+});
+
+test("endUnsubmittedRetry with a STALE generation (angela N1: a respawn already started a NEWER retry) must not clobber the new episode's clock", () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('god', 500_000);
+  const staleGen = w.beginUnsubmittedRetry('god');
+  w.endUnsubmittedRetry('god', staleGen); // round 1 ends normally, clock clears
+  w.noteUnsubmitted('god', 700_000); // round 2: a fresh episode begins
+  w.beginUnsubmittedRetry('god');
+  w.endUnsubmittedRetry('god', staleGen); // a STALE completion for round 1 arrives late
+  assert.equal(w.unsubmittedSince('god'), 700_000, "round 2's clock must survive round 1's stale completion");
+});
+
+test('a repeat noteUnsubmitted for the SAME ongoing hold does not restart its clock', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('god', 500_000);
+  w.noteUnsubmitted('god', 900_000); // another message also comes back unsubmitted while this one is still held
+  assert.equal(w.unsubmittedSince('god'), 500_000, 'the FIRST hold in this episode is what deliveryHeld measures against');
 });
 
 test('unsubmittedSince does not leak between agents, and forget() clears it', () => {
