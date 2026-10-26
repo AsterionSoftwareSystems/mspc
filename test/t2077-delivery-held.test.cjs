@@ -96,6 +96,40 @@ test("Kelly's K1 (a real bug in the first cut): unsubmittedSince survives an UNR
   assert.equal(w.unsubmittedSince('god'), 500_000, 'deliveryHeld\'s OWN clock must survive it too -- this is the fix');
 });
 
+test("Kelly's K2 (a real bug in the K1 fix itself): a hold with NO retry running (index.ts's nudgeWorker 'blocked'&&typed path -- noteUnsubmitted with no beginUnsubmittedRetry at all) IS cleared by the agent's own genuine submit, same as before K1", () => {
+  // Kelly's exact probe shape: noteUnsubmitted(t0); noteHook('UserPromptSubmit', t0+10s) -- with
+  // NO beginUnsubmittedRetry call at all, since that path never runs one. Before this fix (K1
+  // alone): isRetryingUnsubmitted stayed false (correctly -- there never was a retry) but
+  // unsubmittedSince stayed at t0 forever, since nothing but noteHook could have released a
+  // hold with no retry and no settle/endUnsubmittedRetry call -- a perfectly healthy agent
+  // would show deliveryHeld 5 minutes after its ONE blocked-but-typed delivery, with nothing
+  // ever clearing it (the human's own banner, then UNSTICK, then restart, on a fine agent).
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('pam', 500_000);
+  assert.equal(w.isRetryingUnsubmitted('pam'), false, 'sanity: this path never starts a retry');
+  w.noteHook('pam', 'UserPromptSubmit', 'whatever', 510_000);
+  assert.equal(w.unsubmittedSince('pam'), 0, "the agent's own genuine submit must end the hold when no retry is running -- otherwise K1's fix for god breaks every other agent");
+});
+
+test("K2 does not reopen K1: the SAME hook, while a retry genuinely IS running, still does not clear the hold", () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('god', 500_000);
+  w.beginUnsubmittedRetry('god');
+  w.noteHook('god', 'UserPromptSubmit', 'unrelated', 510_000);
+  assert.equal(w.unsubmittedSince('god'), 500_000, 'with a retry running, the same event is NOT trusted as "the hold truly ended" -- K1 stays fixed');
+});
+
+test("K2 fix for god: index.ts's hive:deliveryLog handler re-arms the hold on every 'deliver-enter-retry' round, so a hook that wrongly cleared it (god's renderer-side retry is invisible to main's `retrying` map) is corrected by the next round", () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(
+    src,
+    /else if \(ev\.kind === 'deliver-enter-retry'\) workerWake\.noteUnsubmitted\(ev\.agentId\);/,
+    "the renderer's own retry rounds must re-arm workerWake's hold on every round -- main's `retrying` map has no entry for a renderer-side (god's) retry at all, so noteHook's new K2 guard would otherwise wrongly clear it on any unrelated hook"
+  );
+});
+
 test('unsubmittedSince still ends when the retry concludes (endUnsubmittedRetry), even with no settle call', () => {
   const w = new WorkerWakeWatchdog();
   w.noteUnsubmitted('god', 500_000);

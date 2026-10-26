@@ -4034,6 +4034,18 @@ ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
     // exists to close. `noteUnsubmitted` is idempotent (a Map.set), so it is safe even if the
     // watchdog already independently holds the same agent.
     else if (ev.kind === 'deliver-unsubmitted') workerWake.noteUnsubmitted(ev.agentId);
+    // t-2077 (Kelly's K2): the renderer's OWN Enter-only retry (retryUnsubmittedEnter,
+    // useHive.ts) runs entirely client-side -- main's workerWake.retrying map, which noteHook
+    // checks before clearing deliveryHeldSince on an unrelated hook, never learns this retry
+    // exists (beginUnsubmittedRetry is a MAIN-only call, from main's OWN nudgeWorker retry).
+    // Without this, an unrelated hook during the renderer's retry (god's own turn doing
+    // something else, not submitting the stuck nudge) would clear deliveryHeldSince exactly
+    // like it would for a healthy agent, reopening K1 for precisely the case this card exists
+    // to fix. Re-arm on every round reported: noteUnsubmitted is idempotent when the hold is
+    // still running (set-if-absent), and restarts the clock when an earlier hook wrongly
+    // cleared it -- the next round (at most ~2 min later, t-2021's steady-state cadence) always
+    // catches up.
+    else if (ev.kind === 'deliver-enter-retry') workerWake.noteUnsubmitted(ev.agentId);
     // The other half, and the reason this has to be a pair: a book is only honest if the path that
     // can write "wedged" can also write "healthy again". Wiring only the refusal would leave main's
     // watchdog backed off for an agent the renderer alone recovered (WorkerWakeWatchdog.decide

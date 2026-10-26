@@ -161,8 +161,15 @@ export class WorkerWakeWatchdog {
    *  hold could accumulate past DELIVERY_HELD_STUCK_MS almost never in the real multi-hour
    *  incident this signal exists to catch (measured: 3,369 Enter-retries on god, almost
    *  certainly interleaved with the agent's OWN unrelated hook events the whole time). Set ONCE
-   *  per episode (if absent) by noteUnsubmitted; cleared ONLY by settleUnverifiedHold,
-   *  endUnsubmittedRetry or forget — never by noteHook. */
+   *  per episode (if absent) by noteUnsubmitted; cleared by settleUnverifiedHold,
+   *  endUnsubmittedRetry, forget, OR noteHook on a genuine submit-evidence event WHILE NO RETRY
+   *  IS IN PROGRESS for this agent (Kelly's K2 — a real bug in the first cut of this fix): a
+   *  'blocked'&&typed delivery (index.ts's nudgeWorker) calls noteUnsubmitted with no retry at
+   *  all, released ONLY by that same hook — if noteHook never cleared this for THAT case
+   *  either, a perfectly healthy agent would show deliveryHeld forever after its one blocked
+   *  delivery, never cleared by anything. `retrying` is the one authoritative signal for
+   *  "is a hook event here evidence the hold truly ended, or just the agent doing something
+   *  else mid-retry" — present only for a hold that genuinely has a retry running. */
   private deliveryHeldSince = new Map<string, number>();
 
   /** Record a PTY spawn so its boot sequence is left alone. */
@@ -176,7 +183,16 @@ export class WorkerWakeWatchdog {
     if (!agentId) return;
     if (classifyHook(event, message) === 'needsHuman') this.lastHumanNeedsAt.set(agentId, at);
     if (event === 'UserPromptSubmit') this.lastPromptSubmitAt.set(agentId, at);
-    if (event && SUBMIT_EVIDENCE_EVENTS.has(event)) this.unsubmittedAt.delete(agentId);
+    if (event && SUBMIT_EVIDENCE_EVENTS.has(event)) {
+      this.unsubmittedAt.delete(agentId);
+      // t-2077 (Kelly's K2): this event is ONLY trustworthy as "the hold truly ended" when no
+      // retry is running for this agent. While one IS running, the same hook can fire from the
+      // agent's own unrelated turn (workerWake.ts's own doc comment on `retrying` already
+      // explains why that happens mid-retry) -- clearing deliveryHeldSince on THAT would
+      // reopen K1 (god's renderer-side Enter-retry is invisible to this `retrying` map; the
+      // 'deliver-enter-retry' handler in index.ts's hive:deliveryLog re-arms it for that case).
+      if (!this.retrying.has(agentId)) this.deliveryHeldSince.delete(agentId);
+    }
   }
 
   /** t-591b: last UserPromptSubmit seen for this agent (0 = never). */
