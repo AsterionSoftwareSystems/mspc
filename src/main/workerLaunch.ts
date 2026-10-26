@@ -51,6 +51,17 @@ export function buildWorkerLaunch(opts: {
   // `defaultCommand` as-is; only a real mismatch (the Kimi bug itself:
   // provider:'kimi', defaultCommand:'claude') is corrected to the provider's
   // own preset.
+  //
+  // Known limit (Jim's re-check): inferAgentProvider(defaultCommand, undefined)
+  // reads ANY unrecognized binary as 'custom', so a RENAMED wrapper
+  // ('/opt/w/claude-wrap --model opus', 'ccr code', 'npx @anthropic-ai/claude-code')
+  // never agrees with an explicit provider:'claude' and still loses its flags --
+  // only a defaultCommand whose OWN first token is a recognized binary name (as
+  // in the example above, literally 'claude ...') is protected. Fixing that would
+  // mean trusting an unrecognized default's binary over an explicit, recognized
+  // provider -- a product rule about which one wins, not a bug this card is
+  // about: choosing the PROVIDER is what fixes Kimi, and that choice is what
+  // this comment documents.
   const explicitProvider = normalizeAgentProvider(opts.requestProvider);
   const defaultCmd = opts.defaultCommand ?? 'claude';
   const providerConflictsWithDefault = !!explicitProvider && explicitProvider !== inferAgentProvider(defaultCmd, undefined);
