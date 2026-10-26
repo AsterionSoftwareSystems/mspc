@@ -13,30 +13,35 @@
  * `automationDraft` flag at the refusal, but that flag is read by the SAME drain function's
  * own OUTER gate (`!isTerminalAutomationSafe`, automationDraft has NO staleness expiry by
  * design) a few lines earlier, which already returns before ever reaching the refusal
- * whenever that flag is true. So the guard could only ever be checked once the flag was
- * ALREADY false -- dead code, unreachable in the real flow, proven by running
- * terminalAutomationBlock at 0h/1h/48h with automationDraft:true and getting 'draft' every
- * time (Jim's own executed check).
+ * whenever that flag is true -- dead code, proven by executing terminalAutomationBlock at
+ * 0h/1h/48h with automationDraft:true and getting 'draft' every time.
  *
- * THIS VERSION (Jim's own fix, per god's follow-up: an EXECUTED flow test, not a source pin):
- * `isOwnLeftoverOnPrompt(box, typed)` (submitVerify.ts) is a pure, dependency-free function --
- * the SAME pattern automationDraft.ts already uses for exactly this reason ("the DECISIONS are
+ * SECOND CUT (945e9bd32) WAS ALSO WRONG -- Jim's re-check: `isOwnLeftoverOnPrompt(box, typed)`
+ * (the comparison function itself, PASSED) is correct, but comparing against THIS attempt's
+ * own `typed` assumed a stuck delivery keeps retrying the SAME queue head verbatim. It does
+ * not: a typed-but-unsubmitted item gets marked a draft and held (no further attempts reach
+ * the refusal at all, per the first cut's own bug), and a confirmed one gets acknowledged and
+ * removed. So by the time the slash refusal fires again, the CURRENT head is usually a
+ * DIFFERENT message than whatever is actually stuck in the box -- comparing against `typed`
+ * would almost always fail to recognize it.
+ *
+ * THIS VERSION (Jim's own suggested fix): terminalPool.ts tracks `lastAutomationTyped` per
+ * pty -- the text of the LAST message automation genuinely wrote, independent of which queue
+ * item is at the head right now. Set once a write actually happens (SubmitResult.typed !==
+ * false), deliberately NOT cleared by settle/ack (unlike automationDraft/automationPending,
+ * which track whether THIS specific message is still unconfirmed) -- only by a human's own
+ * keystroke, a respawn, or us clearing it ourselves (clearTerminalDraft). The SAME
+ * isOwnLeftoverOnPrompt function is reused as-is (Jim: "your function is reusable as-is"),
+ * now compared against this durable record instead of the current attempt's `typed`.
+ *
+ * isOwnLeftoverOnPrompt itself (submitVerify.ts) is a pure, dependency-free function -- the
+ * SAME pattern automationDraft.ts already uses for exactly this reason ("the DECISIONS are
  * unit-testable straight from node; terminalPool cannot be required in a test ... which is
- * exactly why the decision, not just its wiring, must be reachable on its own"). It compares
- * the box's ACTUAL, freshly-read content against the text THIS delivery attempt was about to
- * send (`typed`) -- a renderer-tracked flag can desync from the real screen (t-2021's own
- * hypothesis (ii) about a related desync), but a stuck delivery retries the exact same queue
- * head every flush (nothing acknowledges it on 'blocked'), so if the box still holds what THIS
- * attempt was about to type, that is unambiguously our own leftover, not a stranger's. It reuses
- * draftConsumedByScreen/draftTail (t-896)'s whitespace-squashed, bounded-tail comparison
- * against the INPUT BOX specifically (never a wider output tail, on Jim's recommendation) so a
- * transcript echo elsewhere on screen can never pass for this.
- *
- * useHive.ts cannot run under node:test (Electron/window.cth side effects at module load --
- * see t629c-wiring.test.cjs's header and t2021's for the established exception), so only its
- * THIN call site is pinned as source text (one call, with the right two arguments, before the
- * give-up backoff is ever bumped) -- the DECISION itself is executed directly against the real
- * function below.
+ * exactly why the decision, not just its wiring, must be reachable on its own") -- so it gets
+ * a real, executed test (unchanged from the second cut: the function itself was never wrong).
+ * useHive.ts and terminalPool.ts cannot run under node:test (Electron/window.cth/xterm side
+ * effects at module load -- see t629c-wiring.test.cjs's header and t2021's for the established
+ * exception), so their wiring (the record/read/clear call sites) is pinned as source text.
  */
 
 const test = require('node:test');
@@ -91,6 +96,10 @@ test('t-2078: isOwnLeftoverOnPrompt never matches an empty or unreadable box (fa
   assert.equal(SV.isOwnLeftoverOnPrompt(null, '/compact Keep the current task...'), false, 'an unreadable box is not evidence either way');
 });
 
+test('t-2078: isOwnLeftoverOnPrompt never matches when nothing has been recorded (empty comparison text)', () => {
+  assert.equal(SV.isOwnLeftoverOnPrompt('/anything at all', ''), false, 'an empty `typed`/record is never evidence either way -- the useHive.ts caller passes "" when lastAutomationTyped is undefined');
+});
+
 test('t-2078: isOwnLeftoverOnPrompt strips the bracketed-paste wrapper before comparing (the real write path wraps payloads in it)', () => {
   const typed = '\x1b[200~/compact Keep the current task, recent decisions, open questions, and file paths in play.\x1b[201~';
   const box = '/compact Keep the current task, recent decisions, open questions, and file paths in play.';
@@ -103,22 +112,79 @@ test('t-2078: isOwnLeftoverOnPrompt matches on the tail even when `typed` carrie
   assert.equal(SV.isOwnLeftoverOnPrompt(box, typed), true);
 });
 
-// ------------------------------------------------------------------- useHive.ts (thin pin)
+// -------------------------------------------- terminalPool.ts: lastAutomationTyped (pinned)
 
-test("t-2078: useHive's blocked branch calls isOwnLeftoverOnPrompt(box, typed) with a freshly-read box -- not the renderer-tracked automationDraft flag Jim's review showed is unreachable here", () => {
+test('t-2078 (Jim re-check): terminalPool tracks lastAutomationTyped separately from automationDraft/automationPending -- recordAutomationTyped sets it, lastAutomationTyped reads it', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(
+    pool,
+    /export function recordAutomationTyped\(ptyId: string, text: string\): void \{[\s\S]{0,100}?entry\.lastAutomationTyped = text;/,
+    'recordAutomationTyped must set the field on the live pool entry'
+  );
+  assert.match(
+    pool,
+    /export function lastAutomationTyped\(ptyId: string \| undefined\): string \| undefined \{[\s\S]{0,120}?return pool\.get\(ptyId\)\?\.lastAutomationTyped;/,
+    'lastAutomationTyped must read the SAME field, not a private re-derivation'
+  );
+});
+
+test('t-2078: lastAutomationTyped is cleared by a genuine human keystroke (term.onData), not by anything automation-side settling', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(
+    pool,
+    /entry\.automationPending = undefined;\s*entry\.lastAutomationTyped = undefined; \/\/ t-2078: the user has the prompt now, forget what we typed/,
+    "must sit in term.onData's human-input handler, right where automationDraft/automationPending are already cleared for the same reason"
+  );
+});
+
+test('t-2078: lastAutomationTyped is cleared by a respawn (resetTerminal) -- a new process has a clean prompt', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(pool, /entry\.lastAutomationTyped = undefined; \/\/ t-2078: a new process has a clean prompt/);
+});
+
+test('t-2078: lastAutomationTyped is cleared by clearTerminalDraft -- we just discarded it ourselves', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(pool, /entry\.lastAutomationTyped = undefined; \/\/ t-2078: we just discarded it ourselves/);
+});
+
+test('t-2078 control: deleting the human-keystroke clear reopens the gap (the pin is not vacuous)', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  const anchor = "entry.lastAutomationTyped = undefined; // t-2078: the user has the prompt now, forget what we typed";
+  const count = pool.split(anchor).length - 1;
+  assert.equal(count, 1, 'the exact human-keystroke clear line must appear exactly once in the real source');
+  const mutated = pool.replace(anchor, '');
+  assert.notEqual(mutated, pool, 'the replace must actually have matched something to remove');
+});
+
+// ------------------------------------------------------------------- useHive.ts (thin pins)
+
+test('t-2078 (Jim re-check): useHive records a write ONLY when one genuinely happened (SubmitResult.typed !== false), overwriting on every real write', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(
+    hive,
+    /if \(target\.ptyId && result && result\.typed !== false\) recordAutomationTyped\(target\.ptyId, typed\);/,
+    'a refused-before-typing attempt (SLASH_ON_PROMPT_REASON, typed:false) must never overwrite the record with text that was never actually written'
+  );
+});
+
+test("t-2078: useHive's blocked branch compares the box against lastAutomationTyped(target.ptyId) -- NOT the current attempt's own `typed`, and NOT the unreachable automationDraft flag", () => {
   const hive = code('src/renderer/src/hooks/useHive.ts');
   assert.doesNotMatch(
     hive,
     /isOwnAutomationDraft/,
-    "the first-cut's flag check must be gone entirely -- Jim's review proved it can never be true at this point in the function, since the outer isTerminalAutomationSafe gate already returns earlier whenever it would be"
+    "the first cut's flag check must be gone entirely -- Jim's review proved it can never be true at this point in the function"
   );
-  assert.match(hive, /isOwnLeftoverOnPrompt/, 'must call the real, directly-tested decision function, not reimplement it inline');
-  const guardRe = /const box = target\.ptyId \? terminalPromptBlock\(target\.ptyId\) : null;\s*const ownLeftover = result\?\.reason === SLASH_ON_PROMPT_REASON && target\.ptyId\s*&& isOwnLeftoverOnPrompt\(box, typed\);\s*if \(ownLeftover\) \{\s*const discarded = clearTerminalDraft\(target\.ptyId!\);[\s\S]{0,400}?return \{ sent: false \};\s*\}/;
-  assert.match(hive, guardRe, 'the call must pass the freshly-read box and THIS attempt\'s own `typed` text, and on a match call clearTerminalDraft and return early');
+  assert.doesNotMatch(
+    hive,
+    /isOwnLeftoverOnPrompt\(box, typed\)/,
+    "the second cut's comparison against THIS attempt's own typed text must be gone -- Jim's re-check: a stuck delivery does not normally retry the same queue head verbatim"
+  );
+  const guardRe = /const box = target\.ptyId \? terminalPromptBlock\(target\.ptyId\) : null;\s*const ownLeftover = result\?\.reason === SLASH_ON_PROMPT_REASON && target\.ptyId\s*&& isOwnLeftoverOnPrompt\(box, lastAutomationTyped\(target\.ptyId\) \?\? ''\);\s*if \(ownLeftover\) \{\s*const discarded = clearTerminalDraft\(target\.ptyId!\);[\s\S]{0,750}?return \{ sent: false \};\s*\}/;
+  assert.match(hive, guardRe, 'the call must compare against lastAutomationTyped (the durable per-pty record), not `typed`, and on a match call clearTerminalDraft and return early');
   const guardAt = hive.search(guardRe);
   const backoffAt = hive.indexOf('blockedBackoff.current.blocked(blockedKey, now);');
   assert.ok(guardAt >= 0 && backoffAt > guardAt, 'the own-leftover clear must come BEFORE the backoff bump, so it is never counted toward the give-up');
-  assert.match(hive, /isOwnLeftoverOnPrompt,\s*retryUnsubmittedEnter/, 'the import must bring in the real function');
+  assert.match(hive, /recordAutomationTyped,\s*\n\s*lastAutomationTyped/, 'the import must bring in both real functions');
 });
 
 test('t-2078 control: deleting the own-leftover call from the source makes the pin fail (the pin is not vacuous)', () => {

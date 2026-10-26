@@ -117,6 +117,20 @@ export interface TerminalEntry {
   /** Live Arabic/RTL rendering handles, present only while it is ON. Held so
    *  the mode can be switched off again without disposing the terminal. */
   arabic?: { joiner: number; detachSpacing: () => void };
+  /** t-2078 (Jim's review, re-check): the text of the LAST message automation actually wrote
+   *  to this pty's prompt -- set once a write genuinely happened (recordAutomationTyped),
+   *  deliberately NOT cleared when that item settles, is acknowledged or its draft/pending
+   *  state clears (unlike automationDraft/automationPending, which track whether THIS message
+   *  is still unconfirmed). A stuck delivery's slash refusal can fire for the CURRENT queue
+   *  head while the text actually sitting in the box is an EARLIER message's leftover (the
+   *  earlier one may already be marked-draft or even acknowledged by the time the refusal
+   *  happens again) -- isOwnLeftoverOnPrompt compares the box against THIS, not against
+   *  whatever the current attempt happens to be trying. Cleared only by a human's own
+   *  keystroke (writeToTerminal) or a respawn (resetTerminal): never by settle/ack, and an
+   *  empty box already fails to match in isOwnLeftoverOnPrompt on its own, so no separate
+   *  "empty box" clear is needed for correctness -- only for not holding a reference longer
+   *  than useful, which these two points already cover for every real way that happens. */
+  lastAutomationTyped?: string;
 }
 
 const pool = new Map<string, TerminalEntry>();
@@ -378,6 +392,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     // text, their Ctrl-U deletes it, their typing is tracked by the keystroke model.
     entry.automationDraft = false;
     entry.automationPending = undefined;
+    entry.lastAutomationTyped = undefined; // t-2078: the user has the prompt now, forget what we typed
     // A lone Escape or Ctrl-C closes interactive pickers. Arrow-key escape
     // sequences must NOT clear the block while the user navigates a picker.
     if (data === '\x1b' || data === '\x03') {
@@ -569,6 +584,23 @@ export function markAutomationPending(ptyId: string, text: string): void {
   entry.automationPending = { tail: pendingTail(text), at: Date.now() };
 }
 
+/** t-2078: record that automation genuinely wrote `text` to this pty's prompt -- see
+ *  TerminalEntry.lastAutomationTyped for why this is a separate, longer-lived record than
+ *  automationPending/automationDraft. The caller is responsible for calling this only when a
+ *  write actually happened (SubmitResult.typed !== false). */
+export function recordAutomationTyped(ptyId: string, text: string): void {
+  const entry = pool.get(ptyId);
+  if (!entry) return;
+  entry.lastAutomationTyped = text;
+}
+
+/** t-2078: the last text automation genuinely wrote to this pty's prompt (see
+ *  TerminalEntry.lastAutomationTyped), or undefined if none is on record. */
+export function lastAutomationTyped(ptyId: string | undefined): string | undefined {
+  if (!ptyId) return undefined;
+  return pool.get(ptyId)?.lastAutomationTyped;
+}
+
 function automationStateOf(entry: TerminalEntry, now = Date.now()) {
   // The screen wins over the keystroke count, but only when it says "empty".
   const inputDirty = entry.inputDirty && promptLineHasText(entry, now) !== false;
@@ -701,6 +733,7 @@ export function clearTerminalDraft(ptyId: string): string {
   entry.automationDraft = false;
   entry.automationDraftId = undefined;
   entry.automationPending = undefined;
+  entry.lastAutomationTyped = undefined; // t-2078: we just discarded it ourselves
   // Reset our model of the line too. Leaving it set made the very next keystroke
   // recompute `inputDirty` from the text we just deleted, so the draft block
   // came straight back and the deleted text corrupted the next parsed command.
@@ -1052,6 +1085,7 @@ export function resetTerminal(
   entry.automationBlocked = false;
   entry.automationBlockedAt = 0;
   entry.automationDraft = false;
+  entry.lastAutomationTyped = undefined; // t-2078: a new process has a clean prompt
   // t-2021: the flag only — an in-flight retryUnsubmittedEnter call for the OLD process is left
   // to resolve on its own; its own stillOurs() check sees the new process's screen and stops
   // before ever sending it a stray Enter, so there is nothing here that needs cancelling.

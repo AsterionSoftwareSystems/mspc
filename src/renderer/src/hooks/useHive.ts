@@ -39,7 +39,9 @@ import {
   terminalPromptBlock,
   terminalAutomationBlockFor,
   markAutomationPending,
-  clearTerminalDraft
+  clearTerminalDraft,
+  recordAutomationTyped,
+  lastAutomationTyped
 } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
@@ -1102,6 +1104,14 @@ export function useHive(config: HarnessConfig | null): void {
             }
           }
         );
+        // t-2078 (Jim's re-check): a write genuinely happened this round -- `typed` is
+        // omitted on the 'blocked' outcomes that never wrote anything at all
+        // (SLASH_ON_PROMPT_REASON, a dialog) but set true on one that typed before a LATER
+        // blocker intervened (t-851's post-type menu check). Record it unconditionally on
+        // any real write, overwritten by the next one, so a later refusal for a DIFFERENT
+        // (now-current) queue head can still recognize an EARLIER write's leftover sitting
+        // in the box, not just this round's own text.
+        if (target.ptyId && result && result.typed !== false) recordAutomationTyped(target.ptyId, typed);
         if (verdict === 'delivered') {
           delete lastBlocked[target.id];
           // Its screen just took input, so nothing queued for it is still refused: clear the whole
@@ -1215,25 +1225,31 @@ export function useHive(config: HarnessConfig | null): void {
         if (verdict === 'blocked') {
           // t-2078: the "a slash command is already on the prompt" refusal (t-851) does
           // not distinguish WHOSE command it is. When it is a human's or another tool's,
-          // that is exactly right — we must stay hands-off (t-851). But a STUCK delivery
-          // retries the SAME queue head every flush (nothing acknowledges it on a
-          // 'blocked' outcome), so a box that still holds exactly the text THIS attempt
-          // was about to send is unambiguously our own leftover from an earlier attempt,
-          // not a stranger's command — giving up behind it (BLOCKED_GIVE_UP_AFTER, below)
-          // opened a permanent ASK ME card for a standup /compact the app itself typed.
+          // that is exactly right — we must stay hands-off (t-851). But a box that still
+          // holds exactly the LAST text automation genuinely wrote to this pty is
+          // unambiguously our own leftover from an earlier attempt, not a stranger's
+          // command — giving up behind it (BLOCKED_GIVE_UP_AFTER, below) opened a
+          // permanent ASK ME card for a standup /compact the app itself typed.
           //
           // Jim's review (first cut, P1): checking terminalPool's `automationDraft` flag
           // here cannot work, by construction — the outer gate at the top of this drain
           // function (`!isTerminalAutomationSafe`, which reads that SAME flag with no
           // staleness expiry by design) already returns before this line whenever that
-          // flag is true, so by the time this branch runs it is always false. Compare
-          // against the box's ACTUAL content instead, via isOwnLeftoverOnPrompt
-          // (submitVerify.ts): it is read fresh right here, not a renderer-tracked flag
-          // that can desync from the real screen (t-2021's own hypothesis (ii) for a
-          // related desync).
+          // flag is true, so by the time this branch runs it is always false.
+          //
+          // Jim's re-check: comparing against THIS attempt's own `typed` is also wrong --
+          // a stuck delivery does NOT normally retry the same queue head verbatim (a
+          // typed-but-unsubmitted item gets marked a draft and held, or a confirmed one
+          // gets acknowledged and removed), so by the time the refusal fires again the
+          // CURRENT head is usually a DIFFERENT message than whatever is actually stuck in
+          // the box. Compare against `lastAutomationTyped` instead (terminalPool.ts): the
+          // last text automation genuinely wrote to THIS pty, tracked independently of
+          // which queue item is at the head right now, read fresh and compared via the same
+          // isOwnLeftoverOnPrompt (submitVerify.ts) -- not a renderer-tracked flag that can
+          // desync from the real screen (t-2021's own hypothesis (ii) for a related desync).
           const box = target.ptyId ? terminalPromptBlock(target.ptyId) : null;
           const ownLeftover = result?.reason === SLASH_ON_PROMPT_REASON && target.ptyId
-            && isOwnLeftoverOnPrompt(box, typed);
+            && isOwnLeftoverOnPrompt(box, lastAutomationTyped(target.ptyId) ?? '');
           if (ownLeftover) {
             const discarded = clearTerminalDraft(target.ptyId!);
             logDelivery({
