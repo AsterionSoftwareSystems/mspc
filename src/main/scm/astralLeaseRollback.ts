@@ -87,7 +87,7 @@ export type LeaseRollbackOutcome =
   /** `already` = the store did not have the lease (t-2080's `{removed:null}`). Nothing was
    *  changed and nothing was broken: for a human about to downgrade that is the same good news
    *  as having removed it, so it counts as ok and says which it was. */
-  | { storeDir: string; ok: true; already?: true }
+  | { storeDir: string; ok: true; already?: true; via?: 'targeted' | 'staged' }
   | { storeDir: string; ok: false; error: string }
   /** It did something, but not the thing we asked for. Never counted as a success. */
   | { storeDir: string; ok: false; error: string; unexpected: string };
@@ -103,8 +103,8 @@ export async function rollbackLeaseOnStore(entry: { storeDir: string; store: Rol
     // produced Kelly's K1 and Jim's correction is gone rather than reported after the fact.
     if (typeof entry.store.rollbackLockLease === 'function') {
       const r = await entry.store.rollbackLockLease();
-      if (r?.removed === 'lockLease') return { storeDir: entry.storeDir, ok: true };
-      if (r?.removed === null) return { storeDir: entry.storeDir, ok: true, already: true };
+      if (r?.removed === 'lockLease') return { storeDir: entry.storeDir, ok: true, via: 'targeted' };
+      if (r?.removed === null) return { storeDir: entry.storeDir, ok: true, already: true, via: 'targeted' };
       return {
         storeDir: entry.storeDir, ok: false,
         error: 'astral answered rollbackLockLease with something that is neither the lease nor null',
@@ -113,7 +113,7 @@ export async function rollbackLeaseOnStore(entry: { storeDir: string; store: Rol
     }
     const result = await entry.store.rollbackMigration!();
     const removed = (result as { removed?: unknown } | null)?.removed;
-    if (removed === 'lockLease') return { storeDir: entry.storeDir, ok: true };
+    if (removed === 'lockLease') return { storeDir: entry.storeDir, ok: true, via: 'staged' };
     return {
       storeDir: entry.storeDir, ok: false,
       error: 'astral rolled something back, but not the lock lease',
@@ -126,19 +126,24 @@ export async function rollbackLeaseOnStore(entry: { storeDir: string; store: Rol
 
 /** The one line the human reads when it is over. Counts, never a bare "done". */
 export function leaseRollbackSummary(
-  plan: LeasePlanEntry[],
-  outcomes: LeaseRollbackOutcome[]
-): { removed: number; failed: number; skipped: number; lines: string[] } {
+  plan: readonly LeasePlanEntry[],
+  outcomes: readonly LeaseRollbackOutcome[]
+): { removed: number; already: number; failed: number; skipped: number; lines: string[] } {
   const skipped = plan.filter((p) => !p.act) as Extract<LeasePlanEntry, { act: false }>[];
-  const removed = outcomes.filter((o) => o.ok).length;
-  const failed = outcomes.length - removed;
+  // Kelly: `removed` counted an ALREADY-OFF store as removed, so the headline said "removed
+  // from 1 of 1" for a store nothing was done to. They are both good news for someone about to
+  // downgrade and neither is a failure — but they are different facts, so they are counted
+  // separately and the headline says both.
+  const removed = outcomes.filter((o) => o.ok && !o.already).length;
+  const already = outcomes.filter((o) => o.ok && o.already).length;
+  const failed = outcomes.length - removed - already;
   const lines = [
     ...outcomes.map((o) => (o.ok
       ? `${'already' in o && o.already ? 'already off' : 'removed'}: ${o.storeDir}`
       : `FAILED: ${o.storeDir} — ${o.error}${'unexpected' in o ? ` (${o.unexpected})` : ''}`)),
     ...skipped.map((s) => `skipped: ${s.storeDir} — ${s.why}`)
   ];
-  return { removed, failed, skipped: skipped.length, lines };
+  return { removed, already, failed, skipped: skipped.length, lines };
 }
 
 /** The handles this process has open, as the hatch sees them before it plans anything. */
@@ -226,7 +231,12 @@ export async function runLeaseRollback(
     // workspace, the journal, tree2) puts the lease straight back and 0.4.676 refuses a store
     // the human was just told was cleared. MSPC cannot refresh another handle's cache; it can
     // stop it existing. Only after a SUCCESS: a store we did not change has nothing to protect.
-    if (outcome.ok) deps.closeOtherHandles?.(entry.storeDir, entry.store);
+    // Kelly's K4: only on the FALLBACK path. Closing a sibling makes ASTRAL answer CLOSED to the
+    // agent using it until a restart, which is a real cost to someone who is not downgrading
+    // yet. With t-2080 present it buys nothing anyway — add/removeFeature re-read FEATURES, so a
+    // stale sibling cannot resurrect the lease (she probed it: the store ends ["journal",
+    // "nativeWs"]). On the staged path K1 is real and the close is the only defence there is.
+    if (outcome.ok && outcome.via === 'staged') deps.closeOtherHandles?.(entry.storeDir, entry.store);
     outcomes.push(outcome);
   }
   return { plan, outcomes };

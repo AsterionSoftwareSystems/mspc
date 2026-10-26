@@ -722,7 +722,7 @@ test('a rollback that removes something OTHER than the lease is a failure, not a
   const right = await ROLL.rollbackLeaseOnStore({
     storeDir: '/s/y', store: { rollbackMigration: async () => ({ removed: 'lockLease' }) }
   });
-  assert.deepEqual(right, { storeDir: '/s/y', ok: true });
+  assert.deepEqual(right, { storeDir: '/s/y', ok: true, via: 'staged' });
 });
 
 test('a store that refuses the rollback does not stop the others, and the reason survives', async () => {
@@ -770,7 +770,7 @@ test("Jim P1: a SECOND hatch run makes no second rollbackMigration call — it w
   const first = ROLL.planLeaseRollback([target()]);
   assert.equal(first[0].act, true);
   const outcome = await ROLL.rollbackLeaseOnStore({ storeDir: '/s/journal', store });
-  assert.deepEqual(outcome, { storeDir: '/s/journal', ok: true });
+  assert.deepEqual(outcome, { storeDir: '/s/journal', ok: true, via: 'staged' });
   SELECT.noteLeaseRolledBack('/s/journal');
 
   const second = ROLL.planLeaseRollback([target()]);
@@ -850,7 +850,11 @@ test('the done dialog tells the human to quit before downgrading, and only when 
   // the next time 0.4.677 starts, so the dialog that says it must say that too.
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
   const run = src.slice(src.indexOf('async function runAstralLeaseRollback('), src.indexOf('function writeAstralDefaultCard('));
-  assert.match(run, /summary\.removed > 0 \? `\$\{mainT\('mainUi\.scmLeaseRollbackQuitNow'\)\}/);
+  assert.match(run, /summary\.removed \+ summary\.already > 0 \? `\$\{mainT\('mainUi\.scmLeaseRollbackQuitNow'\)\}/);
+  // Kelly's K4: the live-agents warning, shown only when the fallback path will actually run.
+  assert.match(run, /const needsStaged = doable\.some\(\(p\) => typeof p\.store\.rollbackLockLease !== 'function'\);/);
+  assert.match(run, /needsStaged \? `\\n\\n\$\{mainT\('mainUi\.scmLeaseRollbackConfirmStops'\)\}` : ''/);
+  assert.ok(run.indexOf('needsStaged') < run.indexOf('confirm.response'), 'it is in the question, not the answer');
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
   const text = en.mainUi.scmLeaseRollbackQuitNow;
   assert.match(text, /Quit Munder Difflin now/);
@@ -877,7 +881,7 @@ test("Jim re-check P2: the REAL sequence run twice refuses the second time, wiri
 
   const once = async () => ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, deps.wasRolledBack), deps);
   const first = await once();
-  assert.deepEqual(first.outcomes, [{ storeDir: '/s/journal', ok: true }]);
+  assert.deepEqual(first.outcomes, [{ storeDir: '/s/journal', ok: true, via: 'staged' }]);
   assert.equal(calls, 1);
 
   const second = await once();
@@ -924,7 +928,7 @@ test('index.ts drives that sequence, and no longer records by hand', () => {
   // Kelly's K1: the sequence is given a way to drop the OTHER handles on a store it just
   // cleared, and the handle it acted THROUGH is kept.
   assert.match(run, /closeOtherHandles: \(storeDir, keep\) => \{/);
-  assert.match(run, /closeAstralStoreHandles\(storeDir, \(e\) => hive\.appendLog\(e\), keep as object\)/);
+  assert.match(run, /closeAstralStoreHandles\(storeDir, \(e\) => hive\.appendLog\(e\), keep as AstralHandle\['astral'\]\)/);
   // Kelly's K2: every handle goes in, not one per store.
   assert.match(run, /const handles = openAstralBackends\(\)\.map/);
   assert.ok(!/openAstralStores\(\)/.test(run.replace(/\/\/[^\n]*/g, '')), 'the first-per-store accessor is gone from the hatch');
@@ -1014,7 +1018,9 @@ test('closeAstralStoreHandles drops only that store, keeps the one it is told to
   assert.equal(SELECT.openAstralBackends().length, 3);
 
   const events = [];
-  const n = SELECT.closeAstralStoreHandles('/s/one', (e) => events.push(e), a1);
+  // Kelly's K3: the ASTRAL object, which is what every caller has in hand — passing the BACKEND
+  // spared nobody, because the function compared a backend against its own `.astral`.
+  const n = SELECT.closeAstralStoreHandles('/s/one', (e) => events.push(e), a1.astral);
   assert.equal(n, 1, 'only the sibling on that store');
   const left = SELECT.openAstralBackends();
   assert.equal(left.length, 2, 'and it is UNTRACKED, so the shutdown will not close it twice');
@@ -1040,7 +1046,7 @@ test('a sibling whose close() THROWS is still untracked — it must not resurrec
   await onLinux('linux', () => SELECT.loadAstral(mod, '/s/throws', undefined, () => {}));
   t.after(() => { SELECT.closeAstralBackends(); SELECT.forgetLeaseRollbacks(); });
   const events = [];
-  assert.equal(SELECT.closeAstralStoreHandles('/s/throws', (e) => events.push(e), keep), 1);
+  assert.equal(SELECT.closeAstralStoreHandles('/s/throws', (e) => events.push(e), keep.astral), 1);
   assert.equal(SELECT.openAstralBackends().length, 1, 'untracked despite the throw');
   assert.ok(events.some((e) => e.op === 'close-store' && e.ok === false), 'and the throw is reported');
 });
@@ -1122,7 +1128,7 @@ test('t-2080: when astral has rollbackLockLease, the hatch uses it and never the
     rollbackMigration: async () => { staged += 1; return { from: 3, to: 2 }; }
   };
   const r = await ROLL.rollbackLeaseOnStore({ storeDir: '/s/t2080', store });
-  assert.deepEqual(r, { storeDir: '/s/t2080', ok: true });
+  assert.deepEqual(r, { storeDir: '/s/t2080', ok: true, via: 'targeted' });
   assert.equal(staged, 0, 'the staged call is not reached at all');
 });
 
@@ -1132,7 +1138,7 @@ test('t-2080: {removed:null} means ALREADY OFF — good news for a downgrade, no
   const r = await ROLL.rollbackLeaseOnStore({
     storeDir: '/s/gone', store: { rollbackLockLease: async () => ({ removed: null }) }
   });
-  assert.deepEqual(r, { storeDir: '/s/gone', ok: true, already: true });
+  assert.deepEqual(r, { storeDir: '/s/gone', ok: true, already: true, via: 'targeted' });
 
   const memory = new Set();
   const handles = [{ storeDir: '/s/gone', lease: { ok: true }, store: { rollbackLockLease: async () => ({ removed: null }) } }];
@@ -1141,7 +1147,8 @@ test('t-2080: {removed:null} means ALREADY OFF — good news for a downgrade, no
   });
   assert.deepEqual([...memory], ['/s/gone'], 'recorded, so a second click is still refused');
   const sum = ROLL.leaseRollbackSummary(run.plan, run.outcomes);
-  assert.deepEqual([sum.removed, sum.failed], [1, 0]);
+  assert.deepEqual([sum.removed, sum.already, sum.failed], [0, 1, 0],
+    'an already-off store is counted as ALREADY, never as a removal that did not happen');
   assert.deepEqual(sum.lines, ['already off: /s/gone'], 'and the human is told which of the two it was');
 });
 
@@ -1162,7 +1169,7 @@ test('an older vendored astral-scm still works, with the staged call and its gua
   const ok = await ROLL.rollbackLeaseOnStore({
     storeDir: '/s/old', store: { rollbackMigration: async () => ({ removed: 'lockLease' }) }
   });
-  assert.deepEqual(ok, { storeDir: '/s/old', ok: true });
+  assert.deepEqual(ok, { storeDir: '/s/old', ok: true, via: 'staged' });
   const bad = await ROLL.rollbackLeaseOnStore({
     storeDir: '/s/old2', store: { rollbackMigration: async () => ({ from: 3, to: 2 }) }
   });
@@ -1174,6 +1181,91 @@ test('a store with NEITHER call is skipped by name, not attempted', () => {
   const plan = ROLL.planLeaseRollbackFor([{ storeDir: '/s/ancient', lease: { ok: true }, store: {} }], () => false);
   assert.equal(plan[0].act, false);
   assert.match(plan[0].why, /can undo neither the lease nor the migration/);
+});
+
+test("Kelly K3: the handle we acted THROUGH survives — driven through the REAL mapping", async (t) => {
+  // This is the test that would have caught it, and the reason my previous one did not: it
+  // hand-built `keep` as the BACKEND, while index.ts maps entries with `store: b.astral` and
+  // passes THAT. A backend compared against its own `.astral` is never equal, so the acted-
+  // through handle was closed and untracked with its siblings. Kelly measured it on the real
+  // select.ts: closed 2, left 0.
+  //
+  // So this builds handles exactly as runAstralLeaseRollback does, runs the real sequence, and
+  // closes through the real closeAstralStoreHandles — no hand-made `keep` anywhere.
+  SELECT.forgetLeaseRollbacks();
+  const mod = fakeAstralModule(t, `
+    const closed = [];
+    class AstralBackend {
+      constructor(storeDir) {
+        this.id = 'astral';
+        this.astral = {
+          storeDir,
+          close: () => closed.push(storeDir),
+          enableLockLease: async () => ({ features: ['lockLease'] }),
+          // no rollbackLockLease: the STAGED path, which is the only one that closes siblings
+          rollbackMigration: async () => ({ removed: 'lockLease' })
+        };
+      }
+      async health() { return { ok: true }; }
+    }
+    module.exports = { AstralBackend, closed };
+  `);
+  const first = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/real', undefined, () => {}));
+  const second = await onLinux('linux', () => SELECT.loadAstral(mod, '/s/real', undefined, () => {}));
+  t.after(() => { SELECT.closeAstralBackends(); SELECT.forgetLeaseRollbacks(); });
+  assert.equal(SELECT.openAstralBackends().length, 2);
+
+  // index.ts's own mapping, copied in shape: store is b.astral, never the backend.
+  const handles = SELECT.openAstralBackends().map((b) => ({
+    storeDir: typeof b.astral?.storeDir === 'string' ? b.astral.storeDir : '(unnamed)',
+    lease: SELECT.leaseState(b),
+    store: b.astral
+  }));
+  const memory = new Set();
+  const { outcomes } = await ROLL.runLeaseRollback(
+    ROLL.planLeaseRollbackFor(handles, (d) => memory.has(d)),
+    {
+      noteRolledBack: (d) => memory.add(d),
+      closeOtherHandles: (storeDir, keep) => SELECT.closeAstralStoreHandles(storeDir, () => {}, keep)
+    }
+  );
+  assert.equal(outcomes[0].ok, true);
+  assert.equal(outcomes[0].via, 'staged');
+
+  const left = SELECT.openAstralBackends();
+  assert.equal(left.length, 1, 'ONE handle survives — the one we acted through');
+  assert.equal(left[0].astral, handles[0].store, 'and it is that exact handle, not the sibling');
+  assert.equal(require(mod).closed.length, 1, 'exactly one sibling was closed');
+});
+
+test("Kelly K4: the targeted path does NOT close siblings — that would stop live agents for nothing", async () => {
+  // Closing a sibling makes ASTRAL answer CLOSED to the agent using it until a restart. With
+  // t-2080 the close buys nothing (add/removeFeature re-read FEATURES, so a stale sibling cannot
+  // resurrect the lease), so paying that cost would be a cost with no product.
+  const closed = [];
+  const memory = new Set();
+  const targeted = [{ storeDir: '/s/t', lease: { ok: true }, store: { rollbackLockLease: async () => ({ removed: 'lockLease' }) } }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(targeted, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d),
+    closeOtherHandles: (d) => closed.push(d)
+  });
+  assert.deepEqual(closed, [], 'nothing closed on the targeted path');
+
+  // …and the STAGED path still closes, because there K1 is real and the close is the only defence.
+  const staged = [{ storeDir: '/s/s', lease: { ok: true }, store: { rollbackMigration: async () => ({ removed: 'lockLease' }) } }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(staged, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d),
+    closeOtherHandles: (d) => closed.push(d)
+  });
+  assert.deepEqual(closed, ['/s/s']);
+
+  // An ALREADY-OFF store changed nothing, so it closes nothing either.
+  const already = [{ storeDir: '/s/a', lease: { ok: true }, store: { rollbackLockLease: async () => ({ removed: null }) } }];
+  await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(already, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d),
+    closeOtherHandles: (d) => closed.push(d)
+  });
+  assert.deepEqual(closed, ['/s/s'], 'still just the staged one');
 });
 
 test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {

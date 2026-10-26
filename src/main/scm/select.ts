@@ -274,13 +274,18 @@ export function openAstralBackends(): (SourceControlBackend & AstralHandle)[] {
 export function closeAstralStoreHandles(
   storeDir: string,
   log?: (event: Record<string, unknown>) => void,
-  keep?: object
+  /** Kelly's K3: the ASTRAL object to spare, NOT the backend that wraps it. It was typed `object`
+   *  and compared against the backend, while every caller naturally has `backend.astral` in hand
+   *  — so `backend === keep` was a backend against its own `.astral`, never equal, and the handle
+   *  the hatch had just acted THROUGH was closed and untracked with the rest. Typed to the thing
+   *  that is actually compared, so the mismatch cannot be written again. */
+  keepAstral?: AstralHandle['astral']
 ): number {
   if (!storeDir) return 0;
   let closed = 0;
   for (const backend of [...openBackends]) {
-    if (backend === keep) continue;
     const astral = (backend as SourceControlBackend & AstralHandle).astral;
+    if (keepAstral && astral === keepAstral) continue;
     if (astral?.storeDir !== storeDir) continue;
     try {
       if (typeof astral?.close === 'function') astral.close();

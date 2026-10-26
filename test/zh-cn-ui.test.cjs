@@ -200,6 +200,7 @@ test('no Chinese string is left as its English source', () => {
     'mainUi.scmLeaseRollbackConfirmBody', 'mainUi.scmLeaseRollbackConfirmGo',
     'mainUi.scmLeaseRollbackNothing', 'mainUi.scmLeaseRollbackDoneTitle',
     'mainUi.scmLeaseRollbackQuitNow',
+    'mainUi.scmLeaseRollbackConfirmStops',
     // t-2023: the quit dialog now names the workers closing time is NOT waiting for (it stopped
     // demanding an ACK from agents the human had silenced). The line and its four reason words
     // carry the English until a native speaker translates them — declared, not invented.

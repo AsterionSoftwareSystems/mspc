@@ -623,7 +623,16 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   //   read, which is why the mechanical resolver refused it instead of guessing: 2885 + 1 = 2886.
   //   The lesson that commit exists to record is the one that governs this whole rebase — the pin
   //   is RE-DERIVED from a run, and every number above is a prediction the suite gets to overrule.
-  assert.equal(EN_KEYS.length, 2886, 'the key count is pinned so a silent gain or loss is visible');
+  // 2881 -> 2882 (t-2062 S9, Kelly's K4): `mainUi.scmLeaseRollbackConfirmStops`. The fallback
+  // removal path also closes the other handles on that store, which leaves agents already
+  // running against it without version control until they are restarted. The confirmation has
+  // to say that before the human says yes, and it is shown only when that path will actually
+  // run. (Her other note rode the same commit: the done headline no longer counts an ALREADY-OFF
+  // store as "removed" — two different good-news facts, counted separately.)
+  // LANDING-REBASE MERGE (Oscar): this commit's own delta is +1 (2881 -> 2882 on the OLD base), applied to the 2886 this file
+  //   carries on the NEW base: 2886 + 1 = 2887. Its absolute number was about a base that no
+  //   longer exists. RE-DERIVED by the run; the suite is the authority, not this arithmetic.
+  assert.equal(EN_KEYS.length, 2887, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

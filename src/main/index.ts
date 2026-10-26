@@ -9614,13 +9614,18 @@ async function runAstralLeaseRollback(): Promise<void> {
     });
     return;
   }
+  // Kelly's K4: the FALLBACK path also closes the other handles on that store, which leaves
+  // agents already running against it without version control until they are restarted. Said
+  // before the human answers, and only when that path will actually run — a warning that fires
+  // when nothing will happen is how a confirmation stops being read.
+  const needsStaged = doable.some((p) => typeof p.store.rollbackLockLease !== 'function');
   const confirm = await dialog.showMessageBox({
     type: 'warning',
     buttons: [mainT('mainUi.scmLeaseRollbackConfirmGo'), mainT('mainUi.cancel')],
     defaultId: 1,
     cancelId: 1,
     message: mainT('mainUi.scmLeaseRollbackConfirmTitle'),
-    detail: mainT('mainUi.scmLeaseRollbackConfirmBody', { count: doable.length })
+    detail: `${mainT('mainUi.scmLeaseRollbackConfirmBody', { count: doable.length })}${needsStaged ? `\n\n${mainT('mainUi.scmLeaseRollbackConfirmStops')}` : ''}`
   });
   if (confirm.response !== 0) return;
   const { outcomes } = await runLeaseRollback(plan, {
@@ -9628,21 +9633,25 @@ async function runAstralLeaseRollback(): Promise<void> {
     // Kelly's K1. `keep` is the handle we acted THROUGH: its cache is correct now, and closing
     // it here would leave the shutdown with nothing to close for this store.
     closeOtherHandles: (storeDir, keep) => {
-      try { closeAstralStoreHandles(storeDir, (e) => hive.appendLog(e), keep as object); }
+      // `keep` is the ASTRAL object we acted through — the same thing closeAstralStoreHandles
+      // compares against now (Kelly's K3: it used to take the BACKEND and so spared nobody).
+      try { closeAstralStoreHandles(storeDir, (e) => hive.appendLog(e), keep); }
       catch (e) { console.error('[scm] close other handles:', e); }
     }
   });
   const summary = leaseRollbackSummary(plan, outcomes);
   try {
-    hive.appendLog({ kind: 'scm', op: 'lock-lease-rollback', removed: summary.removed, failed: summary.failed, skipped: summary.skipped });
+    hive.appendLog({ kind: 'scm', op: 'lock-lease-rollback', removed: summary.removed, already: summary.already, failed: summary.failed, skipped: summary.skipped });
   } catch { /* best-effort */ }
   console.error('[scm] lock-lease rollback:', JSON.stringify(summary));
   await dialog.showMessageBox({
     type: summary.failed > 0 ? 'warning' : 'info',
-    message: mainT('mainUi.scmLeaseRollbackDoneTitle', { removed: summary.removed, total: doable.length }),
+    message: mainT('mainUi.scmLeaseRollbackDoneTitle', { removed: summary.removed, already: summary.already, total: doable.length }),
     // Jim's P2: saying "removed" and stopping there is not true for long. This run will not arm
     // it again, but the NEXT start of 0.4.677 will, so the human has to quit before downgrading.
-    detail: `${summary.removed > 0 ? `${mainT('mainUi.scmLeaseRollbackQuitNow')}\n\n` : ''}${summary.lines.join('\n')}`
+    // Quit-now applies whenever the store is now WITHOUT the lease, whether this run removed it
+    // or found it already off: the next start of 0.4.677 arms it again either way.
+    detail: `${summary.removed + summary.already > 0 ? `${mainT('mainUi.scmLeaseRollbackQuitNow')}\n\n` : ''}${summary.lines.join('\n')}`
   });
 }
 
