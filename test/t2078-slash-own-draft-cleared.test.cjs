@@ -54,6 +54,7 @@ const ROOT = path.join(__dirname, '..');
 const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const SV = loadTs('src/shared/submitVerify.ts');
+const TA = loadTs('src/renderer/src/components/terminalAutomation.ts');
 
 // ------------------------------------------------------------- submitVerify.ts (real behaviour)
 
@@ -106,10 +107,21 @@ test('t-2078: isOwnLeftoverOnPrompt strips the bracketed-paste wrapper before co
   assert.equal(SV.isOwnLeftoverOnPrompt(box, typed), true, 'the paste markers are not visible text, so they must not break the match');
 });
 
-test('t-2078: isOwnLeftoverOnPrompt matches on the tail even when `typed` carries a long preamble (bounded 16-char tail match, same as t-896)', () => {
-  const typed = 'A'.repeat(500) + '/compact end-of-a-very-long-message';
-  const box = '/compact end-of-a-very-long-message';
-  assert.equal(SV.isOwnLeftoverOnPrompt(box, typed), true);
+test("t-2078 P3 (Jim's re-check): squashed EQUALITY, not a bounded-tail \"contains\" check -- a box that merely ENDS with our tail but carries a foreign prefix is never ours", () => {
+  // Before P3: draftConsumedByScreen/draftTail only checked whether the box's squashed text
+  // CONTAINED our bounded 16-char tail -- so a box holding a stranger's prefix glued in front
+  // of (a coincidental match of) our own tail would have wrongly cleared it. The box IS the
+  // whole prompt here (not t-896's wider output tail, where "contains" is the right call), so
+  // full equality is both available and strictly safer.
+  const typed = '/compact end-of-a-very-long-message';
+  const foreignPrefixedBox = 'some stranger text /compact end-of-a-very-long-message';
+  assert.equal(SV.isOwnLeftoverOnPrompt(foreignPrefixedBox, typed), false, 'a foreign prefix sharing the box with our own tail must never read as ours');
+  assert.equal(SV.isOwnLeftoverOnPrompt(typed, typed), true, 'sanity: the SAME text, nothing else, still matches');
+});
+
+test("t-2078 P3 (Jim's re-check): the empty-record guard is explicit in isOwnLeftoverOnPrompt itself", () => {
+  assert.equal(SV.isOwnLeftoverOnPrompt('/model opus', ''), false);
+  assert.equal(SV.isOwnLeftoverOnPrompt('/model opus', '   '), false, 'whitespace-only is the same as empty');
 });
 
 // -------------------------------------------- terminalPool.ts: lastAutomationTyped (pinned)
@@ -132,9 +144,20 @@ test('t-2078: lastAutomationTyped is cleared by a genuine human keystroke (term.
   const pool = code('src/renderer/src/components/terminalPool.ts');
   assert.match(
     pool,
-    /entry\.automationPending = undefined;\s*entry\.lastAutomationTyped = undefined; \/\/ t-2078: the user has the prompt now, forget what we typed/,
-    "must sit in term.onData's human-input handler, right where automationDraft/automationPending are already cleared for the same reason"
+    /entry\.automationPending = undefined;\s*if \(!isTerminalAutoReply\(data\)\) entry\.lastAutomationTyped = undefined; \/\/ t-2078: the user has the prompt now, forget what we typed/,
+    "must sit in term.onData's human-input handler, right where automationDraft/automationPending are already cleared for the same reason -- guarded against xterm's own auto-replies (Jim's P2)"
   );
+});
+
+test("t-2078 P2 (Jim's re-check): isTerminalAutoReply recognizes xterm's own replies (focus report, CPR, device attributes) and nothing else", () => {
+  assert.equal(TA.isTerminalAutoReply('\x1b[I'), true, 'focus in (DECSET 1004)');
+  assert.equal(TA.isTerminalAutoReply('\x1b[O'), true, 'focus out (DECSET 1004)');
+  assert.equal(TA.isTerminalAutoReply('\x1b[24;80R'), true, 'cursor position report');
+  assert.equal(TA.isTerminalAutoReply('\x1b[?1;2c'), true, 'device attributes (DA)');
+  assert.equal(TA.isTerminalAutoReply('\x1b[>0;1;0c'), true, 'device attributes (DA2)');
+  assert.equal(TA.isTerminalAutoReply('a'), false, 'a genuine keystroke');
+  assert.equal(TA.isTerminalAutoReply('\x1b'), false, 'a bare Escape (the user\'s own) must not be swallowed by this');
+  assert.equal(TA.isTerminalAutoReply('\r'), false, 'Enter');
 });
 
 test('t-2078: lastAutomationTyped is cleared by a respawn (resetTerminal) -- a new process has a clean prompt', () => {

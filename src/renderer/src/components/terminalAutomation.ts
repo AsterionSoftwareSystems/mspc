@@ -29,6 +29,16 @@ export function opensInteractiveTerminalUi(input: string): boolean {
   return INTERACTIVE_COMMANDS.has(trimmed);
 }
 
+/** t-2078 (Jim's re-check, P2): xterm's own automatic reply to the running program, sent
+ *  through the SAME onData channel as a genuine keystroke -- a focus report (DECSET 1004:
+ *  `\x1b[I`/`\x1b[O` on every window focus change), a cursor-position report (`\x1b[<row>;<col>R`)
+ *  or a device-attributes reply (`\x1b[?...c` / `\x1b[>...c`), whichever the program queried
+ *  for. None of these are the user doing anything, so none should read as "the user has the
+ *  prompt now." */
+export function isTerminalAutoReply(data: string): boolean {
+  return /^\x1b\[(?:[IO]|\d*;\d*R|[?>]?[\d;]*c)$/.test(data);
+}
+
 /** Follow output only if the user was already at (or one line from) the bottom.
  * This keeps live TUIs visible without yanking someone reading scrollback. */
 export function shouldFollowTerminalOutput(viewportY: number, baseY: number): boolean {

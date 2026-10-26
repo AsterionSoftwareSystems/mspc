@@ -483,16 +483,22 @@ export function draftConsumedByScreen(screen: string, tail: string): boolean {
  * independently-maintained pieces of state can drift, as t-2021's own hypothesis (ii) about a
  * related desync already notes); a wider tail risks matching a transcript ECHO of an
  * already-submitted message rather than the live prompt (the same risk t-2021 flags for its own
- * 40-line scan). Reuses draftConsumedByScreen/draftTail (t-896), the same whitespace-squashed,
- * bounded-tail comparison already relied on elsewhere for "is our text still visible" -- not a
- * new, parallel heuristic.
+ * 40-line scan).
  *
- * An unreadable box (`null`) never matches: never clear on uncertain evidence, the same
- * fail-safe direction every other box read in this module takes. */
+ * t-2078 P3 (Jim's re-check): whitespace-squashed EQUALITY, not a bounded-16-char-tail
+ * "contains" check (t-896's draftConsumedByScreen/draftTail, built for a WIDER output tail
+ * where the exact text could have scrolled past with other content around it) -- the box IS
+ * the whole prompt here, not a wider tail, so a foreign command sharing a box with a
+ * coincidental fragment of our own tail can never pass for a full match.
+ *
+ * An empty `typed` (nothing recorded, or only whitespace) is EXPLICITLY never evidence either
+ * way, same as an unreadable box (`null`) -- never clear on uncertain evidence, the fail-safe
+ * direction every other box read in this module takes. */
 export function isOwnLeftoverOnPrompt(box: string | null, typed: string): boolean {
   if (box === null) return false;
   const stripped = typed.replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
-  return !draftConsumedByScreen(box, draftTail(stripped));
+  if (!stripped.trim()) return false;
+  return box.replace(/\s+/g, '') === stripped.replace(/\s+/g, '');
 }
 
 /** t-896: poll `screen()` until our typed text is no longer found in it (see

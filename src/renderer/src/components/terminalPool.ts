@@ -42,6 +42,7 @@ import {
   promptBlockFromRows,
   pendingTail,
   pendingStillOnPrompt,
+  isTerminalAutoReply,
   type AutomationPending,
   type TerminalAutomationBlock
 } from './terminalAutomation';
@@ -392,7 +393,14 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     // text, their Ctrl-U deletes it, their typing is tracked by the keystroke model.
     entry.automationDraft = false;
     entry.automationPending = undefined;
-    entry.lastAutomationTyped = undefined; // t-2078: the user has the prompt now, forget what we typed
+    // t-2078 (Jim's re-check, P2): onData also carries xterm's OWN automatic replies to the
+    // running program -- a focus report (DECSET 1004: \x1b[I/\x1b[O on every window focus
+    // change), a cursor-position report or a device-attributes reply the program queried for.
+    // None of those are the user doing anything; clearing the record on one would (fail-safe,
+    // same as an empty record: back to the old give-up, never a wrong clear) but could fire
+    // for a human who merely clicks around while automation's own text still legitimately sits
+    // on the prompt. Only a genuine keystroke forgets what we typed.
+    if (!isTerminalAutoReply(data)) entry.lastAutomationTyped = undefined; // t-2078: the user has the prompt now, forget what we typed
     // A lone Escape or Ctrl-C closes interactive pickers. Arrow-key escape
     // sequences must NOT clear the block while the user navigates a picker.
     if (data === '\x1b' || data === '\x03') {
