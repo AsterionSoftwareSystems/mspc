@@ -628,8 +628,13 @@ export async function retryUnsubmittedEnter(
   // instead of never. Unverifiable marker, no marker.
   const squashedText = typedText.replace(/\s+/g, '');
   const squashedMarker = opts.marker ? opts.marker.replace(/\s+/g, '') : '';
+  // The WHOLE marker, not its last N characters. Taking the end of it would reintroduce the
+  // exact failure this card is about — `draftTail` is weak precisely because a suffix is shared
+  // — and a nudge naming several ids can end with the same id as another one. Bounded by the
+  // caller (`nudgeMarker` caps the id list) rather than by a slice here, so what is matched is
+  // the whole distinguishing string.
   const tail = squashedMarker && squashedText.includes(squashedMarker)
-    ? squashedMarker.slice(-24)
+    ? squashedMarker
     : draftTail(typedText);
   const must = async (data: string): Promise<void> => {
     const r = await io.write(data);

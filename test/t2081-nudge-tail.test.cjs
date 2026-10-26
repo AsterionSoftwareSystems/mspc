@@ -81,7 +81,7 @@ test('THE BUG, reproduced: an echo of an EARLIER nudge keeps the retry pressing 
   const ours = NUDGE.inboxNudgeText(['new-id-2']);
   // The prompt is EMPTY — our Enter was absorbed and nothing of ours is on it. The last 40 lines
   // still hold the transcript of the nudge that DID submit a minute ago.
-  const t = term({ screen: `${earlier}\n$ `, box: '' });
+  const t = term({ screen: `${earlier}\n$ `, box: '', submitAfter: 1 }); // a fuse: see below
   const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
   assert.equal(r.outcome, 'empty', 'the box says the prompt is empty, so the hold ends');
   assert.equal(t.writes.length, 0, 'and not one Enter is pressed into an empty prompt');
@@ -90,7 +90,7 @@ test('THE BUG, reproduced: an echo of an EARLIER nudge keeps the retry pressing 
 test('without the box, the marker alone still ends it — main’s watchdog has no box', async () => {
   const earlier = NUDGE.inboxNudgeText(['old-id-1']);
   const ours = NUDGE.inboxNudgeText(['new-id-2']);
-  const t = term({ screen: `${earlier}\n$ ` }); // no promptBlock at all
+  const t = term({ screen: `${earlier}\n$ `, submitAfter: 1 }); // no promptBlock at all; the 1 is a fuse
   const withMarker = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
   assert.equal(withMarker.outcome, 'empty');
   assert.equal(t.writes.length, 0);
@@ -113,7 +113,7 @@ test('a draft that really IS on the prompt is still retried — the fix must not
 
 test('a box holding SOMEONE ELSE’s text is not ours either', async () => {
   const ours = NUDGE.inboxNudgeText(['new-id-2']);
-  const t = term({ screen: ours, box: '/compact keep the plan' });
+  const t = term({ screen: ours, box: '/compact keep the plan', submitAfter: 1 }); // fuse
   const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
   assert.equal(r.outcome, 'empty', 'our text is gone from the prompt, whatever replaced it');
   assert.equal(t.writes.length, 0);
@@ -137,6 +137,30 @@ test('a marker that is NOT in the typed text is ignored, not trusted', async () 
   const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: 'not-in-the-text-at-all' });
   assert.equal(r.outcome, 'submitted', 'it fell back to draftTail instead of reporting empty');
   assert.equal(t.writes.length, 2);
+});
+
+test('the marker is matched WHOLE — a suffix is what made draftTail weak in the first place', async () => {
+  // A nudge naming several ids can END with the same id as an earlier one, so matching the last
+  // N characters of the marker would rebuild the bug one level down. Matching the whole id list
+  // cannot be satisfied by a different nudge's echo.
+  const earlier = NUDGE.inboxNudgeText(['2026-10-26T04-11-52-871Z-032116']);
+  const ours = NUDGE.inboxNudgeText(['2026-10-26T05-00-00-000Z-aaaaaa', '2026-10-26T04-11-52-871Z-032116']);
+  assert.ok(NUDGE.nudgeMarker(ours).endsWith(NUDGE.nudgeMarker(earlier)), 'they really do share an ending');
+
+  // The screen holds ONLY the earlier nudge's transcript. Ours is not on the prompt.
+  // `submitAfter: 1` is a FUSE, not part of the claim: this loop is unbounded by design, so a
+  // regression here would HANG the suite instead of reporting. With the fix no Enter is ever
+  // sent and the fuse never burns; with a suffix match the first Enter trips it and the
+  // assertions below fail in milliseconds. Found by mutating: the test hung for five minutes.
+  const t = term({ screen: `${earlier}\n$ `, submitAfter: 1 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'empty', 'the whole marker is absent, so the hold ends');
+  assert.equal(t.writes.length, 0);
+
+  // And the control: our FULL text on screen is still "ours", so a real draft is still retried.
+  const live = term({ screen: ours, submitAfter: 2 });
+  const r2 = await SV.retryUnsubmittedEnter(live.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r2.outcome, 'submitted');
 });
 
 // ── item 3: the diagnostic that makes the next episode readable ─────────────
@@ -164,7 +188,7 @@ test('the sample is squashed and truncated, so a wrapped box cannot flood the le
 
 test('an EMPTY box is recorded as empty, which is the answer the last episode lacked', async () => {
   const ours = NUDGE.inboxNudgeText(['new-id-2']);
-  const t = term({ screen: `${NUDGE.inboxNudgeText(['older'])}`, box: '   ' });
+  const t = term({ screen: `${NUDGE.inboxNudgeText(['older'])}`, box: '   ', submitAfter: 1 }); // fuse
   await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
   const first = t.rounds.find((r) => r.box !== undefined);
   assert.equal(first.boxEmpty, true);
@@ -176,7 +200,7 @@ test('the round that ENDS the hold always carries the box, whatever the interval
   // needs: it is the moment the code concluded "the prompt is not ours". Returning before
   // logging it is what made the last 4.1-hour episode undiagnosable.
   const ours = NUDGE.inboxNudgeText(['new-id-2']);
-  const t = term({ screen: NUDGE.inboxNudgeText(['older']), box: '' });
+  const t = term({ screen: NUDGE.inboxNudgeText(['older']), box: '', submitAfter: 1 }); // fuse
   const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
   assert.equal(r.outcome, 'empty');
   const last = t.rounds[t.rounds.length - 1];
