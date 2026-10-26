@@ -582,11 +582,25 @@ export interface RetryUnsubmittedIO {
    *  contract as SubmitIO.screen). */
   screen?: () => string | Promise<string>;
   blockers?: readonly SubmitBlocker[];
+  /** t-2081: the INPUT BOX, when the caller can read one (the renderer can; main's watchdog
+   *  has only a raw output tail). This is the evidence that settles "is our draft still on the
+   *  prompt?" — see `stillOurs` below for why the 40-line screen cannot. */
+  promptBlock?: () => string | null | Promise<string | null>;
   /** Logged once per round (god: "Log each retry… without creating cards") — `skippedReason`
    *  present only when the round sent nothing because the screen showed a dialog/menu. Never
-   *  let a throw here reach the retry loop. */
-  onRound?: (info: { round: number; enters: number; skippedReason?: string }) => void;
+   *  let a throw here reach the retry loop. `box` is t-2081's bounded diagnostic: a squashed,
+   *  truncated copy of the input box, every `BOX_SAMPLE_EVERY` rounds only, so the next long
+   *  episode says what was actually on the prompt instead of leaving it to be inferred. */
+  onRound?: (info: { round: number; enters: number; skippedReason?: string; box?: string; boxEmpty?: boolean }) => void;
 }
+
+/** t-2081: how often a retry round attaches a copy of the input box to its log line. Every
+ *  round would be 3,500 lines of screen text on our own floor's history alone; never would
+ *  leave the next episode as undiagnosable as the last one. The first round always samples, so
+ *  even a short episode says something. */
+export const BOX_SAMPLE_EVERY = 10;
+/** Bounded so a wrapped box can never put a screenful into log.jsonl. */
+export const BOX_SAMPLE_CHARS = 120;
 
 export type RetryUnsubmittedOutcome = 'submitted' | 'empty' | 'write-failed';
 export interface RetryUnsubmittedResult {
@@ -600,10 +614,23 @@ export interface RetryUnsubmittedResult {
 export async function retryUnsubmittedEnter(
   io: RetryUnsubmittedIO,
   typedText: string,
-  opts: { backoffMs?: readonly number[] } = {}
+  opts: { backoffMs?: readonly number[]; marker?: string } = {}
 ): Promise<RetryUnsubmittedResult> {
   const schedule = opts.backoffMs ?? UNSUBMITTED_RETRY_BACKOFF_MS;
-  const tail = draftTail(typedText);
+  // t-2081: `draftTail` is the last 16 non-whitespace characters, and for the one delivery this
+  // loop actually runs on — the inbox nudge — those 16 characters are a CONSTANT. Every nudge
+  // ever typed to any agent ends '…only message god if you genuinely need a decision.', so the
+  // tail is 'lyneedadecision.' for all of them. A caller that knows which part of its text is
+  // unique to THIS delivery says so here (the nudge's own message ids, which are already in the
+  // text), and the match is made on that instead.
+  // The marker MUST be text we actually typed, or the match would look for something that can
+  // never be on the screen and every round would report 'empty' — releasing holds instantly
+  // instead of never. Unverifiable marker, no marker.
+  const squashedText = typedText.replace(/\s+/g, '');
+  const squashedMarker = opts.marker ? opts.marker.replace(/\s+/g, '') : '';
+  const tail = squashedMarker && squashedText.includes(squashedMarker)
+    ? squashedMarker.slice(-24)
+    : draftTail(typedText);
   const must = async (data: string): Promise<void> => {
     const r = await io.write(data);
     if (!r?.ok) throw new Error(r?.error ?? 'pty write failed');
@@ -622,11 +649,38 @@ export async function retryUnsubmittedEnter(
   // Fails open toward "still ours" when the screen cannot be read — the same direction
   // `blockedBy` already fails in for the same reason (no evidence is not evidence of either).
   const stillOurs = async (): Promise<boolean> => {
-    if (!io.screen || !tail) return true;
+    if (!tail) return true;
+    // t-2081: the INPUT BOX first, when the caller can read one. The 40-line screen cannot tell
+    // our live draft from the TRANSCRIPT ECHO of an earlier delivery that already submitted —
+    // measured on our own floor: 53 enter-retry episodes, 3,569 rounds, every one of them an
+    // inbox nudge, the longest 24.7 h, and each ending only when unrelated output finally
+    // scrolled the echo away. The box asks the question we actually mean.
+    // An EMPTY box is decisive and is the whole fix: nothing of ours is on the prompt, so there
+    // is nothing left to submit and the hold must end. An unreadable box proves nothing and
+    // falls through to the old screen test, which fails open toward "still ours".
+    if (io.promptBlock) {
+      const box = await readBox();
+      if (box !== null) return box.replace(/\s+/g, '').includes(tail);
+    }
+    if (!io.screen) return true;
     try { return !draftConsumedByScreen(await io.screen(), tail); } catch { return true; }
   };
-  const report = (round: number, enters: number, skippedReason?: string): void => {
-    try { io.onRound?.({ round, enters, ...(skippedReason ? { skippedReason } : {}) }); } catch { /* never breaks the retry */ }
+  const readBox = async (): Promise<string | null> => {
+    if (!io.promptBlock) return null;
+    try { return await io.promptBlock(); } catch { return null; }
+  };
+  const report = async (round: number, enters: number, skippedReason?: string, always = false): Promise<void> => {
+    // t-2081 item 3: a bounded, squashed sample of the box, every BOX_SAMPLE_EVERY rounds. The
+    // last episode could not be diagnosed because the retry logged only a counter.
+    let sample: { box?: string; boxEmpty?: boolean } = {};
+    if (io.promptBlock && (always || round === 1 || round % BOX_SAMPLE_EVERY === 0)) {
+      const box = await readBox();
+      if (box !== null) {
+        const squashed = box.replace(/\s+/g, ' ').trim();
+        sample = { box: squashed.slice(0, BOX_SAMPLE_CHARS), boxEmpty: squashed === '' };
+      }
+    }
+    try { io.onRound?.({ round, enters, ...(skippedReason ? { skippedReason } : {}), ...sample }); } catch { /* never breaks the retry */ }
   };
   let attempts = 0;
   for (let round = 1; ; round++) {
@@ -638,15 +692,21 @@ export async function retryUnsubmittedEnter(
     // covering it" as "the prompt is empty" and give up — the one case the human was explicit
     // about: wait and try again, never give up just because a dialog is up right now.
     const reason = await blockedBy();
-    if (reason) { report(round, attempts, reason); continue; }
-    if (!(await stillOurs())) return { outcome: 'empty', attempts };
+    if (reason) { await report(round, attempts, reason); continue; }
+    if (!(await stillOurs())) {
+      // t-2081: the round that ENDS the hold is the one the next investigator most needs to
+      // see, and it used to return before logging anything. It reports with a box sample
+      // regardless of the sampling interval — it happens once per episode, by definition.
+      await report(round, attempts, 'the prompt no longer holds our draft', true);
+      return { outcome: 'empty', attempts };
+    }
     try {
       await must('\r');
     } catch (e) {
       return { outcome: 'write-failed', attempts, error: e instanceof Error ? e.message : String(e) };
     }
     attempts++;
-    report(round, attempts);
+    await report(round, attempts);
     if (await io.submitted()) return { outcome: 'submitted', attempts };
   }
 }

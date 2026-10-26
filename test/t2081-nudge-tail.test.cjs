@@ -1,0 +1,194 @@
+'use strict';
+
+/**
+ * t-2081 — why the Enter after a typed nudge never lands.
+ *
+ * THE MEASURED CAUSE, and it is a property of the code rather than a reading of one episode:
+ * `retryUnsubmittedEnter` decides "is our draft still on the prompt?" with `draftTail`, the last
+ * 16 non-whitespace characters of what it typed, looked for anywhere in the last 40 terminal
+ * lines. Every inbox nudge ends with the same sentence, so that tail is the CONSTANT
+ * `lyneedadecision.` for every nudge, to every agent, forever. The retry therefore cannot tell
+ * its own live draft from the transcript ECHO of an earlier nudge that already submitted: it
+ * presses Enter on an empty prompt and holds the agent's whole queue until unrelated output
+ * finally scrolls the echo away.
+ *
+ * `isInboxNudge` matches the HEAD of the text precisely BECAUSE "every nudge carries different
+ * ids". Two functions in the same system, opposite assumptions about where the variation lives,
+ * and the retry picked the end — where there is none.
+ *
+ * The fix has two halves because the two writers have different evidence available: the renderer
+ * can read the input BOX (it already does for the slash path), and main's watchdog cannot —
+ * `promptBlockFromRows` needs xterm rows and a cursor row. So the box check goes where a box
+ * exists, and a per-delivery marker fixes the tail everywhere else.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loadTs = require('./load-ts.cjs');
+
+const SV = loadTs('src/shared/submitVerify.ts');
+const NUDGE = loadTs('src/shared/hiveNudge.ts');
+
+// ── the cause, measured ─────────────────────────────────────────────────────
+
+test('THE CAUSE: every nudge has the SAME draftTail, whatever ids it names', () => {
+  const a = NUDGE.inboxNudgeText(['2026-10-25T12-00-00-000Z-aaaaaa']);
+  const b = NUDGE.inboxNudgeText(['q-1792929907889-1225', 'q-1792951231893-1253']);
+  const c = NUDGE.inboxNudgeText([]);
+  assert.notEqual(a, b, 'the texts themselves differ');
+  assert.notEqual(b, c);
+  assert.equal(SV.draftTail(a), 'lyneedadecision.');
+  assert.equal(SV.draftTail(b), 'lyneedadecision.');
+  assert.equal(SV.draftTail(c), 'lyneedadecision.');
+  // Which is the whole bug in one line: the screen test cannot separate two different nudges.
+  assert.equal(SV.draftConsumedByScreen(`transcript echo of: ${a}`, SV.draftTail(b)), false,
+    'B’s tail is "still visible" in a screen that only ever held A');
+});
+
+test('a marker drawn from the ids DOES separate them', () => {
+  const a = NUDGE.inboxNudgeText(['2026-10-25T12-00-00-000Z-aaaaaa']);
+  const b = NUDGE.inboxNudgeText(['q-1792929907889-1225']);
+  const ma = NUDGE.nudgeMarker(a);
+  const mb = NUDGE.nudgeMarker(b);
+  assert.notEqual(ma, mb);
+  assert.ok(a.includes(ma) && b.includes(mb), 'and each marker is text we really typed');
+  assert.equal(NUDGE.nudgeMarker(NUDGE.inboxNudgeText([])), undefined,
+    'an id-less nudge has nothing unique in it, and says so rather than inventing one');
+});
+
+// ── the retry, driven ───────────────────────────────────────────────────────
+
+/** A fake terminal: a screen, an optional input box, and a record of what was written. */
+function term({ screen = '', box = undefined, submitAfter = Infinity } = {}) {
+  const t = {
+    writes: [], rounds: [], screen, box,
+    io: null
+  };
+  let enters = 0;
+  t.io = {
+    write: async (d) => { t.writes.push(d); enters++; if (enters >= submitAfter) t.submitted = true; return { ok: true }; },
+    sleep: async () => {},
+    submitted: () => t.submitted === true,
+    screen: () => t.screen,
+    onRound: (info) => t.rounds.push(info)
+  };
+  if (box !== undefined) t.io.promptBlock = () => t.box;
+  return t;
+}
+
+test('THE BUG, reproduced: an echo of an EARLIER nudge keeps the retry pressing Enter', async () => {
+  const earlier = NUDGE.inboxNudgeText(['old-id-1']);
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  // The prompt is EMPTY — our Enter was absorbed and nothing of ours is on it. The last 40 lines
+  // still hold the transcript of the nudge that DID submit a minute ago.
+  const t = term({ screen: `${earlier}\n$ `, box: '' });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
+  assert.equal(r.outcome, 'empty', 'the box says the prompt is empty, so the hold ends');
+  assert.equal(t.writes.length, 0, 'and not one Enter is pressed into an empty prompt');
+});
+
+test('without the box, the marker alone still ends it — main’s watchdog has no box', async () => {
+  const earlier = NUDGE.inboxNudgeText(['old-id-1']);
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: `${earlier}\n$ ` }); // no promptBlock at all
+  const withMarker = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(withMarker.outcome, 'empty');
+  assert.equal(t.writes.length, 0);
+
+  // And the control: the OLD behaviour on the same screen presses Enter forever. Bounded here by
+  // a submit that the test itself grants, because the real loop has no bound at all.
+  const t2 = term({ screen: `${earlier}\n$ `, submitAfter: 3 });
+  const withoutMarker = await SV.retryUnsubmittedEnter(t2.io, ours, { backoffMs: [0] });
+  assert.equal(withoutMarker.outcome, 'submitted');
+  assert.equal(t2.writes.length, 3, 'three Enters into a prompt that never held our text');
+});
+
+test('a draft that really IS on the prompt is still retried — the fix must not give up early', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: ours, submitAfter: 2 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'submitted');
+  assert.equal(t.writes.length, 2, 'it kept pressing while the text was genuinely there');
+});
+
+test('a box holding SOMEONE ELSE’s text is not ours either', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: '/compact keep the plan' });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'empty', 'our text is gone from the prompt, whatever replaced it');
+  assert.equal(t.writes.length, 0);
+});
+
+test('an UNREADABLE box proves nothing and falls back to the old screen test', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  // promptBlock present but returning null is the "cannot read it" case, and it must not be
+  // read as "empty" — that would release every hold on a terminal we simply cannot parse.
+  const t = term({ screen: ours, box: null, submitAfter: 2 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'submitted');
+  assert.ok(t.writes.length > 0, 'it kept trying, because nothing proved the prompt was empty');
+});
+
+test('a marker that is NOT in the typed text is ignored, not trusted', async () => {
+  // Otherwise a careless caller turns the hold into an instant release for every delivery:
+  // the match would look for something that can never be on screen.
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, submitAfter: 2 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: 'not-in-the-text-at-all' });
+  assert.equal(r.outcome, 'submitted', 'it fell back to draftTail instead of reporting empty');
+  assert.equal(t.writes.length, 2);
+});
+
+// ── item 3: the diagnostic that makes the next episode readable ─────────────
+
+test('the box is sampled on round 1 and every tenth round, bounded, never every round', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: ours, submitAfter: 25 });
+  await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  const sampled = t.rounds.filter((r) => r.box !== undefined).map((r) => r.round);
+  assert.deepEqual(sampled, [1, 10, 20], 'round 1 so a short episode says something, then every tenth');
+  assert.ok(t.rounds.length > sampled.length, 'the other rounds stay a counter');
+  assert.equal(SV.BOX_SAMPLE_EVERY, 10);
+});
+
+test('the sample is squashed and truncated, so a wrapped box cannot flood the ledger', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: `${'x '.repeat(400)}`, submitAfter: 1 });
+  await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
+  const first = t.rounds.find((r) => r.box !== undefined);
+  assert.ok(first, 'the first round sampled');
+  assert.equal(first.box.length, SV.BOX_SAMPLE_CHARS);
+  assert.ok(!/\n/.test(first.box), 'newlines squashed out');
+  assert.equal(first.boxEmpty, false);
+});
+
+test('an EMPTY box is recorded as empty, which is the answer the last episode lacked', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: `${NUDGE.inboxNudgeText(['older'])}`, box: '   ' });
+  await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
+  const first = t.rounds.find((r) => r.box !== undefined);
+  assert.equal(first.boxEmpty, true);
+  assert.equal(first.box, '');
+});
+
+test('the round that ENDS the hold always carries the box, whatever the interval', async () => {
+  // It happens once per episode by definition, and it is the one round the next investigator
+  // needs: it is the moment the code concluded "the prompt is not ours". Returning before
+  // logging it is what made the last 4.1-hour episode undiagnosable.
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: NUDGE.inboxNudgeText(['older']), box: '' });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
+  assert.equal(r.outcome, 'empty');
+  const last = t.rounds[t.rounds.length - 1];
+  assert.equal(last.skippedReason, 'the prompt no longer holds our draft');
+  assert.equal(last.boxEmpty, true);
+  assert.equal(last.box, '');
+});
+
+test('no promptBlock, no sampling — main’s path logs exactly what it logged before', async () => {
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, submitAfter: 12 });
+  await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0] });
+  assert.ok(t.rounds.length >= 10);
+  assert.equal(t.rounds.filter((r) => r.box !== undefined).length, 0);
+});

@@ -20,7 +20,7 @@ import { DEFAULT_CONTEXT_TRIGGER, contextFillPct, passesContextPressure, type Co
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
-import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
+import { inboxNudgeText, isInboxNudge, nudgeMarker } from '../../../shared/hiveNudge';
 import { typeAndSubmit, shouldVerifySubmit, slashVerb, SLASH_ON_PROMPT_REASON, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed, isOwnLeftoverOnPrompt, retryUnsubmittedEnter } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
@@ -1159,12 +1159,17 @@ export function useHive(config: HarnessConfig | null): void {
             write: (data) => window.cth.writePty(ptyId, data),
             sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
             screen: () => peekTerminalTail(ptyId, 40).join('\n'),
+            // t-2081: the renderer CAN read the input box (typeAndSubmit already does, above),
+            // so the retry stops guessing from a 40-line tail that cannot tell our live draft
+            // from the echo of an earlier nudge that already submitted.
+            promptBlock: () => terminalPromptBlock(ptyId),
             submitted: () => (lastPromptSubmitAt.get(target.id) ?? 0) >= since,
             onRound: (info) => logDelivery({
               kind: 'deliver-enter-retry', agentId: target.id, messageId: next.id, nudge,
-              outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {})
+              outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {}),
+              ...(info.box !== undefined ? { box: info.box, boxEmpty: info.boxEmpty } : {})
             })
-          }, typed).then((rr) => {
+          }, typed, { marker: nudgeMarker(typed) }).then((rr) => {
             // angela N1: only lift THIS retry's own hold — a respawn may already have started a
             // NEWER one for the same pty, and a stale completion must never clobber it.
             clearRetryingUnsubmitted(ptyId, retryGeneration);

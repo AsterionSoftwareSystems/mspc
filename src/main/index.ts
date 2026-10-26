@@ -174,7 +174,7 @@ import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
 import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, type WorkerWakeFacts } from './workerWake';
-import { inboxNudgeText } from '../shared/hiveNudge';
+import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
@@ -9692,12 +9692,17 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
         write: (data) => ptyManager.write(ptyId, data),
         sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
         screen: () => screenText(ptyManager.tail(ptyId)),
+        // t-2081: no promptBlock here on purpose — the box parser is renderer-only
+        // (promptBlockFromRows needs xterm's rows and cursor row), and main's watchdog has a
+        // raw output tail and nothing else. This path therefore gets the OTHER half of the fix:
+        // a marker that is unique to this nudge, so the 40-line test stops matching the echo of
+        // an earlier one. That asymmetry is why the card needed both halves, not either.
         submitted: () => workerWake.lastPromptSubmit(agentId!) >= since,
         onRound: (info) => {
           if (!agentId) return;
           log('deliver-enter-retry', { outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {}) });
         }
-      }, text).then((rr) => {
+      }, text, { marker: nudgeMarker(text) }).then((rr) => {
         if (!agentId) return;
         workerWake.endUnsubmittedRetry(agentId, retryGeneration);
         workerWake.settleUnverifiedHold(agentId);

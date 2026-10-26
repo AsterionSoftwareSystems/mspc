@@ -28,6 +28,31 @@ export function inboxNudgeText(ids: string[]): string {
 }
 
 /**
+ * t-2081: the part of a nudge that is unique to THIS one — the ids it names.
+ *
+ * `retryUnsubmittedEnter` decides "is our draft still on the prompt?" by looking for the last
+ * 16 non-whitespace characters of what it typed. For a nudge those 16 characters are a
+ * CONSTANT: every nudge ends '…only message god if you genuinely need a decision.', so the
+ * tail is `lyneedadecision.` for all of them, forever, for every agent. The retry therefore
+ * cannot tell its live draft from the transcript ECHO of an earlier nudge that already
+ * submitted — and on this floor that produced 53 held episodes, 3,569 Enters, the longest
+ * 24.7 h, each ending only when unrelated output scrolled the echo off the screen.
+ *
+ * The ids were already the varying part (that is why `isInboxNudge` matches the HEAD and not
+ * the whole text — the two functions make opposite assumptions about where the variation is,
+ * and the retry picked the end, where there is none). This hands the retry the part that
+ * actually varies, so no text has to change and no agent reads anything new.
+ *
+ * Returns undefined for an id-less nudge, which has nothing unique in it at all — the caller
+ * then keeps the old tail, and on the renderer path the input-box check covers it anyway.
+ */
+export function nudgeMarker(text: string): string | undefined {
+  const m = /— at least: ([^.]{1,400})\./.exec(text);
+  const ids = m?.[1]?.trim();
+  return ids ? ids : undefined;
+}
+
+/**
  * Is this queued text an inbox-wake nudge?
  *
  * Matches the fixed head only, since every nudge carries different ids — the
