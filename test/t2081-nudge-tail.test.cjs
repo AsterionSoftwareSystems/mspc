@@ -192,3 +192,76 @@ test('no promptBlock, no sampling — main’s path logs exactly what it logged 
   assert.ok(t.rounds.length >= 10);
   assert.equal(t.rounds.filter((r) => r.box !== undefined).length, 0);
 });
+
+// ── god's add-on: the deliveryHeld banner on the god panel, EXECUTED ────────
+//
+// Jim's t-2077 note: god cannot UNSTICK itself, so for the headline case — god deaf behind a
+// held nudge — the human's StuckBanner is the only path. "It is wired" is the claim; these run
+// the chain instead of reading it.
+
+const STUCK = loadTs('src/main/stuckAgent.ts');
+const fsx = require('node:fs');
+const pathx = require('node:path');
+
+/** The same spy shape main builds in agentStuckSignals, with nothing stuck but the hold. */
+function godFacts(unsubmittedAgoMs) {
+  const now = 1_800_000_000_000;
+  return STUCK.stuckFactsFor('god', {
+    now: () => now,
+    registeredCwd: () => '/floor/god',
+    expand: (p) => p,
+    exists: () => true,
+    halted: () => false,
+    haltInfo: () => ({ at: null, enforced: false }),
+    lastOutputAt: () => now - 1000,
+    terminalBlocked: () => null,
+    unsubmittedSince: () => (unsubmittedAgoMs === null ? 0 : now - unsubmittedAgoMs),
+    closingActive: () => false,
+    steers: () => [],
+    inboxSubjects: () => [],
+    marker: () => null
+  });
+}
+
+test("god's own held delivery really does raise deliveryHeld, for the agent id 'god'", () => {
+  assert.deepEqual(STUCK.stuckSignals(godFacts(null)), [], 'no hold, no signal');
+  assert.deepEqual(STUCK.stuckSignals(godFacts(60_000)), [], 'a one-minute hold is just a slow prompt');
+  assert.deepEqual(STUCK.stuckSignals(godFacts(STUCK.DELIVERY_HELD_STUCK_MS + 1)), ['deliveryHeld'],
+    'past the grace it is a signal, and nothing about god is special-cased out of it');
+  // The episodes this exists for were hours, not minutes.
+  assert.deepEqual(STUCK.stuckSignals(godFacts(4.1 * 60 * 60_000)), ['deliveryHeld']);
+});
+
+test('the banner has a sentence for it, in every locale, so it cannot render a raw key', () => {
+  // StuckBanner labels a signal with t(`stuckBanner.${s}`). A missing key renders the key
+  // itself, which on god's own panel is the one place nobody would be able to act on.
+  for (const loc of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const j = JSON.parse(fsx.readFileSync(pathx.join(__dirname, '..', 'src/renderer/src/i18n/locales', `${loc}.json`), 'utf8'));
+    const s = j.stuckBanner?.deliveryHeld;
+    assert.equal(typeof s, 'string', `${loc}: stuckBanner.deliveryHeld is missing`);
+    assert.ok(s.length > 0 && s !== 'deliveryHeld', `${loc}: it must read as a sentence, not the key`);
+  }
+});
+
+test('the god panel renders the banner at all — it is not an agent-header-only control', () => {
+  // SOURCE CHECK, labelled, and deliberately the only one here: CommandCenterPanel is TSX and
+  // needs React to run. god's view is this panel in both skins, so if the banner were only in
+  // the agent headers it would never reach the one agent that cannot UNSTICK itself.
+  const panel = fsx.readFileSync(pathx.join(__dirname, '..', 'src/renderer/src/components/CommandCenterPanel.tsx'), 'utf8');
+  assert.match(panel, /<StuckBanner agent=\{agent\} onRecover=/);
+  assert.match(panel, /from '\.\/StuckBanner'/);
+  // And StuckBanner itself renders whatever main reports, with no allow-list to fall out of.
+  const banner = fsx.readFileSync(pathx.join(__dirname, '..', 'src/renderer/src/components/StuckBanner.tsx'), 'utf8');
+  assert.match(banner, /const reasons = signals\.map\(\(s\) => t\(`stuckBanner\.\$\{s\}`\)\)/);
+  assert.match(banner, /if \(!signals\.length\) return null;/);
+});
+
+test("the renderer's OWN hold reaches main, which is where the signal is read from", () => {
+  // The chain that matters for the headline case: every one of god's 3,569 retry rounds is
+  // logged with path 'renderer', and unsubmittedSince lives in main's workerWake. If the
+  // renderer's hold never reached main, deliveryHeld would be dead for exactly the agent it was
+  // written for. It does reach it — t-896 forwards the verdict — and this pins that bridge.
+  const idx = fsx.readFileSync(pathx.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(idx, /else if \(ev\.kind === 'deliver-unsubmitted'\) workerWake\.noteUnsubmitted\(ev\.agentId\);/);
+  assert.match(idx, /unsubmittedSince: \(id\) => workerWake\.unsubmittedSince\(id\)/);
+});
