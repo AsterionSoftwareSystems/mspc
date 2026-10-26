@@ -85,6 +85,12 @@ export interface AstralHandle {
      *  feature present and says which — so MSPC only ever calls it where it armed the lease
      *  itself and can check the answer. See scm/astralLeaseRollback.ts. */
     rollbackMigration?: () => Promise<unknown>;
+    /** t-2080 (Stanley, asked for by Jim): the TARGETED undo the hatch actually wants. Under the
+     *  lock, from fresh FEATURES: removes `lockLease` if the store has it, returns
+     *  `{removed:null}` if it does not, and never touches another feature. Optional like every
+     *  other member here, because a vendored astral-scm that predates it must degrade rather
+     *  than throw — and until it is there the hatch keeps using the staged call with guards. */
+    rollbackLockLease?: () => Promise<{ removed: 'lockLease' | null }>;
     storeDir?: unknown;
   };
 }

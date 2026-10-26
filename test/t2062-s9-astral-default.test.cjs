@@ -695,7 +695,7 @@ test('the hatch acts ONLY where this run armed the lease, and every refusal says
   assert.match(plan[2].why, /ONCE against this store/);
   assert.match(plan[2].why, /FEATURES file lists lockLease/);
   assert.match(plan[2].why, /[Qq]uit Munder Difflin/);
-  assert.match(plan[3].why, /no rollbackMigration\(\)/);
+  assert.match(plan[3].why, /can undo neither the lease nor the migration/);
 });
 
 test('one pass per STORE, however many handles are open on it', () => {
@@ -1107,6 +1107,73 @@ test('index.ts asks the STORE for the card, falling back to the handle when it c
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
   const fn = src.slice(src.indexOf('function noteAstralLeaseState('), src.indexOf('function writeAstralDefaultCard('));
   assert.match(fn, /const state = storeLeaseState\(storeDir\) \?\? leaseState\(backend\);/);
+});
+
+// ── t-2080: the targeted call, which removes the hazard instead of guarding it ──
+
+test('t-2080: when astral has rollbackLockLease, the hatch uses it and never the staged call', async () => {
+  // This is the fix at the ROOT of Kelly's K1 and Jim's correction. rollbackLockLease works
+  // under the lock from FRESH features, removes only the lease, and cannot cascade — so the
+  // "another process removed it first, now the journal is gone" path stops existing rather than
+  // being reported after the damage.
+  let staged = 0;
+  const store = {
+    rollbackLockLease: async () => ({ removed: 'lockLease' }),
+    rollbackMigration: async () => { staged += 1; return { from: 3, to: 2 }; }
+  };
+  const r = await ROLL.rollbackLeaseOnStore({ storeDir: '/s/t2080', store });
+  assert.deepEqual(r, { storeDir: '/s/t2080', ok: true });
+  assert.equal(staged, 0, 'the staged call is not reached at all');
+});
+
+test('t-2080: {removed:null} means ALREADY OFF — good news for a downgrade, not a failure', async () => {
+  // The exact case Jim executed: another handle or process removed the lease first. With the
+  // staged call that rolled back the journal; with this one it is a no-op that says so.
+  const r = await ROLL.rollbackLeaseOnStore({
+    storeDir: '/s/gone', store: { rollbackLockLease: async () => ({ removed: null }) }
+  });
+  assert.deepEqual(r, { storeDir: '/s/gone', ok: true, already: true });
+
+  const memory = new Set();
+  const handles = [{ storeDir: '/s/gone', lease: { ok: true }, store: { rollbackLockLease: async () => ({ removed: null }) } }];
+  const run = await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d)
+  });
+  assert.deepEqual([...memory], ['/s/gone'], 'recorded, so a second click is still refused');
+  const sum = ROLL.leaseRollbackSummary(run.plan, run.outcomes);
+  assert.deepEqual([sum.removed, sum.failed], [1, 0]);
+  assert.deepEqual(sum.lines, ['already off: /s/gone'], 'and the human is told which of the two it was');
+});
+
+test('t-2080: a refusal from the targeted call is a plain failure, still retryable', async () => {
+  const memory = new Set();
+  const handles = [{ storeDir: '/s/live', lease: { ok: true }, store: { rollbackLockLease: async () => { throw new Error('another ASTRAL process is using this store'); } } }];
+  const run = await ROLL.runLeaseRollback(ROLL.planLeaseRollbackFor(handles, (d) => memory.has(d)), {
+    noteRolledBack: (d) => memory.add(d)
+  });
+  assert.equal(run.outcomes[0].ok, false);
+  assert.match(run.outcomes[0].error, /another ASTRAL process/);
+  assert.deepEqual([...memory], [], 'nothing changed, so the human may try again after stopping it');
+});
+
+test('an older vendored astral-scm still works, with the staged call and its guards', async () => {
+  // The degrade path this card uses for every ASTRAL member: no rollbackLockLease, so the staged
+  // rollbackMigration runs exactly as before, and its unexpected-result guard still fires.
+  const ok = await ROLL.rollbackLeaseOnStore({
+    storeDir: '/s/old', store: { rollbackMigration: async () => ({ removed: 'lockLease' }) }
+  });
+  assert.deepEqual(ok, { storeDir: '/s/old', ok: true });
+  const bad = await ROLL.rollbackLeaseOnStore({
+    storeDir: '/s/old2', store: { rollbackMigration: async () => ({ from: 3, to: 2 }) }
+  });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /not the lock lease/);
+});
+
+test('a store with NEITHER call is skipped by name, not attempted', () => {
+  const plan = ROLL.planLeaseRollbackFor([{ storeDir: '/s/ancient', lease: { ok: true }, store: {} }], () => false);
+  assert.equal(plan[0].act, false);
+  assert.match(plan[0].why, /can undo neither the lease nor the migration/);
 });
 
 test('the hatch is reachable: a File-menu item, no accelerator, behind a confirmation', () => {

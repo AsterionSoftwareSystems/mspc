@@ -26,6 +26,8 @@
 export interface RollbackableStore {
   storeDir?: unknown;
   rollbackMigration?: () => Promise<unknown>;
+  /** t-2080: the targeted call. Preferred whenever the vendored astral-scm has it. */
+  rollbackLockLease?: () => Promise<{ removed: 'lockLease' | null }>;
 }
 
 export interface LeaseRollbackTarget {
@@ -72,8 +74,8 @@ export function planLeaseRollback(targets: LeaseRollbackTarget[]): LeasePlanEntr
         // its conditions or it is the cascade again with a different hand on it.
         why: `this run could not arm the lease here (${t.lease.reason ?? 'unknown'}), so it cannot tell whether the store has it — quit Munder Difflin and run \`astral migrate --rollback\` ONCE against this store, and only if its FEATURES file lists lockLease`
       });
-    } else if (typeof t.store.rollbackMigration !== 'function') {
-      plan.push({ storeDir: t.storeDir, act: false, why: 'this build of astral-scm has no rollbackMigration()' });
+    } else if (typeof t.store.rollbackLockLease !== 'function' && typeof t.store.rollbackMigration !== 'function') {
+      plan.push({ storeDir: t.storeDir, act: false, why: 'this build of astral-scm can undo neither the lease nor the migration' });
     } else {
       plan.push({ storeDir: t.storeDir, act: true, store: t.store });
     }
@@ -82,7 +84,10 @@ export function planLeaseRollback(targets: LeaseRollbackTarget[]): LeasePlanEntr
 }
 
 export type LeaseRollbackOutcome =
-  | { storeDir: string; ok: true }
+  /** `already` = the store did not have the lease (t-2080's `{removed:null}`). Nothing was
+   *  changed and nothing was broken: for a human about to downgrade that is the same good news
+   *  as having removed it, so it counts as ok and says which it was. */
+  | { storeDir: string; ok: true; already?: true }
   | { storeDir: string; ok: false; error: string }
   /** It did something, but not the thing we asked for. Never counted as a success. */
   | { storeDir: string; ok: false; error: string; unexpected: string };
@@ -91,6 +96,21 @@ export type LeaseRollbackOutcome =
  *  reports which stores it reached. */
 export async function rollbackLeaseOnStore(entry: { storeDir: string; store: RollbackableStore }): Promise<LeaseRollbackOutcome> {
   try {
+    // t-2080, and this is the fix at the ROOT rather than a guard around the wound: the targeted
+    // call works under the lock from FRESH features, removes only the lease, and CANNOT cascade.
+    // The staged `rollbackMigration` below is kept for a vendored astral-scm that predates it,
+    // with the guards that make it survivable — but once this member exists, the hazard that
+    // produced Kelly's K1 and Jim's correction is gone rather than reported after the fact.
+    if (typeof entry.store.rollbackLockLease === 'function') {
+      const r = await entry.store.rollbackLockLease();
+      if (r?.removed === 'lockLease') return { storeDir: entry.storeDir, ok: true };
+      if (r?.removed === null) return { storeDir: entry.storeDir, ok: true, already: true };
+      return {
+        storeDir: entry.storeDir, ok: false,
+        error: 'astral answered rollbackLockLease with something that is neither the lease nor null',
+        unexpected: JSON.stringify(r ?? null)
+      };
+    }
     const result = await entry.store.rollbackMigration!();
     const removed = (result as { removed?: unknown } | null)?.removed;
     if (removed === 'lockLease') return { storeDir: entry.storeDir, ok: true };
@@ -114,7 +134,7 @@ export function leaseRollbackSummary(
   const failed = outcomes.length - removed;
   const lines = [
     ...outcomes.map((o) => (o.ok
-      ? `removed: ${o.storeDir}`
+      ? `${'already' in o && o.already ? 'already off' : 'removed'}: ${o.storeDir}`
       : `FAILED: ${o.storeDir} — ${o.error}${'unexpected' in o ? ` (${o.unexpected})` : ''}`)),
     ...skipped.map((s) => `skipped: ${s.storeDir} — ${s.why}`)
   ];
