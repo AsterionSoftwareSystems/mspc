@@ -52,19 +52,22 @@ export function buildWorkerLaunch(opts: {
   // provider:'kimi', defaultCommand:'claude') is corrected to the provider's
   // own preset.
   //
-  // Known limit (Jim's re-check): inferAgentProvider(defaultCommand, undefined)
-  // reads ANY unrecognized binary as 'custom', so a RENAMED wrapper
-  // ('/opt/w/claude-wrap --model opus', 'ccr code', 'npx @anthropic-ai/claude-code')
-  // never agrees with an explicit provider:'claude' and still loses its flags --
-  // only a defaultCommand whose OWN first token is a recognized binary name (as
-  // in the example above, literally 'claude ...') is protected. Fixing that would
-  // mean trusting an unrecognized default's binary over an explicit, recognized
-  // provider -- a product rule about which one wins, not a bug this card is
-  // about: choosing the PROVIDER is what fixes Kimi, and that choice is what
-  // this comment documents.
+  // t-2076 K1 (Kelly's review -- a REAL regression the "known limit" comment above had wrongly
+  // signed off on as pre-existing): inferAgentProvider(defaultCommand, undefined) reads ANY
+  // unrecognized binary ('ccr code', '/opt/w/claude-wrap --model opus') as 'custom' -- and
+  // 'custom' !== 'claude' read as a CONFLICT, overriding the wrapper with plain 'claude' the
+  // moment god's request named provider:'claude' (an OPTIONAL field per PROTOCOL.md -- an
+  // operator whose default is any such wrapper could lose it on the very next spawn). On main,
+  // before this whole card, provider never touched defaultCommand at all, so this never
+  // happened there. An UNRECOGNIZED default is not evidence of agreement OR conflict -- it is
+  // simply unproven either way, so it must not override: only a RECOGNIZED, differing inferred
+  // provider (the real Kimi bug: inferred 'claude', explicit 'kimi') is a confirmed conflict.
+  // (kimi + an unrecognized wrapper keeps the SAME behavior as main -- a real product question
+  // Kelly flagged as its own, separate decision, not this card's regression to fix.)
   const explicitProvider = normalizeAgentProvider(opts.requestProvider);
   const defaultCmd = opts.defaultCommand ?? 'claude';
-  const providerConflictsWithDefault = !!explicitProvider && explicitProvider !== inferAgentProvider(defaultCmd, undefined);
+  const inferredFromDefault = inferAgentProvider(defaultCmd, undefined);
+  const providerConflictsWithDefault = !!explicitProvider && inferredFromDefault !== 'custom' && explicitProvider !== inferredFromDefault;
   let command =
     typeof opts.requestCommand === 'string' && opts.requestCommand.trim()
       ? opts.requestCommand.trim()

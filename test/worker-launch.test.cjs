@@ -131,6 +131,28 @@ test("t-2076 P2: a genuinely conflicting provider still corrects defaultCommand 
   assert.deepEqual(l.args, ['--auto']);
 });
 
+test("t-2076 K1 (Kelly's review -- a real regression the P2 fix introduced): an UNRECOGNIZED default ('custom') is never treated as conflicting, so provider:'claude' no longer loses a claude wrapper god never named by its own binary", () => {
+  // Before K1: inferAgentProvider('ccr code', undefined) === 'custom' !== 'claude' read as a
+  // CONFLICT, overriding 'ccr code' with plain 'claude' the moment the request named
+  // provider:'claude' (an OPTIONAL field) -- a regression from MAIN, where provider never
+  // touched defaultCommand at all. Measured identically for a renamed wrapper with flags.
+  assert.equal(launch({ requestProvider: 'claude', defaultCommand: 'ccr code' }).bin, 'ccr', "an unrecognized default must be trusted, same as main");
+  const wrapper = launch({ requestProvider: 'claude', defaultCommand: '/opt/w/claude-wrap --model opus' });
+  assert.equal(wrapper.bin, '/opt/w/claude-wrap');
+  assert.deepEqual(wrapper.args, ['--model', 'opus']);
+});
+
+test("t-2076 K1: kimi + an unrecognized default keeps the SAME (imperfect) behavior as main -- a real product question Kelly flagged separately, not this card's regression to fix", () => {
+  // Main never overrode defaultCommand for any provider, so an operator running a kimi worker
+  // off a 'custom' default already got the hybrid (the wrapper binary + kimi's own auto-flag
+  // forced onto it) before this card existed. K1 restores exactly that -- neither better nor
+  // worse than main for this one case, deliberately, since fixing it is a separate decision
+  // (trusting an unrecognized default's OWN binary over an explicit, recognized provider).
+  const l = launch({ requestProvider: 'kimi', defaultCommand: '/opt/w/claude-wrap --model opus', autoMode: true });
+  assert.equal(l.bin, '/opt/w/claude-wrap');
+  assert.deepEqual(l.args, ['--model', 'opus', '--auto']);
+});
+
 test("t-2076 P3 (Jim's review): an explicit command still wins over a bare provider request -- but a CONTRADICTING explicit provider still produces the pre-existing hybrid (unchanged by this card, not newly introduced: the auto-flag line below always honoured `provider` on its own, independent of where `command` came from)", () => {
   const l = launch({ requestCommand: 'claude', requestProvider: 'kimi', autoMode: true });
   assert.equal(l.bin, 'claude');
