@@ -45,11 +45,25 @@ export function inboxNudgeText(ids: string[]): string {
  *
  * Returns undefined for an id-less nudge, which has nothing unique in it at all — the caller
  * then keeps the old tail, and on the renderer path the input-box check covers it anyway.
+ *
+ * ANCHORED (Jim's P2, executed on main's path): the marker carries its own delimiters,
+ * `at least: <ids>.`, not the bare id list. A bare list is a substring of any LONGER list that
+ * starts the same way, so a nudge for `[x2]` typed while the echo of an earlier `[x1, x2]` was
+ * still on screen matched that echo and kept pressing Enter — the t-2077 shape again, one level
+ * down. The trailing `.` is what fixes it: the echo reads `at least: x1, x2.`, which does not
+ * contain `at least: x2.`. Both delimiters come from `inboxNudgeText` above, so the anchored
+ * form is always literally present in the text that was typed; keep the two in step if that
+ * sentence ever changes.
+ *
+ * The 400-character bound is on the ids ALONE, and an id list longer than that returns
+ * undefined — the caller then falls back to `draftTail`, i.e. to the old, weak behaviour rather
+ * than to a wrong match. `inboxNudgeText` does not cap the ids, so that bound is the only thing
+ * standing between a very long queue and the pre-t-2081 failure; it is safe, not silent-wrong.
  */
 export function nudgeMarker(text: string): string | undefined {
   const m = /— at least: ([^.]{1,400})\./.exec(text);
   const ids = m?.[1]?.trim();
-  return ids ? ids : undefined;
+  return ids ? `at least: ${ids}.` : undefined;
 }
 
 /**

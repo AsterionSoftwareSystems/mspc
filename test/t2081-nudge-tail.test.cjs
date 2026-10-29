@@ -129,6 +129,20 @@ test('an UNREADABLE box proves nothing and falls back to the old screen test', a
   assert.ok(t.writes.length > 0, 'it kept trying, because nothing proved the prompt was empty');
 });
 
+test('a box reader that THROWS is unreadable too — the catch is not decoration', async () => {
+  // Found by mutating my own refactor: Jim's M11 (an unreadable box read as '') died against
+  // `readBox`, and when I lifted the try/catch into the shared `readPromptBlock` it came back
+  // to life, because the only unreadable case any test drove was a reader RETURNING null. A
+  // reader that throws — a terminal mid-resize, a disposed xterm — must mean the same thing,
+  // and the catch that makes it mean the same thing now has a test of its own.
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: null, submitAfter: 2 });
+  t.io.promptBlock = () => { throw new Error('xterm is gone'); };
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'submitted', 'a throw is no evidence, so the screen test decides');
+  assert.ok(t.writes.length > 0, 'and it keeps pressing, never releasing on an exception');
+});
+
 test('a marker that is NOT in the typed text is ignored, not trusted', async () => {
   // Otherwise a careless caller turns the hold into an instant release for every delivery:
   // the match would look for something that can never be on screen.
@@ -143,9 +157,11 @@ test('the marker is matched WHOLE — a suffix is what made draftTail weak in th
   // A nudge naming several ids can END with the same id as an earlier one, so matching the last
   // N characters of the marker would rebuild the bug one level down. Matching the whole id list
   // cannot be satisfied by a different nudge's echo.
-  const earlier = NUDGE.inboxNudgeText(['2026-10-26T04-11-52-871Z-032116']);
-  const ours = NUDGE.inboxNudgeText(['2026-10-26T05-00-00-000Z-aaaaaa', '2026-10-26T04-11-52-871Z-032116']);
-  assert.ok(NUDGE.nudgeMarker(ours).endsWith(NUDGE.nudgeMarker(earlier)), 'they really do share an ending');
+  const shared = '2026-10-26T04-11-52-871Z-032116';
+  const earlier = NUDGE.inboxNudgeText([shared]);
+  const ours = NUDGE.inboxNudgeText(['2026-10-26T05-00-00-000Z-aaaaaa', shared]);
+  assert.ok(NUDGE.nudgeMarker(ours).endsWith(`${shared}.`) && NUDGE.nudgeMarker(earlier).endsWith(`${shared}.`),
+    'the two markers really do end with the same id — which is the trap a suffix match falls into');
 
   // The screen holds ONLY the earlier nudge's transcript. Ours is not on the prompt.
   // `submitAfter: 1` is a FUSE, not part of the claim: this loop is unbounded by design, so a
@@ -161,6 +177,102 @@ test('the marker is matched WHOLE — a suffix is what made draftTail weak in th
   const live = term({ screen: ours, submitAfter: 2 });
   const r2 = await SV.retryUnsubmittedEnter(live.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
   assert.equal(r2.outcome, 'submitted');
+});
+
+// ── Jim's P2: main's path, where the NEW marker hides inside the OLD echo ───
+
+test("Jim's P2, subset: a nudge for [x2] must not match the echo of [x1, x2]", async () => {
+  // Matching the whole id list stopped [x1, x2] from matching an echo of [x1]. It did NOT stop
+  // the reverse: a bare id list is a substring of any LONGER list that ends with it, so the
+  // shorter nudge kept pressing Enter at an empty prompt — the t-2077 shape, one level down.
+  // Jim found it by executing main's IO, not by reading. Anchoring the marker with its own
+  // delimiters is what closes it: 'at least: x1, x2.' does not contain 'at least: x2.'.
+  const earlier = NUDGE.inboxNudgeText(['x1', 'x2']);
+  const ours = NUDGE.inboxNudgeText(['x2']);
+
+  // The premise, stated as an assertion so the test cannot quietly stop testing it: the BARE id
+  // list would still match, which is exactly why the bare list is no longer what we match on.
+  assert.ok(earlier.replace(/\s+/g, '').includes('x2'), 'the bare id IS in the earlier echo');
+  assert.ok(!earlier.replace(/\s+/g, '').includes(NUDGE.nudgeMarker(ours).replace(/\s+/g, '')),
+    'but the ANCHORED marker is not');
+
+  // submitAfter is a fuse: this loop is unbounded, so a regression must fail, never hang.
+  const t = term({ screen: `${earlier}\n$ `, submitAfter: 1 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'empty', 'nothing of ours is on the prompt, so the hold ends');
+  assert.equal(t.writes.length, 0, 'and not one Enter is pressed into it');
+});
+
+test("Jim's P2, same ids re-nudged: the BASELINE is what separates ours from the echo", async () => {
+  // A re-nudge naming an id that is still pending types text IDENTICAL to the echo of the last
+  // one — by construction, so no anchoring can tell them apart. The only question the screen
+  // can still answer is "is there MORE of it than before we typed?", which needs a count taken
+  // BEFORE typing. That count is main's to take: by the time the retry runs, the text is there.
+  const ids = ['2026-10-29T14-38-54-831Z-god-q5'];
+  const earlier = NUDGE.inboxNudgeText(ids);
+  const ours = NUDGE.inboxNudgeText(ids);
+  const marker = NUDGE.nudgeMarker(ours);
+  assert.equal(marker, NUDGE.nudgeMarker(earlier), 'the two markers are the same string');
+
+  // One echo on screen, nothing of ours on the prompt: count 1, baseline 1, so it is NOT ours.
+  const t = term({ screen: `${earlier}\n$ `, submitAfter: 1 }); // fuse
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker, markerBaseline: 1 });
+  assert.equal(r.outcome, 'empty', 'one occurrence, one before we typed: the prompt is not ours');
+  assert.equal(t.writes.length, 0);
+
+  // The control that makes the number mean something: our draft really IS on the prompt, so the
+  // screen holds the echo AND the draft — two against a baseline of one, and the retry presses.
+  const live = term({ screen: `${earlier}\n${ours}`, submitAfter: 2 });
+  const r2 = await SV.retryUnsubmittedEnter(live.io, ours, { backoffMs: [0], marker, markerBaseline: 1 });
+  assert.equal(r2.outcome, 'submitted', 'two occurrences against a baseline of one is still ours');
+  assert.ok(live.writes.length > 0, 'and it really did press Enter');
+});
+
+test('the baseline is ignored when the marker is NOT the thing being matched', async () => {
+  // The baseline is a count OF THE MARKER. When the marker cannot be verified in the typed text
+  // the retry falls back to `draftTail`, and a number measured for a different string would be
+  // worse than no number at all: a baseline of 1 against a tail that occurs once would read a
+  // live draft as gone and release a message that was never sent.
+  const ours = NUDGE.inboxNudgeText(['only-id']);
+  const t = term({ screen: ours, submitAfter: 2 }); // our draft IS on the prompt
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
+    backoffMs: [0], marker: 'at least: never-typed.', markerBaseline: 1
+  });
+  assert.equal(r.outcome, 'submitted', 'an unverifiable marker drops its baseline with it');
+  assert.ok(t.writes.length > 0);
+});
+
+test('markerOccurrences counts squashed and non-overlapping, the same way on both sides', () => {
+  // Exported precisely so the caller's baseline and the retry's count cannot drift apart.
+  assert.equal(SV.markerOccurrences('a at least: x. b at least: x. c', 'at least: x.'), 2);
+  assert.equal(SV.markerOccurrences('at  least:\n x.', 'at least: x.'), 1, 'wrapped lines still count');
+  assert.equal(SV.markerOccurrences('nothing here', 'at least: x.'), 0);
+  assert.equal(SV.markerOccurrences('aaaa', ''), 0, 'an empty needle counts nothing, never everything');
+  assert.equal(SV.markerOccurrences('aaaa', 'aa'), 2, 'non-overlapping');
+});
+
+// ── Jim's P3: a box that is not showing its text ────────────────────────────
+
+test('a COLLAPSED-PASTE placeholder is unreadable, not an empty prompt', async () => {
+  // Every nudge is sent as a bracketed paste, and a TUI may render one as '[Pasted text #1 +N
+  // lines]'. Read literally that box holds no marker, which would end the hold while our draft
+  // is still on the prompt, unsent — this card's own failure, reintroduced by its fix.
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: '[Pasted text #1 +42 lines]', submitAfter: 2 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'submitted', 'it falls through to the screen, which still sees our draft');
+  assert.ok(t.writes.length > 0, 'and keeps pressing Enter, which is the safe direction');
+});
+
+test('the placeholder still reaches the LOG — unreadable as evidence, not as diagnosis', async () => {
+  // The decision treats it as no answer; the diagnostic must not, or the next investigator is
+  // left with the same blank the last episode left.
+  const ours = NUDGE.inboxNudgeText(['new-id-2']);
+  const t = term({ screen: ours, box: '[Pasted text #1 +42 lines]', submitAfter: 1 });
+  await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  const first = t.rounds.find((r) => r.box !== undefined);
+  assert.equal(first.box, '[Pasted text #1 +42 lines]');
+  assert.equal(first.boxEmpty, false);
 });
 
 // ── item 3: the diagnostic that makes the next episode readable ─────────────
@@ -290,6 +402,27 @@ test("the renderer's OWN hold reaches main, which is where the signal is read fr
   assert.match(idx, /unsubmittedSince: \(id\) => workerWake\.unsubmittedSince\(id\)/);
 });
 
+test("main really does take the baseline BEFORE it types — a SOURCE check, not an executed one", () => {
+  // Labelled for what it is: the call site lives inside main's wake path, which needs an
+  // Electron window, a pty and a hive to run, so this reads the file instead of driving it.
+  // It is here because the baseline is the half of Jim's P2 that the retry CANNOT enforce:
+  // `retryUnsubmittedEnter` receives a number and has no way to know whether it was measured
+  // before or after the text was typed. Measured after, it would count our own draft, and the
+  // first round would read "no more than before" and release a message still on the prompt.
+  // Three times on my last card I pinned a function and left its call site unguarded; this is
+  // the guard for this one.
+  const idx = fsx.readFileSync(pathx.join(__dirname, '..', 'src/main/index.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');  // code only: a comment quoting
+                                                                  // these names is not a wiring
+  const baselineAt = idx.indexOf('const markerBaseline = marker ? markerOccurrences(');
+  const typeAt = idx.indexOf('void typeAndSubmit({');
+  assert.ok(baselineAt !== -1, 'main computes a baseline for the nudge it is about to type');
+  assert.ok(typeAt !== -1, 'and the wake path still types through typeAndSubmit');
+  assert.ok(baselineAt < typeAt, 'the count is taken BEFORE the text is typed, not after');
+  assert.match(idx, /\}, text, \{ marker, markerBaseline \}\)/,
+    'and both really reach the retry — a baseline that is computed and dropped is worse than none');
+});
+
 // ── the bridge: main's validator is an allow-list ──────────────────────────
 
 test('the box sample survives main’s validator — an allow-list drops what it does not name', () => {
@@ -305,11 +438,22 @@ test('the box sample survives main’s validator — an allow-list drops what it
 });
 
 test('an EMPTY box is kept, because "" is the answer that matters', () => {
+  // Jim's M7 SURVIVED here: this case used to pass '   ', which is TRUTHY, so a sanitizer
+  // mutated to `&& r.box` kept it and the test never noticed that a real '' would be dropped.
+  // The empty string is the whole point of the field — "the prompt held nothing" is the answer
+  // the last episode could not give — so it is the value the test has to carry.
   const ev = SV.sanitizeDeliveryLog(
-    { kind: 'deliver-enter-retry', agentId: 'god', box: '   ', boxEmpty: true }, 'renderer'
+    { kind: 'deliver-enter-retry', agentId: 'god', box: '', boxEmpty: true }, 'renderer'
   );
   assert.equal(ev.box, '', 'kept as an empty string, not dropped as falsy');
   assert.equal(ev.boxEmpty, true);
+
+  // And the whitespace-only box, which must arrive as '' too rather than as three spaces.
+  const blank = SV.sanitizeDeliveryLog(
+    { kind: 'deliver-enter-retry', agentId: 'god', box: '   ', boxEmpty: true }, 'renderer'
+  );
+  assert.equal(blank.box, '');
+  assert.equal(blank.boxEmpty, true);
 });
 
 test('a hostile box is cleaned and bounded like every other field off the wire', () => {

@@ -547,6 +547,11 @@
    "reason": "Inbox nudge typed into the agent PTY"
   },
   {
+   "pair": "src/shared/hiveNudge.ts | at least: ….",
+   "class": "model",
+   "reason": "t-2081 (Jim P2): nudgeMarker rebuilds the SAME delimiters inboxNudgeText writes, to match that nudge's own echo; never rendered, and it must stay byte-identical to the typed text or the match it exists for cannot succeed"
+  },
+  {
    "pair": "src/shared/integrations.ts | API key / token",
    "class": "fallback",
    "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"

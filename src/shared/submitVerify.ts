@@ -309,10 +309,7 @@ export async function typeAndSubmit(
   // slash line when OUR text is not one means we would run someone else's command.
   const typedText = payload.replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
   const ourSlash = typedText.trimStart().startsWith('/');
-  const readBlock = async (): Promise<string | null> => {
-    if (!io.promptBlock) return null;
-    try { return await io.promptBlock(); } catch { return null; }
-  };
+  const readBlock = (): Promise<string | null> => readPromptBlock(io);
   let foreignVerb = '';
   const beforeEnter = async (): Promise<string | null> => {
     const blocked = await blockedBy();
@@ -446,6 +443,36 @@ export async function typeAndSubmit(
     if (await waitForSubmit(settled, io, gap, pollMs)) return { outcome: 'submitted', enters };
   }
   return { outcome: 'unsubmitted', enters };
+}
+
+/** t-2081 (Jim's P3): the ONE place that turns an optional `promptBlock` reader into the
+ *  three-state answer the callers actually branch on — the box's text, or `null` for
+ *  UNREADABLE (no reader at all, or the reader threw). It existed as two identical private
+ *  copies, in `typeAndSubmit` and in `retryUnsubmittedEnter`, and while mutating one of them
+ *  Jim hit the near-miss that two identical lines invite. An unreadable box must never read
+ *  as `''`: empty is evidence (nothing of ours is on the prompt), unreadable is the absence
+ *  of evidence, and the two lead opposite ways. */
+async function readPromptBlock(
+  io: { promptBlock?: () => string | null | Promise<string | null> }
+): Promise<string | null> {
+  if (!io.promptBlock) return null;
+  try { return await io.promptBlock(); } catch { return null; }
+}
+
+/** t-2081 (Jim's P2): how many times `needle` occurs in `screen`, both with whitespace
+ *  squashed out, counting non-overlapping occurrences.
+ *
+ *  Exported because the COUNT only means anything against a baseline taken before we typed,
+ *  and that baseline is taken by the caller (main's watchdog, which has a screen but no input
+ *  box). Caller and retry must count the same way or the comparison is nonsense, so they call
+ *  the same function rather than each squashing in its own style. */
+export function markerOccurrences(screen: string, needle: string): number {
+  const hay = screen.replace(/\s+/g, '');
+  const what = needle.replace(/\s+/g, '');
+  if (!what) return 0;
+  let count = 0;
+  for (let i = hay.indexOf(what); i !== -1; i = hay.indexOf(what, i + what.length)) count++;
+  return count;
 }
 
 /** t-896: the last 16 non-whitespace characters of `text`, for a loose "is this still
@@ -602,6 +629,9 @@ export const BOX_SAMPLE_EVERY = 10;
 /** Bounded so a wrapped box can never put a screenful into log.jsonl. */
 export const BOX_SAMPLE_CHARS = 120;
 
+/** t-2081: a collapsed-paste placeholder, which shows that a box is NOT showing its text. */
+export const PASTED_PLACEHOLDER = /^\s*\[Pasted text/;
+
 export type RetryUnsubmittedOutcome = 'submitted' | 'empty' | 'write-failed';
 export interface RetryUnsubmittedResult {
   outcome: RetryUnsubmittedOutcome;
@@ -614,7 +644,7 @@ export interface RetryUnsubmittedResult {
 export async function retryUnsubmittedEnter(
   io: RetryUnsubmittedIO,
   typedText: string,
-  opts: { backoffMs?: readonly number[]; marker?: string } = {}
+  opts: { backoffMs?: readonly number[]; marker?: string; markerBaseline?: number } = {}
 ): Promise<RetryUnsubmittedResult> {
   const schedule = opts.backoffMs ?? UNSUBMITTED_RETRY_BACKOFF_MS;
   // t-2081: `draftTail` is the last 16 non-whitespace characters, and for the one delivery this
@@ -633,9 +663,18 @@ export async function retryUnsubmittedEnter(
   // — and a nudge naming several ids can end with the same id as another one. Bounded by the
   // caller (`nudgeMarker` caps the id list) rather than by a slice here, so what is matched is
   // the whole distinguishing string.
-  const tail = squashedMarker && squashedText.includes(squashedMarker)
-    ? squashedMarker
-    : draftTail(typedText);
+  const usingMarker = Boolean(squashedMarker && squashedText.includes(squashedMarker));
+  const tail = usingMarker ? squashedMarker : draftTail(typedText);
+  // t-2081 (Jim's P2): how many times the marker was ALREADY on the screen before this nudge
+  // was typed. An anchored marker stops a shorter id list from matching a longer one's echo,
+  // but it cannot tell a re-nudge of the SAME ids from the echo of the previous one — the text
+  // is identical by construction, and a re-nudge naming a still-pending id is exactly the
+  // "the agent did not act on it" case, so it is not rare. Counting makes the question
+  // answerable without comparing text: ours is still there while there is one MORE of it than
+  // there was before we typed. Only meaningful for the marker, never for `draftTail`: the
+  // caller counted the marker, so a fallback tail gets a baseline of 0 (plain presence, the
+  // old behaviour) rather than a number that was measured for a different string.
+  const baseline = usingMarker ? Math.max(0, Math.trunc(opts.markerBaseline ?? 0)) : 0;
   const must = async (data: string): Promise<void> => {
     const r = await io.write(data);
     if (!r?.ok) throw new Error(r?.error ?? 'pty write failed');
@@ -660,26 +699,44 @@ export async function retryUnsubmittedEnter(
     // measured on our own floor: 53 enter-retry episodes, 3,569 rounds, every one of them an
     // inbox nudge, the longest 24.7 h, and each ending only when unrelated output finally
     // scrolled the echo away. The box asks the question we actually mean.
-    // An EMPTY box is decisive and is the whole fix: nothing of ours is on the prompt, so there
-    // is nothing left to submit and the hold must end. An unreadable box proves nothing and
-    // falls through to the old screen test, which fails open toward "still ours".
+    // ANY READABLE box without our draft in it is decisive — not just an empty one (Jim's P3:
+    // the note used to say "empty", which understated what the code does and what the
+    // someone-else's-text test already asserted). An empty box and a box holding a stranger's
+    // command both mean the same thing: nothing of ours is on the prompt, so there is nothing
+    // left to submit and the hold must end. An unreadable box proves nothing and falls through
+    // to the screen test, which fails open toward "still ours".
     if (io.promptBlock) {
       const box = await readBox();
       if (box !== null) return box.replace(/\s+/g, '').includes(tail);
     }
     if (!io.screen) return true;
-    try { return !draftConsumedByScreen(await io.screen(), tail); } catch { return true; }
+    // The screen cannot separate our live draft from an echo, so it asks the only question it
+    // can answer: is there MORE of the marker than before we typed? With a baseline of 0 this
+    // is exactly `draftConsumedByScreen`'s presence test, which is what every caller without a
+    // baseline keeps getting.
+    try { return markerOccurrences(await io.screen(), tail) > baseline; } catch { return true; }
   };
+  // t-2081 (Jim's P3): a TUI that collapses a pasted block shows a PLACEHOLDER, not our text —
+  // Claude Code renders a bracketed paste as "[Pasted text #1 +N lines]", and every nudge is
+  // sent as a bracketed paste. Read literally, such a box holds no marker and would end the
+  // hold while our draft is still sitting on the prompt, unsent: the one failure this card
+  // exists to prevent, reintroduced by the fix for it. It is not evidence of an empty prompt,
+  // so it counts as UNREADABLE and falls through to the screen test, which fails toward "still
+  // ours" — pressing Enter at a prompt that really does still hold our text is the cheap
+  // mistake; releasing a message that was never sent is the expensive one.
   const readBox = async (): Promise<string | null> => {
-    if (!io.promptBlock) return null;
-    try { return await io.promptBlock(); } catch { return null; }
+    const box = await readPromptBlock(io);
+    return box !== null && PASTED_PLACEHOLDER.test(box) ? null : box;
   };
   const report = async (round: number, enters: number, skippedReason?: string, always = false): Promise<void> => {
     // t-2081 item 3: a bounded, squashed sample of the box, every BOX_SAMPLE_EVERY rounds. The
     // last episode could not be diagnosed because the retry logged only a counter.
     let sample: { box?: string; boxEmpty?: boolean } = {};
     if (io.promptBlock && (always || round === 1 || round % BOX_SAMPLE_EVERY === 0)) {
-      const box = await readBox();
+      // The RAW read on purpose, not `readBox`: a placeholder box is unreadable as EVIDENCE but
+      // it is precisely what the next investigator needs to see in the log. The diagnostic
+      // reports what is on the prompt; only the decision above treats it as no answer.
+      const box = await readPromptBlock(io);
       if (box !== null) {
         const squashed = box.replace(/\s+/g, ' ').trim();
         sample = { box: squashed.slice(0, BOX_SAMPLE_CHARS), boxEmpty: squashed === '' };
