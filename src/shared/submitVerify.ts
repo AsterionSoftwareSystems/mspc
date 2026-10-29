@@ -674,7 +674,15 @@ export async function retryUnsubmittedEnter(
   // there was before we typed. Only meaningful for the marker, never for `draftTail`: the
   // caller counted the marker, so a fallback tail gets a baseline of 0 (plain presence, the
   // old behaviour) rather than a number that was measured for a different string.
-  const baseline = usingMarker ? Math.max(0, Math.trunc(opts.markerBaseline ?? 0)) : 0;
+  let baseline = usingMarker ? Math.max(0, Math.trunc(opts.markerBaseline ?? 0)) : 0;
+  // t-2081 (Jim's re-check): the baseline has to DECAY, because the screen it is compared
+  // against is a FIFO tail of fixed size — oldest text out first. Every echo counted into the
+  // baseline is OLDER than our draft, so it scrolls out BEFORE our draft does, and a fixed
+  // baseline then reads the fall from 2 to 1 as "our copy is gone" and releases a draft that is
+  // still sitting on the prompt, unsent. That is the expensive direction, the one this card
+  // exists to prevent. `lastCount` is the count once OUR text was already on the screen, so any
+  // later drop can only be older text leaving, and the baseline drops by exactly as much.
+  let lastCount = -1;
   const must = async (data: string): Promise<void> => {
     const r = await io.write(data);
     if (!r?.ok) throw new Error(r?.error ?? 'pty write failed');
@@ -714,7 +722,12 @@ export async function retryUnsubmittedEnter(
     // can answer: is there MORE of the marker than before we typed? With a baseline of 0 this
     // is exactly `draftConsumedByScreen`'s presence test, which is what every caller without a
     // baseline keeps getting.
-    try { return markerOccurrences(await io.screen(), tail) > baseline; } catch { return true; }
+    try {
+      const n = markerOccurrences(await io.screen(), tail);
+      if (lastCount >= 0 && n < lastCount) baseline = Math.max(0, baseline - (lastCount - n));
+      lastCount = n;
+      return n > baseline;
+    } catch { return true; }
   };
   // t-2081 (Jim's P3): a TUI that collapses a pasted block shows a PLACEHOLDER, not our text —
   // Claude Code renders a bracketed paste as "[Pasted text #1 +N lines]", and every nudge is
@@ -744,6 +757,14 @@ export async function retryUnsubmittedEnter(
     }
     try { io.onRound?.({ round, enters, ...(skippedReason ? { skippedReason } : {}), ...sample }); } catch { /* never breaks the retry */ }
   };
+  // The reference count, taken before the first round: how many copies there are now that OURS
+  // is on the screen. Without it the first drop has nothing to be measured against, and the
+  // decay above could only start one round late — which is the round that loses the message.
+  // A screen that cannot be read leaves `lastCount` at -1, so the decay simply never starts and
+  // the behaviour is the fixed baseline, never something worse.
+  if (baseline > 0 && io.screen) {
+    try { lastCount = markerOccurrences(await io.screen(), tail); } catch { /* no reference */ }
+  }
   let attempts = 0;
   for (let round = 1; ; round++) {
     const delay = schedule[Math.min(round - 1, schedule.length - 1)];

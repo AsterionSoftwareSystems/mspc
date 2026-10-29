@@ -228,6 +228,119 @@ test("Jim's P2, same ids re-nudged: the BASELINE is what separates ours from the
   assert.ok(live.writes.length > 0, 'and it really did press Enter');
 });
 
+test("Jim's re-check: the echo scrolls out FIRST, and a fixed baseline then releases an unsent draft", async () => {
+  // The bug my own baseline introduced, and it fails in the EXPENSIVE direction — the one my
+  // own cost asymmetry says to avoid. Main's screen is a raw tail of fixed size: oldest text
+  // out first. Every echo the baseline counted is OLDER than our draft, so it leaves the tail
+  // BEFORE our draft does. The count then falls to 1 (our draft, still on the prompt, still
+  // unsent), `1 > baseline 1` is false, and the retry reports an empty prompt and gives up.
+  //
+  // The fix is to let the baseline DECAY: a drop in the count is an echo leaving, because on a
+  // FIFO tail nothing younger can leave first, so the baseline drops with it.
+  const ids = ['2026-10-29T15-41-57-923Z-d928df'];
+  const earlier = NUDGE.inboxNudgeText(ids);
+  const ours = NUDGE.inboxNudgeText(ids);
+  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 3 }); // fuse: this loop is unbounded
+  // After the first round the tail has scrolled: the older echo is gone, our draft remains.
+  t.io.onRound = (info) => { t.rounds.push(info); t.screen = ours; };
+
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
+    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
+  });
+  assert.notEqual(r.outcome, 'empty', 'our draft is still on the prompt: releasing it loses the message');
+  assert.ok(t.writes.length >= 2, 'it keeps pressing Enter after the echo scrolls out');
+});
+
+test('the reference read can RACE the render: a count that starts at zero and climbs', async () => {
+  // Two mutants survived my first decay tests — decaying on a RISE as well as a drop, and never
+  // updating the reference after the first round — and I talked myself into believing both were
+  // equivalent. An exhaustive walk over short count sequences said otherwise and handed me this
+  // trace, which is the one both of them get wrong.
+  //
+  // The reference is read the instant the retry starts, and nothing guarantees the tail has
+  // rendered our draft yet, or that the old echo has not already gone. So the reference can be
+  // ZERO and the count can then CLIMB. A rise is not an echo leaving and must never move the
+  // baseline; and the reference must keep up, or the next real drop is measured from a stale
+  // number. Both mistakes end the same way: a draft still on the prompt, released.
+  const ids = ['reference-raced-the-render'];
+  const earlier = NUDGE.inboxNudgeText(ids);
+  const ours = NUDGE.inboxNudgeText(ids);
+  const t = term({ screen: '', submitAfter: 3 }); // fuse
+  let reads = 0;
+  t.io.screen = () => {
+    reads++;
+    if (reads <= 1) return '';                       // the reference, before anything rendered
+    if (reads <= 3) return `${earlier}\n${ours}`;    // round 1: echo and draft both visible
+    return ours;                                     // round 2 on: the older echo has scrolled out
+  };
+
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
+    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
+  });
+  assert.notEqual(r.outcome, 'empty', 'the draft never left the prompt, so the hold must not end');
+  assert.ok(t.writes.length >= 2, 'it keeps pressing across the rise AND the later drop');
+});
+
+test('the reference count is taken BEFORE the first round, or the first drop is missed', async () => {
+  // My first set of decay tests all let the echo scroll out AFTER round 1 had already read the
+  // screen — and in that shape round 1 itself supplies the reference, so deleting the reference
+  // read changed nothing and the mutant survived. The backoff before round 1 is ten seconds:
+  // the echo scrolling out inside it is not a corner case, it is the common one. Here the tail
+  // has already scrolled by the time round 1 looks, so the reference taken at entry is the only
+  // thing that knows there were ever two copies.
+  const ids = ['scrolled-before-round-1'];
+  const earlier = NUDGE.inboxNudgeText(ids);
+  const ours = NUDGE.inboxNudgeText(ids);
+  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 3 }); // fuse
+  let reads = 0;
+  t.io.screen = () => { reads++; return reads <= 1 ? `${earlier}\n${ours}` : ours; };
+
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
+    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
+  });
+  assert.ok(reads > 1, 'the reference read really happened before the loop');
+  assert.notEqual(r.outcome, 'empty', 'our draft is on the prompt and the echo is the thing that left');
+  assert.ok(t.writes.length >= 2, 'so it keeps pressing');
+});
+
+test('the decay is clamped at zero — a baseline below zero would be a hold that never ends', async () => {
+  // A drop bigger than the baseline is real: a screen clear takes everything at once. If the
+  // subtraction were allowed to go negative, `n > baseline` would be true with NOTHING on the
+  // screen, and the retry would press Enter forever at a prompt it has no evidence about —
+  // the failure this whole card is about, arriving from the other side. Clamped at zero, an
+  // empty screen is simply no evidence of our draft, which is what the pre-t-2081 presence
+  // test concluded too.
+  const ids = ['cleared-screen'];
+  const earlier = NUDGE.inboxNudgeText(ids);
+  const ours = NUDGE.inboxNudgeText(ids);
+  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 4 }); // fuse
+  t.io.onRound = (info) => { t.rounds.push(info); t.screen = ''; };    // a clear: both copies gone
+
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
+    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
+  });
+  assert.equal(r.outcome, 'empty', 'nothing on the screen is no evidence, so the hold ends');
+  assert.ok(t.writes.length < 4, 'and it did NOT run to the fuse, which is what a negative baseline would do');
+});
+
+test('a count that RISES never raises the baseline — repaints err toward "still ours"', async () => {
+  // A TUI repaint can put several copies of the draft in a raw tail. Jim named this as the
+  // limit that stays, and it errs the CHEAP way: more copies than before means our text is
+  // still there. The decay must be one-directional, or a repaint would quietly raise the bar
+  // our own draft has to clear and release it on the way back down.
+  const ids = ['repainted'];
+  const earlier = NUDGE.inboxNudgeText(ids);
+  const ours = NUDGE.inboxNudgeText(ids);
+  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 3 }); // fuse
+  t.io.onRound = (info) => { t.rounds.push(info); t.screen = `${earlier}\n${ours}\n${ours}`; };
+
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
+    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
+  });
+  assert.notEqual(r.outcome, 'empty', 'three copies against a baseline of one is still ours');
+  assert.ok(t.writes.length >= 2, 'and it keeps pressing');
+});
+
 test('the baseline is ignored when the marker is NOT the thing being matched', async () => {
   // The baseline is a count OF THE MARKER. When the marker cannot be verified in the typed text
   // the retry falls back to `draftTail`, and a number measured for a different string would be
