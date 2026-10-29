@@ -198,7 +198,7 @@ import {
   type AgentProvider
 } from '../shared/agentProvider';
 import { pastePayloadFor } from '../shared/providerAutomation';
-import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, markerOccurrences, type DeliveryLogKind } from '../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
 import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage, scmAstralUnavailableCard } from './enginePreflight';
@@ -9650,14 +9650,7 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
     if (ev) hive.appendLog({ ...ev });
   };
   log('nudge');
-  // t-2081 (Jim's P2): the marker, and how many times it is ALREADY on the screen, both read
-  // BEFORE a single character is typed. This is the half of the count that cannot be taken
-  // later: once the text is on the prompt, every reading includes it, and "is our draft still
-  // there?" stops having an answer the screen can give. Main is the path that needs it — it
-  // has no input box to ask instead (see the retry's own note below) — and a re-nudge naming
-  // the same still-pending ids types text IDENTICAL to the echo of the last one.
   const marker = nudgeMarker(text);
-  const markerBaseline = marker ? markerOccurrences(screenText(ptyManager.tail(ptyId)), marker) : 0;
   void typeAndSubmit({
     write: (data) => ptyManager.write(ptyId, data),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -9710,7 +9703,7 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
           if (!agentId) return;
           log('deliver-enter-retry', { outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {}) });
         }
-      }, text, { marker, markerBaseline }).then((rr) => {
+      }, text, { marker }).then((rr) => {
         if (!agentId) return;
         workerWake.endUnsubmittedRetry(agentId, retryGeneration);
         workerWake.settleUnverifiedHold(agentId);

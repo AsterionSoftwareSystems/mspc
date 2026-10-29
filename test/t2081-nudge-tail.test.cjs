@@ -203,173 +203,37 @@ test("Jim's P2, subset: a nudge for [x2] must not match the echo of [x1, x2]", a
   assert.equal(t.writes.length, 0, 'and not one Enter is pressed into it');
 });
 
-test("Jim's P2, same ids re-nudged: ONE copy on screen is not evidence of whose it is", async () => {
+test("the same ids re-nudged: main HOLDS, and that is the declared limit, not an oversight", async () => {
   // A re-nudge naming an id that is still pending types text IDENTICAL to the echo of the last
-  // one — by construction, so no anchoring can tell them apart. The count was meant to separate
-  // them: is there MORE of it than before we typed?
+  // one, so nothing on a 40-line screen can separate them. t-2081 tried to: main counted the
+  // marker before typing and the retry held while there was MORE of it than before. Kelly's K1
+  // killed that idea — the count is taken before typing but the retry's first look comes after
+  // all of typeAndSubmit, so an echo leaving inside that window is never subtracted and an
+  // UNSENT draft gets released. Capping the baseline fixed the release and made the mechanism
+  // inert, and a reference read that throws skipped the cap and brought the release back, so
+  // Jim and Kelly both voted to delete it. Main therefore holds while the marker is visible.
   //
-  // Kelly's K1 is why this half now expects the OPPOSITE of what it first asserted. The caller
-  // counts before typing, but the retry's reference is read after all of typeAndSubmit, and an
-  // echo that scrolls out of the tail inside that window is never subtracted. At the reference
-  // this case — one old echo, our draft nowhere — and the case where the echo has gone and the
-  // single copy IS ours produce the very same number. The screen cannot separate them, so the
-  // cost asymmetry decides, and it says hold: a delay against a message lost off the prompt.
-  // The world where our text is on neither the prompt nor the screen is mostly the collapsed
-  // `[Pasted text …]` box, where the draft really is on the prompt, unsent.
-  const ids = ['2026-10-29T14-38-54-831Z-god-q5'];
+  // The cost of this limit is a delay; the cost of the alternative is a message that was never
+  // sent. The hold ends when the old echo scrolls out, which is the pre-t-2081 behaviour for
+  // this subcase only — and not for the case the card was opened about, below.
+  const ids = ['2026-10-29T16-16-33-542Z-57115c'];
   const earlier = NUDGE.inboxNudgeText(ids);
   const ours = NUDGE.inboxNudgeText(ids);
-  const marker = NUDGE.nudgeMarker(ours);
-  assert.equal(marker, NUDGE.nudgeMarker(earlier), 'the two markers are the same string');
-
-  // One copy on screen and a baseline of one: indistinguishable, so it HOLDS.
   const t = term({ screen: `${earlier}\n$ `, submitAfter: 2 }); // fuse
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker, markerBaseline: 1 });
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
   assert.notEqual(r.outcome, 'empty', 'one copy proves nothing about whose it is: never release on it');
   assert.ok(t.writes.length > 0);
-
-  // The control that makes the number mean something: our draft really IS on the prompt, so the
-  // screen holds the echo AND the draft — two against a baseline of one, and the retry presses.
-  const live = term({ screen: `${earlier}\n${ours}`, submitAfter: 2 });
-  const r2 = await SV.retryUnsubmittedEnter(live.io, ours, { backoffMs: [0], marker, markerBaseline: 1 });
-  assert.equal(r2.outcome, 'submitted', 'two occurrences against a baseline of one is still ours');
-  assert.ok(live.writes.length > 0, 'and it really did press Enter');
 });
 
-test("Jim's re-check: the echo scrolls out FIRST, and a fixed baseline then releases an unsent draft", async () => {
-  // The bug my own baseline introduced, and it fails in the EXPENSIVE direction — the one my
-  // own cost asymmetry says to avoid. Main's screen is a raw tail of fixed size: oldest text
-  // out first. Every echo the baseline counted is OLDER than our draft, so it leaves the tail
-  // BEFORE our draft does. The count then falls to 1 (our draft, still on the prompt, still
-  // unsent), `1 > baseline 1` is false, and the retry reports an empty prompt and gives up.
-  //
-  // The fix is to let the baseline DECAY: a drop in the count is an echo leaving, because on a
-  // FIFO tail nothing younger can leave first, so the baseline drops with it.
-  const ids = ['2026-10-29T15-41-57-923Z-d928df'];
-  const earlier = NUDGE.inboxNudgeText(ids);
-  const ours = NUDGE.inboxNudgeText(ids);
-  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 3 }); // fuse: this loop is unbounded
-  // After the first round the tail has scrolled: the older echo is gone, our draft remains.
-  t.io.onRound = (info) => { t.rounds.push(info); t.screen = ours; };
-
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
-    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
-  });
-  assert.notEqual(r.outcome, 'empty', 'our draft is still on the prompt: releasing it loses the message');
-  assert.ok(t.writes.length >= 2, 'it keeps pressing Enter after the echo scrolls out');
-});
-
-test('the reference read can RACE the render: a count that starts at zero and climbs', async () => {
-  // Two mutants survived my first decay tests — decaying on a RISE as well as a drop, and never
-  // updating the reference after the first round — and I talked myself into believing both were
-  // equivalent. An exhaustive walk over short count sequences said otherwise and handed me this
-  // trace, which is the one both of them get wrong.
-  //
-  // The reference is read the instant the retry starts, and nothing guarantees the tail has
-  // rendered our draft yet, or that the old echo has not already gone. So the reference can be
-  // ZERO and the count can then CLIMB. A rise is not an echo leaving and must never move the
-  // baseline; and the reference must keep up, or the next real drop is measured from a stale
-  // number. Both mistakes end the same way: a draft still on the prompt, released.
-  const ids = ['reference-raced-the-render'];
-  const earlier = NUDGE.inboxNudgeText(ids);
-  const ours = NUDGE.inboxNudgeText(ids);
-  const t = term({ screen: '', submitAfter: 3 }); // fuse
-  let reads = 0;
-  t.io.screen = () => {
-    reads++;
-    if (reads <= 1) return '';                       // the reference, before anything rendered
-    if (reads <= 3) return `${earlier}\n${ours}`;    // round 1: echo and draft both visible
-    return ours;                                     // round 2 on: the older echo has scrolled out
-  };
-
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
-    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
-  });
-  assert.notEqual(r.outcome, 'empty', 'the draft never left the prompt, so the hold must not end');
-  assert.ok(t.writes.length >= 2, 'it keeps pressing across the rise AND the later drop');
-});
-
-test('the reference count is taken BEFORE the first round, or the first drop is missed', async () => {
-  // My first set of decay tests all let the echo scroll out AFTER round 1 had already read the
-  // screen — and in that shape round 1 itself supplies the reference, so deleting the reference
-  // read changed nothing and the mutant survived. The backoff before round 1 is ten seconds:
-  // the echo scrolling out inside it is not a corner case, it is the common one. Here the tail
-  // has already scrolled by the time round 1 looks, so the reference taken at entry is the only
-  // thing that knows there were ever two copies.
-  const ids = ['scrolled-before-round-1'];
-  const earlier = NUDGE.inboxNudgeText(ids);
-  const ours = NUDGE.inboxNudgeText(ids);
-  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 3 }); // fuse
-  let reads = 0;
-  t.io.screen = () => { reads++; return reads <= 1 ? `${earlier}\n${ours}` : ours; };
-
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
-    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
-  });
-  assert.ok(reads > 1, 'the reference read really happened before the loop');
-  assert.notEqual(r.outcome, 'empty', 'our draft is on the prompt and the echo is the thing that left');
-  assert.ok(t.writes.length >= 2, 'so it keeps pressing');
-});
-
-test('the decay is clamped at zero — a baseline below zero would be a hold that never ends', async () => {
-  // A drop bigger than the baseline is real: a screen clear takes everything at once. If the
-  // subtraction were allowed to go negative, `n > baseline` would be true with NOTHING on the
-  // screen, and the retry would press Enter forever at a prompt it has no evidence about —
-  // the failure this whole card is about, arriving from the other side. Clamped at zero, an
-  // empty screen is simply no evidence of our draft, which is what the pre-t-2081 presence
-  // test concluded too.
-  const ids = ['cleared-screen'];
-  const earlier = NUDGE.inboxNudgeText(ids);
-  const ours = NUDGE.inboxNudgeText(ids);
-  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 4 }); // fuse
-  t.io.onRound = (info) => { t.rounds.push(info); t.screen = ''; };    // a clear: both copies gone
-
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
-    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
-  });
-  assert.equal(r.outcome, 'empty', 'nothing on the screen is no evidence, so the hold ends');
-  assert.ok(t.writes.length < 4, 'and it did NOT run to the fuse, which is what a negative baseline would do');
-});
-
-test('a count that RISES never raises the baseline — repaints err toward "still ours"', async () => {
-  // A TUI repaint can put several copies of the draft in a raw tail. Jim named this as the
-  // limit that stays, and it errs the CHEAP way: more copies than before means our text is
-  // still there. The decay must be one-directional, or a repaint would quietly raise the bar
-  // our own draft has to clear and release it on the way back down.
-  const ids = ['repainted'];
-  const earlier = NUDGE.inboxNudgeText(ids);
-  const ours = NUDGE.inboxNudgeText(ids);
-  const t = term({ screen: `${earlier}\n${ours}`, submitAfter: 3 }); // fuse
-  t.io.onRound = (info) => { t.rounds.push(info); t.screen = `${earlier}\n${ours}\n${ours}`; };
-
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
-    backoffMs: [0], marker: NUDGE.nudgeMarker(ours), markerBaseline: 1
-  });
-  assert.notEqual(r.outcome, 'empty', 'three copies against a baseline of one is still ours');
-  assert.ok(t.writes.length >= 2, 'and it keeps pressing');
-});
-
-test('the baseline is ignored when the marker is NOT the thing being matched', async () => {
-  // The baseline is a count OF THE MARKER. When the marker cannot be verified in the typed text
-  // the retry falls back to `draftTail`, and a number measured for a different string would be
-  // worse than no number at all: a baseline of 1 against a tail that occurs once would read a
-  // live draft as gone and release a message that was never sent.
-  const ours = NUDGE.inboxNudgeText(['only-id']);
-  const t = term({ screen: ours, submitAfter: 2 }); // our draft IS on the prompt
-  const r = await SV.retryUnsubmittedEnter(t.io, ours, {
-    backoffMs: [0], marker: 'at least: never-typed.', markerBaseline: 1
-  });
-  assert.equal(r.outcome, 'submitted', 'an unverifiable marker drops its baseline with it');
-  assert.ok(t.writes.length > 0);
-});
-
-test('markerOccurrences counts squashed and non-overlapping, the same way on both sides', () => {
-  // Exported precisely so the caller's baseline and the retry's count cannot drift apart.
-  assert.equal(SV.markerOccurrences('a at least: x. b at least: x. c', 'at least: x.'), 2);
-  assert.equal(SV.markerOccurrences('at  least:\n x.', 'at least: x.'), 1, 'wrapped lines still count');
-  assert.equal(SV.markerOccurrences('nothing here', 'at least: x.'), 0);
-  assert.equal(SV.markerOccurrences('aaaa', ''), 0, 'an empty needle counts nothing, never everything');
-  assert.equal(SV.markerOccurrences('aaaa', 'aa'), 2, 'non-overlapping');
+test('and when the marker is nowhere on screen, main releases — the hold is not unconditional', async () => {
+  // The other side of the same line: holding while ANY copy is visible is only safe because an
+  // absent marker still ends it. A different nudge's ids are a different marker, which is the
+  // case this card was opened about and the one the anchored marker really does settle.
+  const ours = NUDGE.inboxNudgeText(['nothing-of-ours-on-screen']);
+  const t = term({ screen: 'unrelated build output\n$ ', submitAfter: 1 }); // fuse
+  const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker: NUDGE.nudgeMarker(ours) });
+  assert.equal(r.outcome, 'empty');
+  assert.equal(t.writes.length, 0, 'not one Enter into a prompt that holds nothing of ours');
 });
 
 // ── Jim's P3: a box that is not showing its text ────────────────────────────
@@ -523,25 +387,16 @@ test("the renderer's OWN hold reaches main, which is where the signal is read fr
   assert.match(idx, /unsubmittedSince: \(id\) => workerWake\.unsubmittedSince\(id\)/);
 });
 
-test("main really does take the baseline BEFORE it types — a SOURCE check, not an executed one", () => {
-  // Labelled for what it is: the call site lives inside main's wake path, which needs an
-  // Electron window, a pty and a hive to run, so this reads the file instead of driving it.
-  // It is here because the baseline is the half of Jim's P2 that the retry CANNOT enforce:
-  // `retryUnsubmittedEnter` receives a number and has no way to know whether it was measured
-  // before or after the text was typed. Measured after, it would count our own draft, and the
-  // first round would read "no more than before" and release a message still on the prompt.
-  // Three times on my last card I pinned a function and left its call site unguarded; this is
-  // the guard for this one.
+test('main really does hand the retry its MARKER — a SOURCE check, not an executed one', () => {
+  // Labelled for what it is: the wake path needs an Electron window, a pty and a hive to run.
+  // It is here because the marker is the whole of the fix on main's side now that the baseline
+  // is gone, and `retryUnsubmittedEnter` cannot tell whether a caller passed one — without it
+  // the retry silently falls back to `draftTail`, the constant this card exists to replace, and
+  // every test above would stay green. The call site is the other half.
   const idx = fsx.readFileSync(pathx.join(__dirname, '..', 'src/main/index.ts'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');  // code only: a comment quoting
-                                                                  // these names is not a wiring
-  const baselineAt = idx.indexOf('const markerBaseline = marker ? markerOccurrences(');
-  const typeAt = idx.indexOf('void typeAndSubmit({');
-  assert.ok(baselineAt !== -1, 'main computes a baseline for the nudge it is about to type');
-  assert.ok(typeAt !== -1, 'and the wake path still types through typeAndSubmit');
-  assert.ok(baselineAt < typeAt, 'the count is taken BEFORE the text is typed, not after');
-  assert.match(idx, /\}, text, \{ marker, markerBaseline \}\)/,
-    'and both really reach the retry — a baseline that is computed and dropped is worse than none');
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');  // code only
+  assert.match(idx, /const marker = nudgeMarker\(text\);/, 'main derives the marker from the text it types');
+  assert.match(idx, /\}, text, \{ marker \}\)/, 'and really passes it to the retry');
 });
 
 // ── the bridge: main's validator is an allow-list ──────────────────────────

@@ -459,22 +459,6 @@ async function readPromptBlock(
   try { return await io.promptBlock(); } catch { return null; }
 }
 
-/** t-2081 (Jim's P2): how many times `needle` occurs in `screen`, both with whitespace
- *  squashed out, counting non-overlapping occurrences.
- *
- *  Exported because the COUNT only means anything against a baseline taken before we typed,
- *  and that baseline is taken by the caller (main's watchdog, which has a screen but no input
- *  box). Caller and retry must count the same way or the comparison is nonsense, so they call
- *  the same function rather than each squashing in its own style. */
-export function markerOccurrences(screen: string, needle: string): number {
-  const hay = screen.replace(/\s+/g, '');
-  const what = needle.replace(/\s+/g, '');
-  if (!what) return 0;
-  let count = 0;
-  for (let i = hay.indexOf(what); i !== -1; i = hay.indexOf(what, i + what.length)) count++;
-  return count;
-}
-
 /** t-896: the last 16 non-whitespace characters of `text`, for a loose "is this still
  *  visible" match against a screen — the same bound `pendingTail` (terminalAutomation.ts,
  *  renderer-only) already uses for the Claude-box case, duplicated here in bounded, plain
@@ -644,7 +628,7 @@ export interface RetryUnsubmittedResult {
 export async function retryUnsubmittedEnter(
   io: RetryUnsubmittedIO,
   typedText: string,
-  opts: { backoffMs?: readonly number[]; marker?: string; markerBaseline?: number } = {}
+  opts: { backoffMs?: readonly number[]; marker?: string } = {}
 ): Promise<RetryUnsubmittedResult> {
   const schedule = opts.backoffMs ?? UNSUBMITTED_RETRY_BACKOFF_MS;
   // t-2081: `draftTail` is the last 16 non-whitespace characters, and for the one delivery this
@@ -663,26 +647,9 @@ export async function retryUnsubmittedEnter(
   // — and a nudge naming several ids can end with the same id as another one. Bounded by the
   // caller (`nudgeMarker` caps the id list) rather than by a slice here, so what is matched is
   // the whole distinguishing string.
-  const usingMarker = Boolean(squashedMarker && squashedText.includes(squashedMarker));
-  const tail = usingMarker ? squashedMarker : draftTail(typedText);
-  // t-2081 (Jim's P2): how many times the marker was ALREADY on the screen before this nudge
-  // was typed. An anchored marker stops a shorter id list from matching a longer one's echo,
-  // but it cannot tell a re-nudge of the SAME ids from the echo of the previous one — the text
-  // is identical by construction, and a re-nudge naming a still-pending id is exactly the
-  // "the agent did not act on it" case, so it is not rare. Counting makes the question
-  // answerable without comparing text: ours is still there while there is one MORE of it than
-  // there was before we typed. Only meaningful for the marker, never for `draftTail`: the
-  // caller counted the marker, so a fallback tail gets a baseline of 0 (plain presence, the
-  // old behaviour) rather than a number that was measured for a different string.
-  let baseline = usingMarker ? Math.max(0, Math.trunc(opts.markerBaseline ?? 0)) : 0;
-  // t-2081 (Jim's re-check): the baseline has to DECAY, because the screen it is compared
-  // against is a FIFO tail of fixed size — oldest text out first. Every echo counted into the
-  // baseline is OLDER than our draft, so it scrolls out BEFORE our draft does, and a fixed
-  // baseline then reads the fall from 2 to 1 as "our copy is gone" and releases a draft that is
-  // still sitting on the prompt, unsent. That is the expensive direction, the one this card
-  // exists to prevent. `lastCount` is the count once OUR text was already on the screen, so any
-  // later drop can only be older text leaving, and the baseline drops by exactly as much.
-  let lastCount = -1;
+  const tail = squashedMarker && squashedText.includes(squashedMarker)
+    ? squashedMarker
+    : draftTail(typedText);
   const must = async (data: string): Promise<void> => {
     const r = await io.write(data);
     if (!r?.ok) throw new Error(r?.error ?? 'pty write failed');
@@ -713,29 +680,23 @@ export async function retryUnsubmittedEnter(
     // command both mean the same thing: nothing of ours is on the prompt, so there is nothing
     // left to submit and the hold must end. An unreadable box proves nothing and falls through
     // to the screen test, which fails open toward "still ours".
-    // NOTE for whoever gives the renderer a baseline (Kelly's point 4): this returns in the BOX
-    // branch, so on a caller that supplies both a box and a baseline `lastCount` would stay
-    // frozen at the reference for every round the box answered, and the first unreadable-box
-    // round would see one large apparent drop and decay the baseline to zero in a single step.
-    // It is safe — over-decaying errs toward "still ours", the cheap direction — and no caller
-    // does it today: main passes a baseline and has no box, the renderer has a box and passes
-    // none. Reading the screen for the count even on box-answered rounds is the fix if that
-    // combination ever ships.
     if (io.promptBlock) {
       const box = await readBox();
       if (box !== null) return box.replace(/\s+/g, '').includes(tail);
     }
     if (!io.screen) return true;
-    // The screen cannot separate our live draft from an echo, so it asks the only question it
-    // can answer: is there MORE of the marker than before we typed? With a baseline of 0 this
-    // is exactly `draftConsumedByScreen`'s presence test, which is what every caller without a
-    // baseline keeps getting.
-    try {
-      const n = markerOccurrences(await io.screen(), tail);
-      if (lastCount >= 0 && n < lastCount) baseline = Math.max(0, baseline - (lastCount - n));
-      lastCount = n;
-      return n > baseline;
-    } catch { return true; }
+    // The screen cannot separate our live draft from an ECHO of the same text, and t-2081 tried
+    // to make it: main counted the marker before typing and the retry held while there was more
+    // of it than before. Kelly's K1 killed that idea for good — the count is taken before
+    // typing but the retry's first look comes after all of typeAndSubmit, so an echo leaving the
+    // tail inside that window is never subtracted and an unsent draft gets released. Capping the
+    // baseline fixes the release and makes the whole mechanism inert (it then holds whenever any
+    // copy is visible, which is this line), and a reference read that throws skips the cap and
+    // brings the release back. Jim and Kelly both voted to delete it rather than carry it.
+    // So main holds while the ANCHORED marker is anywhere on screen. The id list separates one
+    // nudge from another, which is the bug this card was opened for; a re-nudge of the SAME ids
+    // holds until the old echo scrolls out, which is the cheap direction and is declared.
+    try { return !draftConsumedByScreen(await io.screen(), tail); } catch { return true; }
   };
   // t-2081 (Jim's P3): a TUI that collapses a pasted block shows a PLACEHOLDER, not our text —
   // Claude Code renders a bracketed paste as "[Pasted text #1 +N lines]", and every nudge is
@@ -765,27 +726,6 @@ export async function retryUnsubmittedEnter(
     }
     try { io.onRound?.({ round, enters, ...(skippedReason ? { skippedReason } : {}), ...sample }); } catch { /* never breaks the retry */ }
   };
-  // The reference count, taken before the first round: how many copies there are now that OURS
-  // is on the screen. Without it the first drop has nothing to be measured against, and the
-  // decay above could only start one round late — which is the round that loses the message.
-  // A screen that cannot be read leaves `lastCount` at -1, so the decay simply never starts and
-  // the behaviour is the fixed baseline, never something worse.
-  if (baseline > 0 && io.screen) {
-    try { lastCount = markerOccurrences(await io.screen(), tail); } catch { /* no reference */ }
-    // Kelly's K1, executed: the baseline is counted by the caller BEFORE it types, and this
-    // reference is read AFTER all of typeAndSubmit — its Enters, its holds, its redraws. An echo
-    // that scrolls out of the tail inside that window is never subtracted, because the decay
-    // above can only see drops that happen after the reference. The screen then shows one copy,
-    // ours, against a baseline of one, and the retry releases a draft that was never sent.
-    //
-    // So the reference caps the baseline: of the copies visible now, at most all-but-one can be
-    // echoes, because one of them is ours. When our draft is NOT on the screen at all that cap
-    // is too generous and the hold lasts longer than it strictly must — and that is the trade
-    // taken deliberately. At this moment the two situations produce the SAME count, so no
-    // reading of the screen can separate them, and the cost asymmetry decides: holding costs a
-    // delay, releasing loses a message that is still sitting on the prompt unsent.
-    if (lastCount >= 0) baseline = Math.min(baseline, Math.max(0, lastCount - 1));
-  }
   let attempts = 0;
   for (let round = 1; ; round++) {
     const delay = schedule[Math.min(round - 1, schedule.length - 1)];
