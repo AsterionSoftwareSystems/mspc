@@ -713,6 +713,14 @@ export async function retryUnsubmittedEnter(
     // command both mean the same thing: nothing of ours is on the prompt, so there is nothing
     // left to submit and the hold must end. An unreadable box proves nothing and falls through
     // to the screen test, which fails open toward "still ours".
+    // NOTE for whoever gives the renderer a baseline (Kelly's point 4): this returns in the BOX
+    // branch, so on a caller that supplies both a box and a baseline `lastCount` would stay
+    // frozen at the reference for every round the box answered, and the first unreadable-box
+    // round would see one large apparent drop and decay the baseline to zero in a single step.
+    // It is safe — over-decaying errs toward "still ours", the cheap direction — and no caller
+    // does it today: main passes a baseline and has no box, the renderer has a box and passes
+    // none. Reading the screen for the count even on box-answered rounds is the fix if that
+    // combination ever ships.
     if (io.promptBlock) {
       const box = await readBox();
       if (box !== null) return box.replace(/\s+/g, '').includes(tail);
@@ -764,6 +772,19 @@ export async function retryUnsubmittedEnter(
   // the behaviour is the fixed baseline, never something worse.
   if (baseline > 0 && io.screen) {
     try { lastCount = markerOccurrences(await io.screen(), tail); } catch { /* no reference */ }
+    // Kelly's K1, executed: the baseline is counted by the caller BEFORE it types, and this
+    // reference is read AFTER all of typeAndSubmit — its Enters, its holds, its redraws. An echo
+    // that scrolls out of the tail inside that window is never subtracted, because the decay
+    // above can only see drops that happen after the reference. The screen then shows one copy,
+    // ours, against a baseline of one, and the retry releases a draft that was never sent.
+    //
+    // So the reference caps the baseline: of the copies visible now, at most all-but-one can be
+    // echoes, because one of them is ours. When our draft is NOT on the screen at all that cap
+    // is too generous and the hold lasts longer than it strictly must — and that is the trade
+    // taken deliberately. At this moment the two situations produce the SAME count, so no
+    // reading of the screen can separate them, and the cost asymmetry decides: holding costs a
+    // delay, releasing loses a message that is still sitting on the prompt unsent.
+    if (lastCount >= 0) baseline = Math.min(baseline, Math.max(0, lastCount - 1));
   }
   let attempts = 0;
   for (let round = 1; ; round++) {

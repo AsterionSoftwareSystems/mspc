@@ -203,22 +203,30 @@ test("Jim's P2, subset: a nudge for [x2] must not match the echo of [x1, x2]", a
   assert.equal(t.writes.length, 0, 'and not one Enter is pressed into it');
 });
 
-test("Jim's P2, same ids re-nudged: the BASELINE is what separates ours from the echo", async () => {
+test("Jim's P2, same ids re-nudged: ONE copy on screen is not evidence of whose it is", async () => {
   // A re-nudge naming an id that is still pending types text IDENTICAL to the echo of the last
-  // one — by construction, so no anchoring can tell them apart. The only question the screen
-  // can still answer is "is there MORE of it than before we typed?", which needs a count taken
-  // BEFORE typing. That count is main's to take: by the time the retry runs, the text is there.
+  // one — by construction, so no anchoring can tell them apart. The count was meant to separate
+  // them: is there MORE of it than before we typed?
+  //
+  // Kelly's K1 is why this half now expects the OPPOSITE of what it first asserted. The caller
+  // counts before typing, but the retry's reference is read after all of typeAndSubmit, and an
+  // echo that scrolls out of the tail inside that window is never subtracted. At the reference
+  // this case — one old echo, our draft nowhere — and the case where the echo has gone and the
+  // single copy IS ours produce the very same number. The screen cannot separate them, so the
+  // cost asymmetry decides, and it says hold: a delay against a message lost off the prompt.
+  // The world where our text is on neither the prompt nor the screen is mostly the collapsed
+  // `[Pasted text …]` box, where the draft really is on the prompt, unsent.
   const ids = ['2026-10-29T14-38-54-831Z-god-q5'];
   const earlier = NUDGE.inboxNudgeText(ids);
   const ours = NUDGE.inboxNudgeText(ids);
   const marker = NUDGE.nudgeMarker(ours);
   assert.equal(marker, NUDGE.nudgeMarker(earlier), 'the two markers are the same string');
 
-  // One echo on screen, nothing of ours on the prompt: count 1, baseline 1, so it is NOT ours.
-  const t = term({ screen: `${earlier}\n$ `, submitAfter: 1 }); // fuse
+  // One copy on screen and a baseline of one: indistinguishable, so it HOLDS.
+  const t = term({ screen: `${earlier}\n$ `, submitAfter: 2 }); // fuse
   const r = await SV.retryUnsubmittedEnter(t.io, ours, { backoffMs: [0], marker, markerBaseline: 1 });
-  assert.equal(r.outcome, 'empty', 'one occurrence, one before we typed: the prompt is not ours');
-  assert.equal(t.writes.length, 0);
+  assert.notEqual(r.outcome, 'empty', 'one copy proves nothing about whose it is: never release on it');
+  assert.ok(t.writes.length > 0);
 
   // The control that makes the number mean something: our draft really IS on the prompt, so the
   // screen holds the echo AND the draft — two against a baseline of one, and the retry presses.
