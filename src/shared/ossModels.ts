@@ -57,7 +57,8 @@ export const OSS_LOCAL_PICKS: OssLocalPick[] = [
   { label: 'GLM-4.7-Flash', tag: 'glm-4.7-flash', minRam: '32 GB' },
   // t-2091: Ollama library listing only, moderate confidence — not cross-checked against
   // ollama.com/library/llama4 directly. RAM figure is a rough estimate, not vendor-confirmed.
-  { label: 'Llama 4 Scout', tag: 'llama4:scout', minRam: '~64 GB (unverified)' },
+  // god (t-2091 fixes): keep the TODO-verify in this comment only, not in the user-visible label.
+  { label: 'Llama 4 Scout', tag: 'llama4:scout', minRam: '~64 GB' },
   { label: 'Llama 3.3 70B', tag: 'llama3.3:70b', minRam: '64 GB' },
   { label: 'gpt-oss 120B', tag: 'gpt-oss:120b', minRam: '96 GB' }
 ];
