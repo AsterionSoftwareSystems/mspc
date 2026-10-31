@@ -119,7 +119,7 @@ test('#2 the cap: 32 MB by default, and the seam is what the tests move', () => 
   withEnv('CTH_TASKS_MAX_BYTES', 'none', () => assert.equal(HIVE.tasksMaxBytes(), 32 * 1024 * 1024));
 });
 
-test('#2 a ledger past the cap is not read: last-good is served, the file is untouched, and the log says oversize', () => {
+test('#2 a ledger past the cap is not read: a good board is served, the file is untouched, and the log says oversize', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-real')]);                       // a healthy board, and a last-good beside it
   const p = ledgerPath(root);
@@ -135,7 +135,10 @@ test('#2 a ledger past the cap is not read: last-good is served, the file is unt
   assert.equal(over.length, 1);
   assert.equal(over[0].bytes, Buffer.byteLength(fat));
   assert.equal(over[0].max, 4096);
-  assert.equal(over[0].from, 'last-good');
+  // K2's order (god's call): HEAD first, last-good only when HEAD cannot serve. `writeTasks` above
+  // committed, so HEAD holds that board and HEAD is where it comes from. WHICH copy answers is
+  // pinned by the two #1/K2 tests; what matters here is that a good board answers at all.
+  assert.equal(over[0].from, 'head');
 });
 
 test('#2 the oversize line is one per FILE, not one per read — and a file that keeps growing says so again', () => {
@@ -182,11 +185,11 @@ test('#2 a read error that is not ENOENT is reported as itself, not as "someone 
   fs.chmodSync(p, 0o000);
   try {
     const served = mgr.tasks();
-    assert.deepEqual(served.tasks.map((t) => t.id), ['t-real'], 'served from last-good, not empty');
+    assert.deepEqual(served.tasks.map((t) => t.id), ['t-real'], 'a good board, not empty');
     const unreadable = events(root, 'tasks-unreadable');
     assert.equal(unreadable.length, 1);
     assert.equal(unreadable[0].reason, 'EACCES');
-    assert.equal(unreadable[0].from, 'last-good');
+    assert.equal(unreadable[0].from, 'head');          // K2's order, as above
     assert.equal(events(root, 'tasks-read-transient').length, 0, 'EACCES is not a writer making progress');
     mgr.writeTasks([card('t-new')]);
     assert.deepEqual(events(root, 'tasks-write-refused').map((e) => e.reason), ['unreadable']);
@@ -242,7 +245,7 @@ test('#1 NEGATIVE CONTROL: a card that QUOTES mojibake is documentation, not dam
   assert.equal(HIVE.looksReEncoded(text), false, 'a ratio, not a count: this must not stop the floor');
 });
 
-test('#1 a re-encoded ledger is held: last-good is served, writes are refused, the bytes stay put', () => {
+test('#1 a re-encoded ledger is held: a good board is served, writes are refused, the bytes stay put', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks(spanishLedger(40).tasks);
   const p = ledgerPath(root);
@@ -256,7 +259,7 @@ test('#1 a re-encoded ledger is held: last-good is served, writes are refused, t
   const moji = events(root, 'tasks-mojibake');
   assert.equal(moji.length, 1);
   assert.ok(moji[0].pairs > 200 && moji[0].clean === 0);
-  assert.equal(moji[0].from, 'last-good');
+  assert.equal(moji[0].from, 'head');                  // K2's order, as above
   mgr.writeTasks([card('t-new')]);
   assert.deepEqual(events(root, 'tasks-write-refused').map((e) => e.reason), ['mojibake'],
     'a merge would carry 40 damaged cards into the next good copy — which is how this survived every normal write');
@@ -265,7 +268,10 @@ test('#1 a re-encoded ledger is held: last-good is served, writes are refused, t
 
 test('#1 the mojibake scan is once per FILE: a poll does not rescan 700 KB fifteen times a tick', () => {
   const { mgr, root } = makeHive();
-  mgr.writeTasks(spanishLedger(10).tasks);
+  // 40 cards, not 10: the floor of 200 pairs is ABSOLUTE, and 10 cards of this shape re-encoded
+  // once is 140 pairs — under it, so nothing would be held and this test would have been measuring
+  // an empty branch. 40 cards at one layer is 560. (Pinned by the test below.)
+  mgr.writeTasks(spanishLedger(40).tasks);
   const p = ledgerPath(root);
   fs.writeFileSync(p, reEncodeOnce(fs.readFileSync(p, 'utf8')), 'utf8');
   mgr.tasks(); mgr.tasks(); mgr.tasks();
@@ -274,7 +280,7 @@ test('#1 the mojibake scan is once per FILE: a poll does not rescan 700 KB fifte
 
 test('#1 a repair clears the hold, because the verdict rides the file and not the process', () => {
   const { mgr, root } = makeHive();
-  mgr.writeTasks(spanishLedger(10).tasks);
+  mgr.writeTasks(spanishLedger(40).tasks);    // 40, for the floor: see the test below
   const p = ledgerPath(root);
   const good = fs.readFileSync(p, 'utf8');
   fs.writeFileSync(p, reEncodeOnce(good), 'utf8');
@@ -283,9 +289,40 @@ test('#1 a repair clears the hold, because the verdict rides the file and not th
   assert.equal(events(root, 'tasks-mojibake').length, 1);
   fs.writeFileSync(p, good, 'utf8');          // the human undoes the layers
   const after = mgr.tasks();
-  assert.equal(after.tasks.length, 10);
+  assert.equal(after.tasks.length, 40);
   mgr.writeTasks([...after.tasks, card('t-after-repair')]);
   assert.ok(JSON.parse(fs.readFileSync(p, 'utf8')).tasks.some((t) => t.id === 't-after-repair'), 'writes work again');
+});
+
+test('#1 THE FLOOR IS ABSOLUTE: a SMALL re-encoded ledger is not held, and that is the trade', () => {
+  // Found by running this file for the first time: four of its own tests used 5- and 10-card
+  // fixtures, which never reach the floor of 200 pairs, so they were asserting a hold that could
+  // not happen. The floor is not a mistake — it is what stops a refusal (a refusal freezes the
+  // whole floor's board) from being minted by a card that merely QUOTES the incident. But its cost
+  // is real and belongs in a test rather than in my head.
+  //
+  // Measured on this branch, pairs/clean per layer for n cards of spanishLedger's shape:
+  //    n=  5   L1  70/0    L2  145/0   -> neither trips
+  //    n= 10   L1 140/0    L2  290/0   -> only layer 2 trips
+  //    n= 15   L1 210/0                -> the smallest that trips at ONE layer
+  //    n=118   L1 1652/0   L2 3422/0   -> this floor's own ledger, far above
+  // So: ~14 accented cards (≈4.6 KB) is the detection threshold at one layer, and a tiny ledger
+  // needs two. A ledger with NO non-ASCII cannot be detected by this method at all, at any size —
+  // there is nothing for a re-encode to mangle.
+  const small = JSON.stringify(spanishLedger(5), null, 2);
+  const once = HIVE.mojibakeStats(reEncodeOnce(small));
+  const twice = HIVE.mojibakeStats(reEncodeTimes(small, 2));
+  assert.equal(once.clean, 0, 'the damage IS visible — every accent was consumed by a sequence');
+  assert.ok(once.pairs < HIVE.MOJIBAKE_FLOOR_DEFAULT, `(${once.pairs} pairs, floor ${HIVE.MOJIBAKE_FLOOR_DEFAULT})`);
+  assert.equal(HIVE.looksReEncoded(reEncodeOnce(small)), false, 'not enough evidence to freeze a floor on');
+  assert.ok(twice.pairs < HIVE.MOJIBAKE_FLOOR_DEFAULT, `(${twice.pairs} pairs at layer 2)`);
+  assert.equal(HIVE.looksReEncoded(reEncodeTimes(small, 2)), false);
+  // And the first size that DOES trip at one layer, so the threshold is a number and not a feeling.
+  assert.equal(HIVE.looksReEncoded(reEncodeOnce(JSON.stringify(spanishLedger(15), null, 2))), true);
+  assert.equal(HIVE.looksReEncoded(reEncodeOnce(JSON.stringify(spanishLedger(12), null, 2))), false);
+  // A real floor is nowhere near the edge: this hive had 118 cards when the incident happened.
+  const real = HIVE.mojibakeStats(reEncodeOnce(JSON.stringify(spanishLedger(118), null, 2)));
+  assert.ok(real.pairs > 1600 && real.clean === 0, `(${real.pairs} pairs / ${real.clean} clean)`);
 });
 
 test('#1 last-good: written beside every good write, byte-identical, and git-ignored', () => {
@@ -419,7 +456,8 @@ test('#3 same host, live pid, a recent heartbeat → REFUSED: a frozen holder is
 test('#3 a RECYCLED pid is stale however fresh its heartbeat looks', () => {
   const dir = tmpDir('t2085lock-');
   const started = new Date(Date.now() - 3600000).toISOString();
-  writeLock(dir, lockInfo({ startedAt: started, heartbeatAt: new Date().toISOString() }));
+  writeLock(dir, lockInfo({ startedAt: started, heartbeatAt: new Date().toISOString(),
+    startedTicks: 100000, bootId: 'boot-a' }));
   // The process wearing that pid began half an hour AFTER the lock was written: it cannot be the
   // process that wrote it. This is the incident's orphan lock, which had to be deleted by hand.
   const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, {
@@ -431,26 +469,59 @@ test('#3 a RECYCLED pid is stale however fresh its heartbeat looks', () => {
 
 test('#3 a start a couple of seconds after the lock is not reuse — a startup is not instant', () => {
   const dir = tmpDir('t2085lock-');
-  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString() }));
+  // The fields matter: without `startedTicks` on the lock the rule falls through to the heartbeat
+  // and this test goes green without ever reaching the margin — which is what it did on its first
+  // real run. A green that proves nothing is worse than a red one.
+  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: 100000, bootId: 'boot-a' }));
   // The lock is written when a hive is OPENED, which is a startup's worth of work after the process
   // began, so a small positive difference is normal. The margin is 500 ticks (5 s at USER_HZ 100).
   const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 100300 }));
-  assert.equal(r.ok, false);
+  assert.equal(r.ok, false, 'inside the margin: a startup, not a recycled pid');
+  // One tick past the margin is reuse, so the margin is a number here and not a hope.
+  const far = tmpDir('t2085lock-');
+  writeLock(far, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: 100000, bootId: 'boot-a' }));
+  const r2 = LOCK.acquireHiveLock(far, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 100501 }));
+  assert.equal(r2.ok, true);
+  assert.equal(r2.reason, 'pid-reused');
 });
 
-test('#3/M2 a forward WALL-CLOCK step does not make a live holder look recycled', () => {
+test('#3/M2 a forward WALL-CLOCK step never produces the RECYCLED verdict — and what it still does', () => {
   // Kelly's M2. The first cut compared a wall-clock-derived start with the lock's `startedAt`, so
   // NTP correcting a drifted clock (or a VM resuming, or a human changing the time) shifted the
-  // derived start forward by the whole step and the LIVE holder was judged 'pid-reused'. Two
-  // instances writing one hive is the exact outcome the ten-minute heartbeat is argued around.
-  // There is no clock in the comparison any more: both numbers are counted from the same boot.
+  // derived start forward by the whole step and the LIVE holder was judged 'pid-reused'. There is
+  // no clock in that comparison any more: both numbers are counted from the same boot.
+  //
+  // What this test asserted BEFORE it was ever executed was `ok === false` — that a stepped clock
+  // cannot take the lock at all. That is NOT true and was never true: the same-host rule falls
+  // through to `heartbeatAt`, which is wall-clock, so a step larger than
+  // HIVE_LOCK_SAME_HOST_STALE_MS (10 min) makes a LIVE holder's last beat look ancient and the
+  // lock is reclaimed as 'stale-heartbeat'. That residual is reported to god as its own item: it is
+  // a property of a wall-clock heartbeat, not of the reuse rule this card rewrote, and the holder
+  // closes the window itself by writing its next beat (every HIVE_LOCK_HEARTBEAT_MS = 15 s) under
+  // the new clock. The honest pin is therefore: the REASON is never 'pid-reused'.
   const dir = tmpDir('t2085lock-');
   const future = Date.now() + 3600000;            // the clock jumped an hour forward since the lock
-  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString() }));
+  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: 100000, bootId: 'boot-a' }));
   const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, {
     now: future, bootId: 'boot-a', startedTicksOf: () => 100000
   }));
-  assert.equal(r.ok, false, 'the hive stays with its live holder');
+  assert.notEqual(r.reason, 'pid-reused', 'the reuse rule has no clock in it any more');
+  assert.equal(r.reason, 'stale-heartbeat', 'it is the heartbeat that the step moved, and only that');
+  // A step SMALLER than the heartbeat window changes nothing at all, which is the common case (NTP
+  // steps are seconds, not hours) and the one Kelly's incident would have hit.
+  const small = tmpDir('t2085lock-');
+  writeLock(small, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: 100000, bootId: 'boot-a' }));
+  const r2 = LOCK.acquireHiveLock(small, lockOpts(process.pid, {
+    now: Date.now() + 60000, bootId: 'boot-a', startedTicksOf: () => 100000
+  }));
+  assert.equal(r2.ok, false, 'a minute of clock step does not move a hive');
+  // And once the live holder writes one beat under the stepped clock, the hour-long step is closed
+  // too: nothing about the lock is permanently poisoned by the jump.
+  writeLock(dir, lockInfo({ heartbeatAt: new Date(future).toISOString(), startedTicks: 100000, bootId: 'boot-a' }));
+  const r3 = LOCK.acquireHiveLock(dir, lockOpts(process.pid, {
+    now: future, bootId: 'boot-a', startedTicksOf: () => 100000
+  }));
+  assert.equal(r3.ok, false, 'the holder is live and breathing on the new clock');
 });
 
 test('#3/M2 a lock from ANOTHER BOOT cannot be held by anything alive', () => {
@@ -623,7 +694,8 @@ test('#5/L2 the helper refuses to WRITE a re-encoded ledger, and still answers a
   // Kelly's L2: the app refuses writes on a held ledger while the helper reported ok and rewrote
   // the damaged bytes, so the agent was told its card had moved. A read is still answered — an
   // agent asking what its card says should get an answer — but it is told what it is looking at.
-  const { root } = hiveWithHelper();
+  const { mgr, root } = hiveWithHelper();
+  mgr.writeTasks(spanishLedger(40).tasks);    // a board, not a snippet: 5 cards is under the floor
   const damaged = reEncodeTimes(fs.readFileSync(ledgerPath(root), 'utf8'), 2);
   fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
   const w = runHelper(root, ['set', 't-1', 'status=doing']);
@@ -640,7 +712,8 @@ test('#5/L2 the helper refuses to WRITE a re-encoded ledger, and still answers a
 test('#5/L2 the helper and the app agree on what damage is — one detector, two runtimes', () => {
   // The shim builds its regex and thresholds from hive.ts's own exported constants, so this pins
   // that they cannot drift: the same two fixtures, the same two verdicts, on both sides.
-  const { root } = hiveWithHelper();
+  const { mgr, root } = hiveWithHelper();
+  mgr.writeTasks(spanishLedger(40).tasks);    // see above: the floor of 200 pairs is absolute
   const clean = fs.readFileSync(ledgerPath(root), 'utf8');
   const damaged = reEncodeTimes(clean, 2);
   assert.equal(HIVE.looksReEncoded(clean), false);
@@ -779,7 +852,7 @@ test('#4 SOURCE CHECK: every window title names the config, and the chosen folde
 test('#5 SOURCE CHECK: rule 7 of the hive protocol points every agent at the helper', () => {
   const hive = read('src/main/hive.ts');
   assert.match(hive, /7\. The task ledger \$\{inRoot\('tasks\.json'\)\} is edited ONLY through/);
-  assert.match(hive, /hive-tasks\.cjs"\} set <cardId> status=doing/);
+  assert.match(hive, /hive-tasks\.cjs'\)\}" set <cardId> status=doing/);
   assert.match(hive, /Windows PowerShell 5\.1 does NOT write UTF-8/);
   assert.match(hive, /writeFileSync\(this\.tasksHelperPath\(\)!, TASKS_SHIM, 'utf8'\)/);
 });

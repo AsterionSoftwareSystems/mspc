@@ -5679,6 +5679,13 @@ filter rewrites the indentation of every card to report one status.
 hive JSON — \`-Encoding utf8\` is not enough either, it writes a BOM and the app reads that as
 corruption. If you ever must write one by hand: \`[IO.File]::WriteAllText(path, text)\`.
 
+**And do not rely on the app noticing.** The re-encode detector needs mangled non-ASCII to see, and
+enough of it: under roughly fourteen accented cards (~4.6 KB) a single re-encode does not reach the
+threshold, and a ledger with no non-ASCII at all is undetectable at any size — there is nothing for a
+re-encode to mangle. The threshold is deliberate (a false refusal freezes the whole board, which is
+worse than a late one), so the guards you can actually count on are the size cap and the
+\`tasks.json.last-good\` copy. The rule above is the protection; the detector is the backstop.
+
 ## Asking the human (the ASK ME card)
 When a card can only move with the human — a question to answer, or an action only they can do
 (create an account, approve a spend, hand over credentials, test on their device) — the god sets the
