@@ -539,10 +539,13 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // "through... Google Antigravity" — and a secondary report (a Google AI forum thread,
     // 2026-10-13, read 2026-10-31) says agy v1.3.4 retired "Gemini 3.1 Pro (High)" as its top
     // model in favour of a newer pick. Both point the same way, but neither is `agy models`
-    // itself — // TODO-verify the exact live default against the installed CLI, same caveat as
-    // every other unmeasured id in this file. "Gemini 3.1 Pro (High/Low)" stay in the catalog,
-    // folded `legacy: true` (human's rule: fold, never delete).
-    recommendedOrchestratorModel: 'Gemini 4 Argon (High)', // agy takes the display-name label
+    // itself, and agy is not installed on this floor to check directly. Added as a picker row
+    // (not legacy), but per Jim's t-2091 first-pass review the default stays on the verified
+    // "Gemini 3.1 Pro (High)": the cost is asymmetric — a wrong default string fails EVERY
+    // antigravity spawn that keeps the default, while keeping the older pick at worst runs a
+    // model that is merely no longer agy's top choice, not one that was removed. Revisit once
+    // someone with agy installed runs `agy models` and confirms Argon's literal display string.
+    recommendedOrchestratorModel: 'Gemini 3.1 Pro (High)', // agy takes the display-name label
     resumeFlag: '--conversation' // agy: resume a previous conversation by ID
   },
   {

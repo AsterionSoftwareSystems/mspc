@@ -96,10 +96,11 @@ test('t937: the rows the report calls old are marked legacy — and the current 
   const legacy = {
     claude: ['claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-8[1m]', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-6[1m]'],
     codex: ['gpt-5.5'], grok: ['grok-4.5'], kimi: ['kimi-code/kimi-for-coding-highspeed'],
-    // t-2091 (2026-10-31): Gemini 4 Argon's GA (ai.google.dev) retired "Gemini 3.1 Pro (High)" as
-    // antigravity's top pick, and its Claude options were stale at the 4.6 generation — both now
-    // folded legacy too, alongside the pre-existing four.
-    antigravity: ['Gemini 3.1 Pro (High)', 'Gemini 3.1 Pro (Low)', 'Gemini 3.5 Flash (High)', 'Gemini 3.5 Flash (Medium)', 'Gemini 3.5 Flash (Low)', 'Claude Sonnet 4.6 (Thinking)', 'Claude Opus 4.6 (Thinking)'],
+    // t-2091 (2026-10-31): the Claude options were stale at the 4.6 generation, now folded
+    // legacy alongside the pre-existing four. "Gemini 3.1 Pro (High)" stays current and
+    // un-folded per Jim's first-pass review: agy is not installed here and neither source
+    // confirms Argon's literal label, so the verified default is kept rather than folded away.
+    antigravity: ['Gemini 3.1 Pro (Low)', 'Gemini 3.5 Flash (High)', 'Gemini 3.5 Flash (Medium)', 'Gemini 3.5 Flash (Low)', 'Claude Sonnet 4.6 (Thinking)', 'Claude Opus 4.6 (Thinking)'],
     qwen: ['qwen-max'],
     opencode: ['openai/gpt-5', 'openai/gpt-5-mini', 'openrouter/anthropic/claude-sonnet-4.5', 'google/gemini-2.5-pro'],
     crush: ['openai/gpt-4o', 'openai/o3', 'gemini/gemini-2.5-pro'],

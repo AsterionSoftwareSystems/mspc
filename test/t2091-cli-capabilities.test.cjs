@@ -97,10 +97,13 @@ test('t2091: what the report could not verify is NOT invented', () => {
 });
 
 test('t2091: the rows the report calls superseded are marked legacy — and the new ones are not', () => {
-  for (const id of ['Gemini 3.1 Pro (High)', 'Gemini 3.1 Pro (Low)', 'Claude Sonnet 4.6 (Thinking)', 'Claude Opus 4.6 (Thinking)']) {
+  // Jim's first-pass review (2026-10-31): agy is not installed on this floor and neither
+  // source gives agy's literal display string for Argon, so "Gemini 3.1 Pro (High)" stays
+  // the verified default and is NOT folded — only (Low) and the Claude 4.6 rows are legacy.
+  for (const id of ['Gemini 3.1 Pro (Low)', 'Claude Sonnet 4.6 (Thinking)', 'Claude Opus 4.6 (Thinking)']) {
     assert.equal(byId('antigravity', id).legacy, true, `${id} should now be legacy`);
   }
-  for (const id of ['Gemini 4 Argon (High)', 'Claude Sonnet 5.5 (Thinking)', 'Claude Opus 5.5 (Thinking)', 'Gemini 3.8 Flash (Medium)']) {
+  for (const id of ['Gemini 4 Argon (High)', 'Gemini 3.1 Pro (High)', 'Claude Sonnet 5.5 (Thinking)', 'Claude Opus 5.5 (Thinking)', 'Gemini 3.8 Flash (Medium)']) {
     assert.equal(byId('antigravity', id).legacy, undefined, `${id} is current`);
   }
   for (const id of ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra']) {
@@ -108,10 +111,11 @@ test('t2091: the rows the report calls superseded are marked legacy — and the 
   }
 });
 
-test('t2091: antigravity recommends a model its OWN picker offers (the shape test\'s rule, re-checked for the new default)', () => {
+test('t2091: antigravity default stays on the verified pick; Argon is offered but not yet the default (Jim\'s first-pass review)', () => {
   const preset = providerPreset('antigravity');
-  assert.equal(preset.recommendedOrchestratorModel, 'Gemini 4 Argon (High)');
-  assert.ok(byId('antigravity', preset.recommendedOrchestratorModel), 'the new default must be an offered id');
+  assert.equal(preset.recommendedOrchestratorModel, 'Gemini 3.1 Pro (High)', 'default is unchanged until agy models confirms Argon\'s literal label');
+  assert.ok(byId('antigravity', preset.recommendedOrchestratorModel), 'the default must be an offered id');
+  assert.ok(byId('antigravity', 'Gemini 4 Argon (High)'), 'Argon is still offered as a picker row');
 });
 
 test('t2091: codex and copilot flagship defaults are UNCHANGED — no vendor-default change was confirmed for them', () => {
