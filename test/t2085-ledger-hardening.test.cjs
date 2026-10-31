@@ -71,9 +71,33 @@ const withEnv = (name, value, fn) => {
   if (value === undefined) delete process.env[name]; else process.env[name] = value;
   try { return fn(); } finally { if (had) process.env[name] = before; else delete process.env[name]; }
 };
-/** The incident's writer, exactly: read the UTF-8 BYTES as a single-byte codepage and write those
- *  characters back out as UTF-8. One call is one PowerShell edit. */
-const reEncodeOnce = (text) => Buffer.from(text, 'utf8').toString('latin1');
+/** The incident's writer, exactly — and K1 (Kelly) is that "exactly" matters. PowerShell 5.1
+ *  re-encodes through the ANSI codepage, which on a Western-European Windows is WINDOWS-1252, not
+ *  latin1, and the two differ precisely in the bytes that carry UTF-8 continuations: 0x80-0x9F are
+ *  C1 controls under latin1 but printable characters above U+00BF under cp1252. The incident's own
+ *  string says which one ran: `ñ -> Ã± -> ÃƒÂ±` contains 'ƒ' = U+0192 = cp1252's 0x83.
+ *  My first cut's fixtures used latin1, which is why they all passed against a detector that could
+ *  not see a cp1252 layer 2 — the state the human actually found.
+ *  Undefined cp1252 bytes (0x81, 0x8D, 0x8F, 0x90, 0x9D) map to their own code point, as .NET does. */
+const CP1252_HIGH = {
+  0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026, 0x86: 0x2020, 0x87: 0x2021,
+  0x88: 0x02C6, 0x89: 0x2030, 0x8A: 0x0160, 0x8B: 0x2039, 0x8C: 0x0152, 0x8E: 0x017D, 0x91: 0x2018,
+  0x92: 0x2019, 0x93: 0x201C, 0x94: 0x201D, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014, 0x98: 0x02DC,
+  0x99: 0x2122, 0x9A: 0x0161, 0x9B: 0x203A, 0x9C: 0x0153, 0x9E: 0x017E, 0x9F: 0x0178
+};
+/** One PowerShell 5.1 edit. */
+const reEncodeOnce = (text) =>
+  Array.from(Buffer.from(text, 'utf8'), (b) => String.fromCharCode(CP1252_HIGH[b] ?? b)).join('');
+/** The other single-byte reading of the same bytes, kept as a SECOND writer: a floor on a codepage
+ *  where 0x80-0x9F really are C1 controls (or a python/iconv latin1 round trip) produces this one,
+ *  and both must be caught. */
+const reEncodeLatin1 = (text) => Buffer.from(text, 'utf8').toString('latin1');
+/** n layers of the same writer, the way sixteen hours of edits did it. */
+const reEncodeTimes = (text, n, writer = reEncodeOnce) => {
+  let t = text;
+  for (let i = 0; i < n; i++) t = writer(t);
+  return t;
+};
 /** A ledger that looks like a real floor's: Spanish titles, accents everywhere. */
 const spanishLedger = (n = 40, status = 'todo') => ({
   tasks: Array.from({ length: n }, (_, i) => card(`t-${i}`, {
@@ -171,19 +195,39 @@ test('#2 a read error that is not ENOENT is reported as itself, not as "someone 
 
 // ─── #1: a ledger that parses can still be damage ───────────────────────────
 
-test('#1 the detector: one PowerShell layer over a Spanish ledger is unmistakable, and the clean one is not flagged', () => {
+test('#1/K1 the detector: every layer of BOTH writers, and the clean ledger is not flagged', () => {
   const clean = JSON.stringify(spanishLedger(), null, 2);
-  const layer1 = reEncodeOnce(clean);
   const cleanStats = HIVE.mojibakeStats(clean);
-  const layerStats = HIVE.mojibakeStats(layer1);
   assert.equal(cleanStats.pairs, 0, 'real prose does not contain UTF-8 lead/continuation pairs');
   assert.ok(cleanStats.clean > 200, `a Spanish ledger is full of clean accents (${cleanStats.clean})`);
-  assert.ok(layerStats.pairs > 200, `one layer turns every one of them into a pair (${layerStats.pairs})`);
-  assert.equal(layerStats.clean, 0, 'and leaves no clean ones behind');
   assert.equal(HIVE.looksReEncoded(clean), false);
-  assert.equal(HIVE.looksReEncoded(layer1), true);
-  assert.equal(HIVE.looksReEncoded(reEncodeOnce(layer1)), true, 'the second layer too — the incident ran six');
-  assert.equal(JSON.parse(layer1).tasks.length, 40, 'the point of this card: it PARSES, so nothing before now looked');
+  for (const [name, writer] of [['cp1252 (PowerShell 5.1)', reEncodeOnce], ['latin1', reEncodeLatin1]]) {
+    for (const layers of [1, 2, 3]) {
+      const damaged = reEncodeTimes(clean, layers, writer);
+      const st = HIVE.mojibakeStats(damaged);
+      // K1: with a latin1-only continuation class the cp1252 images above U+00BF were counted as
+      // CLEAN, so from layer 2 on `clean` buried `pairs` and the ratio never tripped. clean = 0 at
+      // every layer is the property that fix restored, and it is what this asserts.
+      assert.equal(st.clean, 0, `${name} L${layers}: no clean non-ASCII should survive a re-encode (got ${st.clean})`);
+      assert.ok(st.pairs > 200, `${name} L${layers}: ${st.pairs} pairs`);
+      assert.equal(HIVE.looksReEncoded(damaged), true, `${name} L${layers} must trip`);
+      assert.equal(JSON.parse(damaged).tasks.length, 40, `${name} L${layers} still PARSES — which is why nothing looked`);
+    }
+  }
+  // The exact shape the human found and pasted into the incident note.
+  assert.match(reEncodeTimes('ñ', 2), /\u0192/, 'two cp1252 layers of ñ contain ƒ (U+0192), as ÃƒÂ± does');
+  assert.equal(HIVE.looksReEncoded(reEncodeTimes(clean, 6)), true, 'the incident ran about eleven; six is well inside it');
+});
+
+test('#1/K1 the capitalised corpus: the case a latin1-only class missed at layer ONE', () => {
+  // Á É Í Ó Ú Ñ encode to C3 81/89/8D/93/9A/91 — five of those six continuation bytes are in
+  // 0x80-0x9F, so under cp1252 their images are U+2026-class characters a latin1 class cannot see.
+  // Kelly modelled this one at pairs 2400 / clean 1200: it did not trip even at layer 1.
+  const caps = JSON.stringify({ tasks: [{ id: 't-caps', title: 'ÁÉÍÓÚÑ '.repeat(400), status: 'todo' }] }, null, 2);
+  const one = reEncodeOnce(caps);
+  const st = HIVE.mojibakeStats(one);
+  assert.equal(st.clean, 0, `layer 1 of a capitalised corpus leaves no clean characters (got ${st.clean})`);
+  assert.equal(HIVE.looksReEncoded(one), true);
 });
 
 test('#1 NEGATIVE CONTROL: a card that QUOTES mojibake is documentation, not damage', () => {
@@ -202,7 +246,9 @@ test('#1 a re-encoded ledger is held: last-good is served, writes are refused, t
   const { mgr, root } = makeHive();
   mgr.writeTasks(spanishLedger(40).tasks);
   const p = ledgerPath(root);
-  const damaged = reEncodeOnce(fs.readFileSync(p, 'utf8'));
+  // Layer 2, cp1252: the state the human was actually looking at (`ÃƒÂ±`), and the one the first
+  // cut's detector served as a healthy board.
+  const damaged = reEncodeTimes(fs.readFileSync(p, 'utf8'), 2);
   fs.writeFileSync(p, damaged, 'utf8');
   const served = mgr.tasks();
   assert.match(served.tasks[0].title, /Diseño/, 'the board the app last wrote, with its accents intact');
@@ -254,26 +300,90 @@ test('#1 last-good: written beside every good write, byte-identical, and git-ign
     'a second copy of the ledger in every commit is not free');
 });
 
-test('#1 last-good is preferred over HEAD, because the sweep can commit the damage', () => {
+test('#1/K2 a HEAD that can still serve is preferred, so an older last-good cannot undo newer cards', () => {
+  // Kelly's K2, which my first cut had backwards. last-good is written by writeTasks alone, so once
+  // cards move through the helper it ages into "the board as of the last renderer edit" while HEAD
+  // is at most one sweep old. Preferring it served — and on the next deliberate write PERSISTED —
+  // an older board: t-529's silent shrink by a new route. This is the case that was missing.
   const { mgr, root } = makeHive();
-  mgr.writeTasks([card('t-in-head')]);                       // committed: HEAD holds this
+  mgr.writeTasks([card('t-old')]);                                   // last-good AND HEAD: one card
   const lg = path.join(root, 'tasks.json.last-good');
-  fs.writeFileSync(lg, JSON.stringify({ tasks: [card('t-in-last-good')] }, null, 2), 'utf8');
-  fs.writeFileSync(ledgerPath(root), reEncodeOnce(JSON.stringify(spanishLedger(40), null, 2)), 'utf8');
+  const stale = fs.readFileSync(lg, 'utf8');
+  mgr.writeTasks([card('t-old'), card('t-new-since')]);              // HEAD now has two
+  fs.writeFileSync(lg, stale, 'utf8');                               // last-good left behind, as the helper era leaves it
+  fs.writeFileSync(ledgerPath(root), '{"tasks":[{"id":"t-old"', 'utf8');   // the plain t-761 truncation
   const served = mgr.tasks();
-  assert.deepEqual(served.tasks.map((t) => t.id), ['t-in-last-good']);
+  assert.deepEqual(served.tasks.map((t) => t.id), ['t-old', 't-new-since'],
+    'the newer board, from HEAD — not the stale copy beside it');
+  const corrupt = events(root, 'tasks-corrupt');
+  assert.equal(corrupt[corrupt.length - 1].from, 'head');
+});
+
+test('#1/K2 last-good is what answers when HEAD cannot — which is the incident', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks(spanishLedger(40).tasks);
+  // The sweep commits the damage: `hiveCommitter` stages `add -A`, so one pass puts the re-encoded
+  // ledger INTO HEAD. That is why last-good exists at all — and with K1 fixed, a damaged HEAD now
+  // fails `usable`, so the order falls through to the copy this app wrote itself.
+  const damaged = reEncodeTimes(fs.readFileSync(ledgerPath(root), 'utf8'), 2);
+  fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
+  spawnSync('git', ['add', '-A'], { cwd: root });
+  spawnSync('git', ['commit', '-q', '-m', 'the sweep commits the damage'], { cwd: root });
+  const served = mgr.tasks();
+  assert.match(served.tasks[0].title, /Diseño/, 'the accents are intact: this came from last-good');
   assert.equal(events(root, 'tasks-mojibake')[0].from, 'last-good');
 });
 
-test('#1 a last-good that is itself re-encoded is not used — it falls through to HEAD', () => {
+test('#1/K1+K2 a damaged HEAD and a damaged last-good are both refused as candidates', () => {
   const { mgr, root } = makeHive();
-  mgr.writeTasks([card('t-in-head', { title: 'migración' })]);
-  const lg = path.join(root, 'tasks.json.last-good');
-  fs.writeFileSync(lg, reEncodeOnce(JSON.stringify(spanishLedger(40), null, 2)), 'utf8');
-  fs.writeFileSync(ledgerPath(root), reEncodeOnce(JSON.stringify(spanishLedger(40), null, 2)), 'utf8');
+  mgr.writeTasks([card('t-aside-only', { title: 'migración' })]);
+  const real = fs.readFileSync(ledgerPath(root), 'utf8');
+  const damaged = reEncodeTimes(JSON.stringify(spanishLedger(40), null, 2), 2);
+  fs.writeFileSync(path.join(root, 'tasks.json.last-good'), damaged, 'utf8');
+  fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
+  spawnSync('git', ['add', '-A'], { cwd: root });
+  spawnSync('git', ['commit', '-q', '-m', 'damage in HEAD too'], { cwd: root });
+  // Only the aside is undamaged. Before K1 a layer-2 HEAD passed `usable` and was handed back.
+  fs.writeFileSync(path.join(root, 'tasks.json.corrupt-2026-10-29T00-00-00-000Z-aaaaaa'), real, 'utf8');
   const served = mgr.tasks();
-  assert.deepEqual(served.tasks.map((t) => t.id), ['t-in-head']);
-  assert.equal(events(root, 'tasks-mojibake')[0].from, 'head');
+  assert.deepEqual(served.tasks.map((t) => t.id), ['t-aside-only']);
+  assert.equal(events(root, 'tasks-mojibake')[0].from, 'aside');
+});
+
+test('#1/M1 the renderer’s poll honours the hold too — it was serving the damaged board', () => {
+  // Kelly's M1. tasksShared answered from readJsonCached whenever the file PARSED, and a re-encoded
+  // ledger parses, so the 5 s poll handed the renderer the damaged cards while the log said
+  // last-good was being served and writes were being refused. The human would have been looking at
+  // mojibake and reading a log that said otherwise.
+  const { mgr, root } = makeHive();
+  mgr.writeTasks(spanishLedger(10).tasks);
+  const good = fs.readFileSync(ledgerPath(root), 'utf8');
+  const shared = mgr.tasksShared();
+  assert.match(shared.tasks[0].title, /Diseño/, 'healthy: the poll still serves the live ledger');
+  fs.writeFileSync(ledgerPath(root), reEncodeTimes(good, 2), 'utf8');
+  const held = mgr.tasksShared();
+  assert.match(held.tasks[0].title, /Diseño/, 'held: the poll serves the undamaged board, like tasks() does');
+  assert.equal(held.tasks.length, 10);
+  assert.equal(events(root, 'tasks-mojibake').length, 1, 'and the poll is what scored it, once');
+  // A write while it is held is REFUSED (that is #1), so the board cannot move from under the hold.
+  mgr.writeTasks(spanishLedger(3).tasks);
+  assert.deepEqual(events(root, 'tasks-write-refused').map((e) => e.reason), ['mojibake']);
+  assert.equal(mgr.tasksShared().tasks.length, 10, 'still the held board, not the refused write');
+  // Repaired: the verdict rides the stamp, so the poll clears and the CACHE answers from then on.
+  fs.writeFileSync(ledgerPath(root), good, 'utf8');
+  assert.equal(mgr.tasksShared().tasks.length, 10);
+  mgr.writeTasks([...mgr.tasks().tasks, card('t-after-repair')]);
+  assert.equal(mgr.tasksShared().tasks.length, 11);
+  assert.equal(mgr.tasksShared().tasks.length, 11, 'and again, from the cache this time');
+});
+
+test('#1/M1 an oversize ledger is not served to the poll either', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-real')]);
+  fs.writeFileSync(ledgerPath(root), JSON.stringify({ tasks: [card('t-fat', { detail: 'x'.repeat(20000) })] }), 'utf8');
+  withEnv('CTH_TASKS_MAX_BYTES', '4096', () => {
+    assert.deepEqual(mgr.tasksShared().tasks.map((t) => t.id), ['t-real']);
+  });
 });
 
 // ─── #3: a same-host lock that nobody is holding ────────────────────────────
@@ -313,30 +423,75 @@ test('#3 a RECYCLED pid is stale however fresh its heartbeat looks', () => {
   // The process wearing that pid began half an hour AFTER the lock was written: it cannot be the
   // process that wrote it. This is the incident's orphan lock, which had to be deleted by hand.
   const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, {
-    startedMsOf: () => Date.parse(started) + 30 * 60000
+    bootId: 'boot-a', startedTicksOf: () => 900000     // the lock says 100000: this pid began later
   }));
   assert.equal(r.ok, true);
   assert.equal(r.reason, 'pid-reused');
 });
 
-test('#3 a start time that merely LOOKS later by a second is not pid reuse', () => {
+test('#3 a start a couple of seconds after the lock is not reuse — a startup is not instant', () => {
   const dir = tmpDir('t2085lock-');
-  const started = new Date(Date.now() - 120000).toISOString();
-  writeLock(dir, lockInfo({ startedAt: started, heartbeatAt: new Date().toISOString() }));
-  // os.uptime() has second granularity on some kernels, so the derived boot time disagrees with the
-  // lock by a second or two routinely. Treating that as reuse would steal live hives.
-  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { startedMsOf: () => Date.parse(started) + 1500 }));
+  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString() }));
+  // The lock is written when a hive is OPENED, which is a startup's worth of work after the process
+  // began, so a small positive difference is normal. The margin is 500 ticks (5 s at USER_HZ 100).
+  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 100300 }));
   assert.equal(r.ok, false);
 });
 
-test('#3 an OS that cannot answer falls back to the heartbeat, in both directions', () => {
+test('#3/M2 a forward WALL-CLOCK step does not make a live holder look recycled', () => {
+  // Kelly's M2. The first cut compared a wall-clock-derived start with the lock's `startedAt`, so
+  // NTP correcting a drifted clock (or a VM resuming, or a human changing the time) shifted the
+  // derived start forward by the whole step and the LIVE holder was judged 'pid-reused'. Two
+  // instances writing one hive is the exact outcome the ten-minute heartbeat is argued around.
+  // There is no clock in the comparison any more: both numbers are counted from the same boot.
   const dir = tmpDir('t2085lock-');
+  const future = Date.now() + 3600000;            // the clock jumped an hour forward since the lock
   writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString() }));
-  assert.equal(LOCK.acquireHiveLock(dir, lockOpts(process.pid, { startedMsOf: () => null })).ok, false);
+  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, {
+    now: future, bootId: 'boot-a', startedTicksOf: () => 100000
+  }));
+  assert.equal(r.ok, false, 'the hive stays with its live holder');
+});
+
+test('#3/M2 a lock from ANOTHER BOOT cannot be held by anything alive', () => {
+  const dir = tmpDir('t2085lock-');
+  writeLock(dir, lockInfo({ bootId: 'boot-before-the-reboot', heartbeatAt: new Date().toISOString() }));
+  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-now', startedTicksOf: () => 1 }));
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'pid-reused', 'every process died with that boot, so this pid is somebody else');
+});
+
+test('#3/M2 the two fields are written for the next decision to use', () => {
+  const dir = tmpDir('t2085lock-');
+  LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 4242 }));
+  const written = JSON.parse(fs.readFileSync(path.join(dir, 'owner.lock'), 'utf8'));
+  assert.equal(written.startedTicks, 4242);
+  assert.equal(written.bootId, 'boot-a');
+  // And a host that cannot answer writes neither, which is what the fallback is for.
+  const bare = tmpDir('t2085lock-');
+  LOCK.acquireHiveLock(bare, lockOpts(process.pid, { bootId: null, startedTicksOf: () => null }));
+  const plain = JSON.parse(fs.readFileSync(path.join(bare, 'owner.lock'), 'utf8'));
+  assert.equal('startedTicks' in plain, false);
+  assert.equal('bootId' in plain, false);
+  assert.equal(LOCK.readHiveLock(bare) === null, false, 'and it is still a well-formed lock');
+});
+
+test('#3 an OS that cannot answer falls back to the heartbeat, in both directions', () => {
+  // This is the Windows path, and the incident's: no ticks, no boot id, so the heartbeat is the
+  // whole same-host rule and a recycled pid clears in at most ten minutes.
+  const dir = tmpDir('t2085lock-');
+  const blind = { bootId: null, startedTicksOf: () => null };
+  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString() }));
+  assert.equal(LOCK.acquireHiveLock(dir, lockOpts(process.pid, blind)).ok, false);
   writeLock(dir, lockInfo({ heartbeatAt: new Date(Date.now() - 20 * 60000).toISOString() }));
-  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { startedMsOf: () => null }));
+  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, blind));
   assert.equal(r.ok, true);
   assert.equal(r.reason, 'stale-heartbeat');
+  // An OLD lock (written before 0.4.677) carries no fields even where this host CAN answer: the
+  // rule must not invent a verdict from a number that is not there.
+  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString() }));
+  assert.equal(LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 999999 })).ok,
+    false, 'no startedTicks in the lock: no reuse verdict');
 });
 
 test('#3 a dead pid is still simply dead, and the cross-host rule is untouched', () => {
@@ -352,12 +507,15 @@ test('#3 a dead pid is still simply dead, and the cross-host rule is untouched',
   assert.equal(LOCK.acquireHiveLock(far, lockOpts(process.pid)).reason, 'stale-heartbeat');
 });
 
-test('#3 processStartMs reads THIS process real start time (Linux), and nothing elsewhere', { skip: process.platform !== 'linux' ? 'no /proc' : false }, () => {
-  const mine = LOCK.processStartMs(process.pid);
-  const expected = Date.now() - process.uptime() * 1000;
+test('#3 processStartTicks reads THIS process real start, from boot (Linux), and nothing elsewhere', { skip: process.platform !== 'linux' ? 'no /proc' : false }, () => {
+  const mine = LOCK.processStartTicks(process.pid);
   assert.ok(mine !== null, 'on Linux it answers');
-  assert.ok(Math.abs(mine - expected) < 5000, `within the margin: ${Math.round(mine - expected)} ms`);
-  assert.equal(LOCK.processStartMs(2 ** 30), null, 'a pid that does not exist has no start time');
+  // Boot-relative on both sides, no clock in the comparison: os.uptime() - process.uptime() is how
+  // long after boot this process began, in seconds; the ticks are the same thing at USER_HZ 100.
+  const expectedTicks = (os.uptime() - process.uptime()) * 100;
+  assert.ok(Math.abs(mine - expectedTicks) < 500, `within 5 s: ${Math.round((mine - expectedTicks) / 100)} s`);
+  assert.equal(LOCK.processStartTicks(2 ** 30), null, 'a pid that does not exist has no start time');
+  assert.equal(typeof LOCK.bootId(), 'string', 'and this boot has an id');
 });
 
 // ─── #5: the cause — a ledger editor the protocol can point at ──────────────
@@ -459,6 +617,84 @@ test('#5 the protocol in the hive says tasks.json goes through the helper, and w
   assert.match(protocol, /Set-Content/);
   assert.match(protocol, /WriteAllText/);
   assert.match(protocol, /1\.17 GB/, 'the reason, so the rule is not folklore');
+});
+
+test('#5/L2 the helper refuses to WRITE a re-encoded ledger, and still answers a read', () => {
+  // Kelly's L2: the app refuses writes on a held ledger while the helper reported ok and rewrote
+  // the damaged bytes, so the agent was told its card had moved. A read is still answered — an
+  // agent asking what its card says should get an answer — but it is told what it is looking at.
+  const { root } = hiveWithHelper();
+  const damaged = reEncodeTimes(fs.readFileSync(ledgerPath(root), 'utf8'), 2);
+  fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
+  const w = runHelper(root, ['set', 't-1', 'status=doing']);
+  assert.equal(w.status, 3);
+  assert.match(w.stderr, /re-encoded \(mojibake\)/);
+  assert.match(w.stderr, /Do not edit it, report it/);
+  assert.equal(fs.readFileSync(ledgerPath(root), 'utf8'), damaged, 'untouched');
+  assert.deepEqual(events(root, 'tasks-helper').map((e) => e.refused), ['mojibake']);
+  const r = runHelper(root, ['list', 'todo']);
+  assert.equal(r.status, 0, 'a read still works');
+  assert.match(r.stderr, /WARNING this ledger looks re-encoded/);
+});
+
+test('#5/L2 the helper and the app agree on what damage is — one detector, two runtimes', () => {
+  // The shim builds its regex and thresholds from hive.ts's own exported constants, so this pins
+  // that they cannot drift: the same two fixtures, the same two verdicts, on both sides.
+  const { root } = hiveWithHelper();
+  const clean = fs.readFileSync(ledgerPath(root), 'utf8');
+  const damaged = reEncodeTimes(clean, 2);
+  assert.equal(HIVE.looksReEncoded(clean), false);
+  assert.equal(HIVE.looksReEncoded(damaged), true);
+  assert.equal(runHelper(root, ['set', 't-1', 'status=doing']).status, 0, 'the app says clean, so does the helper');
+  fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
+  assert.equal(runHelper(root, ['set', 't-1', 'status=doing']).status, 3, 'the app says damaged, so does the helper');
+  // And the negative control both sides have to get right: a card that QUOTES the incident.
+  const quoting = JSON.parse(clean);
+  quoting.tasks[0].detail = 'ñ -> Ã± -> ÃƒÂ± -> ÃƒÆ’Ã‚Â± (PowerShell 5.1), 670 KB -> 1.17 GB. Más detalle en la nota.';
+  fs.writeFileSync(ledgerPath(root), JSON.stringify(quoting, null, 2), 'utf8');
+  assert.equal(HIVE.looksReEncoded(JSON.stringify(quoting, null, 2)), false);
+  assert.equal(runHelper(root, ['set', 't-2', 'status=doing']).status, 0, 'documentation is not damage, on both sides');
+});
+
+test('#5/K2 the helper keeps last-good current, so it cannot age into an older board', () => {
+  const { root } = hiveWithHelper();
+  const lg = path.join(root, 'tasks.json.last-good');
+  const before = fs.readFileSync(lg, 'utf8');
+  assert.equal(runHelper(root, ['set', 't-4', 'status=doing']).status, 0);
+  const after = fs.readFileSync(lg, 'utf8');
+  assert.notEqual(after, before, 'the copy moved with the write');
+  assert.equal(after, fs.readFileSync(ledgerPath(root), 'utf8'), 'byte-identical to what it wrote');
+  assert.equal(JSON.parse(after).tasks.find((t) => t.id === 't-4').status, 'doing');
+  assert.equal(fs.readdirSync(root).filter((f) => f.includes('.last-good.tmp-')).length, 0, 'no temp left behind');
+});
+
+test('#5/L2 the helper applies the app’s own doneAt rules to the card it touches', () => {
+  const { mgr, root } = hiveWithHelper();
+  // Into done: stamped, because this is the transition (t-2006). Without this the mandated path
+  // would simply stop recording doneAt, and archiving would fall back to the age clock t-2006
+  // exists to replace.
+  assert.equal(runHelper(root, ['set', 't-1', 'status=done']).status, 0);
+  const done = JSON.parse(fs.readFileSync(ledgerPath(root), 'utf8')).tasks.find((t) => t.id === 't-1');
+  assert.ok(Date.parse(done.doneAt) > 0, 'doneAt stamped on the transition');
+  // Already done: never clobbered.
+  const first = done.doneAt;
+  assert.equal(runHelper(root, ['set', 't-1', 'assignee=oscar-mtwysxdo']).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(ledgerPath(root), 'utf8')).tasks.find((t) => t.id === 't-1').doneAt, first);
+  // Out of done: dropped, exactly as stampDoneAt drops it.
+  assert.equal(runHelper(root, ['set', 't-1', 'status=doing']).status, 0);
+  const reopened = JSON.parse(fs.readFileSync(ledgerPath(root), 'utf8')).tasks.find((t) => t.id === 't-1');
+  assert.equal('doneAt' in reopened, false);
+  assert.equal(mgr.tasks().tasks.find((t) => t.id === 't-1').status, 'doing', 'and the app reads it all back');
+});
+
+test('#5/N2 a field name that reaches the prototype is refused', () => {
+  const { root } = hiveWithHelper();
+  for (const key of ['__proto__', 'constructor', 'prototype']) {
+    const r = runHelper(root, ['set', 't-1', `${key}=x`]);
+    assert.equal(r.status, 1, `${key} refused`);
+    assert.match(r.stderr, /not a card field/);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(ledgerPath(root), 'utf8')).tasks.length, 5, 'nothing was written');
 });
 
 // ─── #4: say which config this is, and ask before changing it ───────────────

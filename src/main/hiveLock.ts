@@ -24,7 +24,7 @@
  *     property a real flock(2) would, cross-platform, with no native module.
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
-import { hostname as osHostname, uptime as osUptime } from 'node:os';
+import { hostname as osHostname } from 'node:os';
 import { join } from 'node:path';
 import type { HiveLockInfo } from '../shared/hiveLock';
 
@@ -100,30 +100,45 @@ export function readHiveLock(hiveRoot: string): HiveLockInfo | null {
   } catch { return null; }
 }
 
-/** t-2085 (#3): when did the process holding this pid actually start? A pid that started AFTER the
- *  lock was written cannot be the process that wrote it — that is pid REUSE, and unlike the
- *  heartbeat it is not a heuristic. Linux only, from /proc: it is where the incident's fix matters
- *  least (pids wrap slowly) but it is also the only place a start time is free, and the seam below
- *  is what lets the tests drive every OS's answer, including "no answer".
- *  USER_HZ is 100 on every Linux Node runs on; it is a kernel compile-time constant, and getting it
- *  wrong by a factor would only move an answer that is already compared with a 5 s margin. */
-export function processStartMs(pid: number): number | null {
+/** t-2085 (#3): when did the process holding this pid start, counted FROM BOOT? A pid whose process
+ *  started after the lock was written cannot be the process that wrote it — that is pid REUSE, and
+ *  unlike the heartbeat it is not a heuristic.
+ *
+ *  t-2085 M2 (Kelly): boot-relative ticks, and no clock anywhere in this comparison. My first cut
+ *  derived a WALL-CLOCK start (`Date.now() - uptime + ticks`) and compared it with the lock's
+ *  `startedAt`. A forward wall-clock step after the lock was written — NTP correcting a drifted or
+ *  RTC-less clock, a VM resuming, a human changing the time — shifts that derived start forward by
+ *  the whole step, and once the step passes the margin the LIVE holder is judged 'pid-reused' and
+ *  its hive is taken. Two instances writing one hive is the exact outcome the ten-minute heartbeat
+ *  is argued around, so the reuse rule must not be the thing that reintroduces it.
+ *
+ *  Linux only (/proc). Everywhere else this answers null, the lock carries no ticks to compare
+ *  against, and the heartbeat is the only same-host rule — which is what clears the incident's
+ *  recycled-pid lock on Windows, in at most ten minutes, with the banner's heartbeat age explaining
+ *  the wait. */
+export function processStartTicks(pid: number): number | null {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
     // Field 22 (1-based) counted AFTER the comm field, which may itself contain spaces or ')'.
     const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
     const ticks = Number(fields[19]);
-    if (!Number.isFinite(ticks)) return null;
-    const bootMs = Date.now() - osUptime() * 1000;
-    return bootMs + (ticks / 100) * 1000;
+    return Number.isFinite(ticks) ? ticks : null;
   } catch { return null; }
 }
 
-/** How much later than `startedAt` a process may have started and still be believed to be the
- *  holder. The lock is written within milliseconds of the process starting, but boot time is
- *  derived from `os.uptime()` (whole seconds on some kernels) so the two disagree by a second or
- *  two routinely. 5 s is far below any real reuse interval and far above that noise. */
-const PID_REUSE_MARGIN_MS = 5_000;
+/** This boot's identity. Two locks written in different boots cannot name the same process, and
+ *  boot-relative ticks are only comparable within one boot — so the id is what makes the comparison
+ *  legal, not decoration. Linux only, like the ticks; null elsewhere. */
+export function bootId(): string | null {
+  try { return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null; } catch { return null; }
+}
+
+/** How many more ticks after the lock's own recorded start a process may have begun and still be
+ *  believed to be the holder. USER_HZ is 100 on every Linux Node runs on, so this is 5 s. The margin
+ *  is not about clock noise any more (there is no clock in the comparison) but about the gap between
+ *  a process starting and the hive it opens being locked — which is a startup's worth of work, and
+ *  can be much more than milliseconds. It only ever makes this rule MORE conservative. */
+const PID_REUSE_MARGIN_TICKS = 500;
 
 /** Why this lock may be taken, or `null` if it may not. One function so the reason the caller
  *  reports and the decision it reports on cannot drift apart. */
@@ -131,17 +146,24 @@ function staleReason(
   info: HiveLockInfo,
   now: number,
   hostname: string,
-  startedMsOf: (pid: number) => number | null
+  startedTicksOf: (pid: number) => number | null,
+  thisBoot: string | null
 ): 'dead' | 'pid-reused' | 'stale-heartbeat' | null {
   if (info.hostname !== hostname) {
     const age = now - Date.parse(info.heartbeatAt);
     return !Number.isFinite(age) || age >= HIVE_LOCK_STALE_MS ? 'stale-heartbeat' : null;
   }
   if (!isAlive(info.pid)) return 'dead';
-  // Alive — but is it the same process? A pid that began after this lock did is somebody else's.
-  const started = startedMsOf(info.pid);
-  const wrote = Date.parse(info.startedAt);
-  if (started !== null && Number.isFinite(wrote) && started > wrote + PID_REUSE_MARGIN_MS) return 'pid-reused';
+  // Alive — but is it the same process? Both numbers below are counted from the same boot, so no
+  // clock can move them relative to each other (t-2085 M2). A lock from a DIFFERENT boot cannot be
+  // held by any live process at all — every process died with that boot — so its pid is somebody
+  // else's too. Both facts need the fields, and an old lock or a non-Linux host has neither: there
+  // the heartbeat below is the whole same-host rule, deliberately.
+  if (thisBoot !== null && info.bootId !== undefined && info.bootId !== thisBoot) return 'pid-reused';
+  const started = startedTicksOf(info.pid);
+  if (started !== null && typeof info.startedTicks === 'number'
+      && (thisBoot === null || info.bootId === undefined || info.bootId === thisBoot)
+      && started > info.startedTicks + PID_REUSE_MARGIN_TICKS) return 'pid-reused';
   // Same host, alive, and either the same process or an OS that cannot tell us: fall back to the
   // heartbeat. A holder that has not written one in ten minutes is not running this app's beat.
   const age = now - Date.parse(info.heartbeatAt);
@@ -167,9 +189,11 @@ export interface AcquireOpts {
   version: string;
   hostname?: string;
   now?: number;
-  /** t-2085 (#3) test seam: how to ask when a pid's process started. Production passes nothing and
-   *  gets `processStartMs` (Linux /proc, `null` everywhere else). */
-  startedMsOf?: (pid: number) => number | null;
+  /** t-2085 (#3) test seam: how to ask when a pid's process started, in ticks since boot.
+   *  Production passes nothing and gets `processStartTicks` (Linux /proc, `null` everywhere else). */
+  startedTicksOf?: (pid: number) => number | null;
+  /** t-2085 M2 test seam: this boot's id. Production passes nothing and gets `bootId()`. */
+  bootId?: string | null;
 }
 
 export type AcquireResult =
@@ -184,9 +208,16 @@ export function acquireHiveLock(hiveRoot: string, opts: AcquireOpts): AcquireRes
   const path = lockFilePath(hiveRoot);
   const now = opts.now ?? Date.now();
   const hostname = opts.hostname ?? osHostname();
+  // t-2085 M2: the two clock-free fields a later reclaim decision needs. Optional in the type and
+  // absent on every lock written before this version, which is exactly why the rule above falls
+  // back to the heartbeat when they are missing rather than guessing.
+  const myTicks = (opts.startedTicksOf ?? processStartTicks)(opts.pid);
+  const myBoot = opts.bootId !== undefined ? opts.bootId : bootId();
   const mine: HiveLockInfo = {
     pid: opts.pid, hostname, appIdentity: opts.appIdentity, isolated: opts.isolated,
-    version: opts.version, startedAt: new Date(now).toISOString(), heartbeatAt: new Date(now).toISOString()
+    version: opts.version, startedAt: new Date(now).toISOString(), heartbeatAt: new Date(now).toISOString(),
+    ...(myTicks !== null ? { startedTicks: myTicks } : {}),
+    ...(myBoot !== null ? { bootId: myBoot } : {})
   };
   mkdirSync(hiveRoot, { recursive: true });
   if (writeExclusive(path, mine)) return { ok: true, reclaimed: false };
@@ -196,7 +227,8 @@ export function acquireHiveLock(hiveRoot: string, opts: AcquireOpts): AcquireRes
   // t-2085 (#3): the reason now comes from the decision itself. It used to be re-derived from the
   // hostname afterwards, which could only ever say 'dead' for our own host — so a same-host
   // reclaim could not report WHY, and the two same-host reasons this card adds had nowhere to go.
-  const reason = staleReason(existing, now, hostname, opts.startedMsOf ?? processStartMs);
+  const reason = staleReason(existing, now, hostname, opts.startedTicksOf ?? processStartTicks,
+    opts.bootId !== undefined ? opts.bootId : bootId());
   if (!reason) return { ok: false, info: existing };
   overwrite(path, mine);
   return { ok: true, reclaimed: true, reason, previous: existing };

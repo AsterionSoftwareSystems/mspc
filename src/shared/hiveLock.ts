@@ -16,6 +16,12 @@ export interface HiveLockInfo {
   version: string;
   startedAt: string;
   heartbeatAt: string;
+  /** t-2085 M2: boot-relative facts about the holder, so a later reclaim decision needs no clock.
+   *  `startedTicks` is /proc field 22 for the holder's pid and `bootId` is this boot's id; both are
+   *  Linux-only and both are ABSENT on every lock written before 0.4.677, which is why the decision
+   *  falls back to the heartbeat when they are missing instead of guessing. */
+  startedTicks?: number;
+  bootId?: string;
 }
 
 /** What `hive.acquireLock()` / the `hive:lockStatus` IPC reports. `ok:true` covers both

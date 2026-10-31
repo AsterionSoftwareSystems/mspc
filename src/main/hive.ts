@@ -693,10 +693,38 @@ const TASKS_MAX_BYTES_DEFAULT = 32 * 1024 * 1024;
  *  Declared limit: a purely ASCII ledger re-encodes to itself, so this cannot see that — but
  *  neither can anything else, and nothing is lost. The UTF-16 variant (PowerShell's `>` and
  *  `Out-File`) doubles the whole file instead, which is what the size cap in #2 is for. */
+/** t-2085 K1 (Kelly, HIGH): PowerShell 5.1 re-encodes through the ANSI codepage, which on this
+ *  human's machine — and on every Western-European Windows — is **Windows-1252, not latin1**, and the
+ *  two differ exactly where it matters. Bytes 0x80-0x9F are C1 controls under latin1 but PRINTABLE
+ *  characters above U+00BF under cp1252: 0x83 -> U+0192 'ƒ', 0x97 -> U+2014 '—', 0x91 -> U+2018 '‘'.
+ *  The incident's own string proves which one ran: `ñ -> Ã± -> ÃƒÂ±` contains 'ƒ'.
+ *
+ *  Measured on THIS floor's real 118-card ledger, by modelling both classes over it:
+ *
+ *    cp1252 layer 1   latin1-only class: pairs 707, clean 651 -> DOES NOT TRIP
+ *    cp1252 layer 2   latin1-only class: pairs 920, clean 2703 -> does not trip (the images the
+ *                     class cannot see are counted as CLEAN, so they bury the ratio)
+ *    cp1252 L1/L2/L3  with these 27 images added: clean 0 every layer -> trips every layer
+ *    the clean ledger, and em-dash/ellipsis-heavy Spanish prose: pairs 0 under BOTH classes
+ *
+ *  So the shipped detector would have missed the state the human actually found (layer >= 2), on a
+ *  real ledger, and `usable()` would have accepted a damaged HEAD or last-good as a restore source.
+ *  These are the cp1252 images of 0x80-0x9F that land above U+00BF; the five undefined bytes
+ *  (0x81, 0x8D, 0x8F, 0x90, 0x9D) map to themselves, as .NET does, and are already in the range. */
+const CP1252_HIGH_IMAGES = '\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC'
+  + '\u2013\u2014\u2018\u2019\u201A\u201C\u201D\u201E\u2020\u2021\u2022\u2026\u2030'
+  + '\u2039\u203A\u20AC\u2122';
+/** A character a UTF-8 continuation byte can turn into under either decoding. */
+const MOJIBAKE_CONT = `[\\u0080-\\u00BF${CP1252_HIGH_IMAGES}]`;
+/** Exported as a STRING because the shipped ledger helper (TASKS_SHIM) builds its own copy from
+ *  this exact source: one detector, two runtimes, no table anyone can update by half. */
+export const MOJIBAKE_SEQ_SRC =
+  `[\\u00C2-\\u00DF]${MOJIBAKE_CONT}|[\\u00E0-\\u00EF]${MOJIBAKE_CONT}{2}|[\\u00F0-\\u00F4]${MOJIBAKE_CONT}{3}`;
+
 export function mojibakeStats(text: string): { pairs: number; clean: number } {
   let pairs = 0;
   let consumed = 0;
-  const seq = /[\u00C2-\u00DF][\u0080-\u00BF]|[\u00E0-\u00EF][\u0080-\u00BF]{2}|[\u00F0-\u00F4][\u0080-\u00BF]{3}/g;
+  const seq = new RegExp(MOJIBAKE_SEQ_SRC, 'g');
   for (let m = seq.exec(text); m !== null; m = seq.exec(text)) { pairs++; consumed += m[0].length; }
   let nonAscii = 0;
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 127) nonAscii++;
@@ -706,16 +734,18 @@ export function mojibakeStats(text: string): { pairs: number; clean: number } {
 /** How many re-encoded sequences a ledger may hold before the ratio is even consulted. A card
  *  quoting the incident carries tens; the incident's own first layer carried thousands (every
  *  accented character in 191 Spanish cards). 200 sits in the empty middle. */
+export const MOJIBAKE_FLOOR_DEFAULT = 200;
 function mojibakeFloor(): number {
   const raw = Number(process.env.CTH_TASKS_MOJIBAKE_FLOOR);
-  return Number.isFinite(raw) && raw > 0 ? raw : 200;
+  return Number.isFinite(raw) && raw > 0 ? raw : MOJIBAKE_FLOOR_DEFAULT;
 }
 /** How many times more re-encoded sequences than clean non-ASCII characters a ledger must hold
  *  before it is treated as damage. A re-encode leaves `clean` at essentially zero, so any ratio
  *  above 1 would do; 4 keeps a ledger that is half quotation out of the refusal. */
+export const MOJIBAKE_RATIO_DEFAULT = 4;
 function mojibakeRatio(): number {
   const raw = Number(process.env.CTH_TASKS_MOJIBAKE_RATIO);
-  return Number.isFinite(raw) && raw > 0 ? raw : 4;
+  return Number.isFinite(raw) && raw > 0 ? raw : MOJIBAKE_RATIO_DEFAULT;
 }
 /** t-2085 (#1): the decision, so the test and the reader see the same rule. */
 export function looksReEncoded(text: string, floor = mojibakeFloor(), ratio = mojibakeRatio()): boolean {
@@ -3372,9 +3402,16 @@ export class HiveManager {
     // Missing file = empty ledger, same as ever. A file that EXISTS but did not
     // parse goes through the corruption protocol (aside + git restore) instead
     // of being served as silently empty.
-    // t-2085 (#2): the cap rides the cached read as well. tasksShared is the renderer's 5 s poll,
-    // so it is the caller that made the freeze visible; without the cap here it would read the
-    // whole file itself and only then fall through to the guarded path below.
+    // t-2085 M1 (Kelly): a RE-ENCODED ledger parses perfectly, so the cached read served the
+    // DAMAGED board to the renderer's 5 s poll while the log said last-good was being served and
+    // writes were being refused. The human would have been looking at mojibake and reading a log
+    // that said otherwise. The cache may only answer for a ledger the guarded path has already
+    // scored and cleared, on this exact stamp; anything else goes through readTasksLedger, which is
+    // the one place that knows. Cost: one scored read per change of the file, then the cache again.
+    const stamp = fileStamp(p);
+    if (stamp !== this.lastMojibakeStamp || this.lastMojibakeTripped) return this.readTasksLedger(root).ledger;
+    // t-2085 (#2): the cap rides the cached read as well — it is this poll that made the freeze
+    // visible, and without the cap here it would read the whole file before reaching the guard.
     const cached = readJsonCached<Record<string, unknown> | null>(p, null, { maxBytes: tasksMaxBytes() });
     if (cached !== null) return cached;
     if (!existsSync(p)) return { tasks: [] };
@@ -3424,6 +3461,23 @@ export class HiveManager {
    *  Git-ignored on purpose: it would otherwise double every ledger commit. */
   private lastGoodLedgerPath(root: string): string { return join(root, 'tasks.json.last-good'); }
 
+  /** t-2085 L1 (Kelly): while a ledger is held, every `tasks()` and every 5 s poll was recomputing
+   *  the candidate — and when last-good cannot serve that is a `spawnSync git show` (8 s timeout) on
+   *  main, about fifteen call sites plus the poll. A small cousin of the freeze this card fixes.
+   *  Keyed on the LEDGER's stamp: while it is held nothing writes to it, and a human repair changes
+   *  the stamp and so re-asks. Only the three HELD branches use it. The pre-existing corrupt branch
+   *  keeps its direct call on purpose: that one MINTS an aside, which changes the set of candidates
+   *  while the ledger's stamp stays put — exactly the state a cache keyed on that stamp would get
+   *  wrong. */
+  private candidateCache: { stamp: string; value: { ledger: { tasks?: unknown }; from: 'last-good' | 'head' | 'aside'; source: string } | null } | null = null;
+  private restoreCandidateFor(root: string, p: string): { ledger: { tasks?: unknown }; from: 'last-good' | 'head' | 'aside'; source: string } | null {
+    const stamp = fileStamp(p);
+    if (this.candidateCache && this.candidateCache.stamp === stamp) return this.candidateCache.value;
+    const value = this.ledgerRestoreCandidate(root);
+    this.candidateCache = { stamp, value };
+    return value;
+  }
+
   private ledgerRestoreCandidate(root: string): { ledger: { tasks?: unknown }; from: 'last-good' | 'head' | 'aside'; source: string } | null {
     const usable = (text: string): { tasks?: unknown } | null => {
       try {
@@ -3436,15 +3490,6 @@ export class HiveManager {
         return looksReEncoded(text) ? null : l;
       } catch { return null; }
     };
-    // t-2085 (#1): last-good first, then HEAD. In the incident HEAD held the damage within one
-    // commit sweep, so a restore that starts at HEAD can hand the garbage straight back.
-    try {
-      const lg = this.lastGoodLedgerPath(root);
-      if (existsSync(lg)) {
-        const l = usable(readFileSync(lg, 'utf8'));
-        if (l) return { ledger: l, from: 'last-good', source: 'tasks.json.last-good' };
-      }
-    } catch { /* unreadable: HEAD and the asides are still there */ }
     try {
       const res = this.git(['show', 'HEAD:tasks.json'], root);
       if (res.ok) {
@@ -3452,6 +3497,21 @@ export class HiveManager {
         if (l) return { ledger: l, from: 'head', source: 'HEAD:tasks.json' };
       }
     } catch { /* HEAD cannot serve — it is EMPTY exactly when the sweep committed the disappearance */ }
+    // t-2085 K2 (Kelly, god's decision): last-good comes AFTER a HEAD that can still serve, not
+    // before it. My first cut preferred it always, and Kelly found the regression that buys: it is
+    // written by `writeTasks` alone, so once agents move their cards through the helper and god
+    // writes through his own tool, last-good is the board as of the last RENDERER edit — days old —
+    // while HEAD is at most one sweep old. Preferring it would serve, and on the next deliberate
+    // write PERSIST, an older board than HEAD holds: t-529's silent shrink by a new route.
+    // Ordering it second keeps the incident fixed, because a damaged HEAD now fails `usable` (K1),
+    // which is exactly the case last-good exists for.
+    try {
+      const lg = this.lastGoodLedgerPath(root);
+      if (existsSync(lg)) {
+        const l = usable(readFileSync(lg, 'utf8'));
+        if (l) return { ledger: l, from: 'last-good', source: 'tasks.json.last-good' };
+      }
+    } catch { /* unreadable: the asides are still there */ }
     let names: string[] = [];
     try { names = readdirSync(root).filter((f) => f.startsWith('tasks.json.corrupt-')).sort(); } catch { return null; }
     for (const name of names.reverse()) {
@@ -3543,7 +3603,7 @@ export class HiveManager {
     const max = tasksMaxBytes();
     if (size <= max) { this.lastOversizeStamp = null; return null; }
     const stamp = fileStamp(p);
-    const candidate = this.ledgerRestoreCandidate(root);
+    const candidate = this.restoreCandidateFor(root, p);
     if (stamp !== this.lastOversizeStamp) {
       this.lastOversizeStamp = stamp;
       this.appendLog({ kind: 'tasks-oversize', bytes: size, max, from: candidate ? candidate.from : null, source: candidate ? candidate.source : null });
@@ -3587,7 +3647,7 @@ export class HiveManager {
         this.lastMojibakeTripped = looksReEncoded(parsed.raw);
         if (this.lastMojibakeTripped) {
           const { pairs, clean } = mojibakeStats(parsed.raw);
-          const candidate = this.ledgerRestoreCandidate(root);
+          const candidate = this.restoreCandidateFor(root, p);
           this.appendLog({ kind: 'tasks-mojibake', pairs, clean, from: candidate ? candidate.from : null, source: candidate ? candidate.source : null });
         }
       }
@@ -3596,7 +3656,7 @@ export class HiveManager {
         // floor sees is the last one that was written by this app. Writes are refused, because a
         // merge would carry the re-encoded strings of 191 other cards into the next good copy —
         // which is exactly how the incident's damage survived every normal write.
-        const candidate = this.ledgerRestoreCandidate(root);
+        const candidate = this.restoreCandidateFor(root, p);
         return { ledger: candidate ? candidate.ledger : { tasks: [] }, corrupt: true, held: 'mojibake' };
       }
       return { ledger: parsed.ledger, corrupt: false };
@@ -3605,7 +3665,7 @@ export class HiveManager {
       // Unreadable for a reason that will not pass: too long to hold, out of memory, EACCES, EIO.
       // Serve what we have and hold writes, loudly and under its own name — a retry loop on this
       // is the forever-loop the incident actually ran.
-      const candidate = this.ledgerRestoreCandidate(root);
+      const candidate = this.restoreCandidateFor(root, p);
       this.appendLog({ kind: 'tasks-unreadable', reason: parsed.unreadable, from: candidate ? candidate.from : null, source: candidate ? candidate.source : null });
       return { ledger: candidate ? candidate.ledger : { tasks: [] }, corrupt: true, held: 'unreadable' };
     }
@@ -3746,12 +3806,15 @@ export class HiveManager {
     // for every path that can finish a card.
     merged = stampDoneAt(base.ledger?.tasks, merged, new Date().toISOString());
     this.atomicWriteJson(path, { tasks: merged }, { mode: 0o600 }); // t-529: was writeJson — a crash mid-write truncated the ledger
+    invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     // t-2085 (#1): the same bytes, beside it, as the copy a damaged ledger is served from. Written
     // from the merged object we just wrote — never copied from the file, so no other writer's
     // encoding can reach it. Best-effort: a hive that cannot take this copy must still take the
     // write, exactly as it did before this card.
+    // AFTER invalidateJsonCache on purpose: t-514 F2's pin requires the ledger write and the cache
+    // drop to be adjacent, and that pin is worth more than the two lines of distance. Nothing reads
+    // this copy in between — it is a side copy for a later restore, not part of the write.
     try { this.atomicWriteJson(this.lastGoodLedgerPath(root), { tasks: merged }, { mode: 0o600 }); } catch { /* the ledger itself is written */ }
-    invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
     this.reportFreshAfterCorruption(root, !(Array.isArray(base.ledger?.tasks) && base.ledger.tasks.length > 0));
     this.commit(`hive: tasks (${merged.length})`, { expedite: true }); // the tasks restore reads HEAD: keep it fresh
@@ -5771,10 +5834,7 @@ write there become searchable by every agent. You don't run \`mine\` yourself.
   gateá con \`heavy\` (que los incluye y da 0 fail).
 `;
 
-// ─── cth-hook shim (written to <hive>/bin/cth-hook.cjs) ──────────────────────
-// A minimal pipe: read the hook payload on stdin, tag it with this agent's id,
-// forward it to the hive's UDS, and relay the response back to `claude`. All the
-// real logic lives in the main process (HookServer). Never blocks a stop on error.
+// ─── the ledger helper (written to <hive>/bin/hive-tasks.cjs) ────────────────
 const TASKS_SHIM = `#!/usr/bin/env node
 'use strict';
 /**
@@ -5798,6 +5858,10 @@ const TASKS_SHIM = `#!/usr/bin/env node
  * indent, no trailing newline, mode 0600), touches ONE card, and verifies the
  * result parses before it replaces anything.
  *
+ * It also refuses a ledger that looks re-encoded (the app is already holding one, and telling the
+ * agent its card moved would be a lie), keeps tasks.json.last-good current, and applies the app's
+ * own doneAt rules to the card it touches.
+ *
  * Usage:
  *   hive-tasks.cjs get <id>
  *   hive-tasks.cjs set <id> status=doing [notes="..." ...]   (values: JSON if they parse, else text)
@@ -5814,6 +5878,29 @@ const MAX_BYTES = (function () {
   const raw = Number(process.env.CTH_TASKS_MAX_BYTES);
   return Number.isFinite(raw) && raw > 0 ? raw : 32 * 1024 * 1024;
 }());
+/* t-2085 L2 (Kelly): the app REFUSES writes on a re-encoded ledger, and this helper was happily
+ * rewriting the damaged bytes and reporting ok -- so the agent was told its card had moved while
+ * the app was holding. The three values below are interpolated from hive.ts's own constants, so
+ * there is ONE detector with two runtimes rather than a second table to keep in step. */
+const MOJI_SEQ_SRC = ${JSON.stringify(MOJIBAKE_SEQ_SRC)};
+const MOJI_FLOOR = (function () {
+  const raw = Number(process.env.CTH_TASKS_MOJIBAKE_FLOOR);
+  return Number.isFinite(raw) && raw > 0 ? raw : ${MOJIBAKE_FLOOR_DEFAULT};
+}());
+const MOJI_RATIO = (function () {
+  const raw = Number(process.env.CTH_TASKS_MOJIBAKE_RATIO);
+  return Number.isFinite(raw) && raw > 0 ? raw : ${MOJIBAKE_RATIO_DEFAULT};
+}());
+function looksReEncoded(text) {
+  const seq = new RegExp(MOJI_SEQ_SRC, 'g');
+  let pairs = 0;
+  let consumed = 0;
+  for (let m = seq.exec(text); m !== null; m = seq.exec(text)) { pairs++; consumed += m[0].length; }
+  let nonAscii = 0;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 127) nonAscii++;
+  const clean = Math.max(0, nonAscii - consumed);
+  return pairs >= MOJI_FLOOR && pairs > clean * MOJI_RATIO;
+}
 
 function die(code, msg) {
   process.stderr.write('hive-tasks: ' + msg + '\\n');
@@ -5836,8 +5923,10 @@ function stamp() {
   } catch (e) { return 'missing'; }
 }
 
-/** Read the ledger, refusing the two states in which a write would make things worse. */
-function read() {
+/** Read the ledger, refusing the states in which a WRITE would make things worse. A read is never
+ *  refused -- an agent asking what its card says should get an answer even when the file is damaged
+ *  -- but it is told, on stderr, what it is looking at. */
+function read(forWrite) {
   let st;
   try { st = fs.statSync(LEDGER); } catch (e) { die(3, 'no ledger at ' + LEDGER); }
   if (st.size > MAX_BYTES) {
@@ -5849,6 +5938,13 @@ function read() {
   let ledger;
   try { ledger = JSON.parse(text); } catch (e) { die(3, 'the ledger does not parse (' + e.message + '). Leave it alone: the app restores it.'); }
   if (!ledger || typeof ledger !== 'object' || !Array.isArray(ledger.tasks)) die(3, 'that file is not a task ledger (no "tasks" array).');
+  if (looksReEncoded(text)) {
+    if (forWrite) {
+      note({ refused: 'mojibake' });
+      die(3, 'the ledger looks re-encoded (mojibake): some writer rewrote it in the wrong encoding. The app is already refusing writes on it. Do not edit it, report it.');
+    }
+    process.stderr.write('hive-tasks: WARNING this ledger looks re-encoded (mojibake); what follows may be damaged, and the app is refusing writes on it. Report it.\\n');
+  }
   return ledger;
 }
 
@@ -5879,6 +5975,17 @@ function write(ledger) {
     try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* nothing to clean */ }
     die(5, 'could not replace the ledger: ' + e.message);
   }
+  /* t-2085 K2 (Kelly): keep tasks.json.last-good current. It used to be written by the app's own
+   * writeTasks alone, so once agents move their cards through here it would age into "the board as
+   * of the last renderer edit" -- days old -- and a restore from it would silently undo every card
+   * that moved in between. read() has already refused an oversize, unparseable or re-encoded
+   * ledger, so what we just wrote is a board worth keeping. Best-effort: the ledger is what
+   * matters. Same temp+rename, same mode. */
+  try {
+    const lgTmp = LEDGER + '.last-good.tmp-' + process.pid;
+    fs.writeFileSync(lgTmp, text, { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(lgTmp, LEDGER + '.last-good');
+  } catch (e) { /* the ledger is written; the copy is a convenience */ }
 }
 
 function parseValue(raw) {
@@ -5889,7 +5996,7 @@ function main(argv) {
   const cmd = argv[0];
   if (cmd === 'list') {
     const want = argv[1];
-    for (const t of read().tasks) {
+    for (const t of read(false).tasks) {
       if (want && t.status !== want) continue;
       process.stdout.write([t.id, t.status, t.assignee || '-', String(t.title || '').slice(0, 60)].join('\\t') + '\\n');
     }
@@ -5897,7 +6004,7 @@ function main(argv) {
   }
   if (cmd === 'get') {
     if (!argv[1]) die(1, 'get <id>');
-    const card = read().tasks.find((t) => t && t.id === argv[1]);
+    const card = read(false).tasks.find((t) => t && t.id === argv[1]);
     if (!card) die(4, 'no card ' + argv[1]);
     process.stdout.write(JSON.stringify(card, null, 2) + '\\n');
     return 0;
@@ -5912,6 +6019,8 @@ function main(argv) {
     if (at <= 0) die(1, 'not a field=value: ' + pair);
     const key = pair.slice(0, at);
     if (key === 'id') die(1, 'the id is not editable; it is how the card is found.');
+    /* N2 (Kelly): harmless here, but a one-line refusal is cheaper than reasoning about it. */
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') die(1, 'not a card field: ' + key);
     fields[key] = parseValue(pair.slice(at + 1));
   }
   // Another writer (the app, another agent) can land between the read and the rename.
@@ -5919,11 +6028,22 @@ function main(argv) {
   // are what this call means, not the 190 cards that came along with them.
   for (let attempt = 1; attempt <= 3; attempt++) {
     const before = stamp();
-    const ledger = read();
+    const ledger = read(true);
     const card = ledger.tasks.find((t) => t && t.id === id);
     if (!card) die(4, 'no card ' + id);
+    const wasDone = card.status === 'done';
     for (const key of Object.keys(fields)) card[key] = fields[key];
     if (fields.updatedAt === undefined) card.updatedAt = new Date().toISOString();
+    /* t-2085 L2 (Kelly): the same two rules the app applies (stampDoneAt, t-2006), because this is
+     * now the mandated path for a status change -- without them doneAt would simply stop being
+     * recorded, and archiving would fall back to the max(updatedAt, createdAt) clock t-2006 exists
+     * to replace. Stamp on the TRANSITION into done (never clobber an existing one), drop it when
+     * a card leaves done. */
+    if (card.status === 'done') {
+      if (!wasDone && card.doneAt === undefined) card.doneAt = new Date().toISOString();
+    } else if ('doneAt' in card) {
+      delete card.doneAt;
+    }
     if (stamp() !== before) continue;
     write(ledger);
     note({ card: id, fields: Object.keys(fields), attempt: attempt });
@@ -5936,6 +6056,10 @@ function main(argv) {
 main(process.argv.slice(2));
 `;
 
+// ─── cth-hook shim (written to <hive>/bin/cth-hook.cjs) ──────────────────────
+// A minimal pipe: read the hook payload on stdin, tag it with this agent's id,
+// forward it to the hive's UDS, and relay the response back to `claude`. All the
+// real logic lives in the main process (HookServer). Never blocks a stop on error.
 const HOOK_SHIM = `#!/usr/bin/env node
 'use strict';
 const net = require('net');
