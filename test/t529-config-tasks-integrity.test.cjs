@@ -45,6 +45,13 @@ function inConfigDir(fn) {
   }
 }
 
+/** t-2085 (#1): the ledger now also keeps `tasks.json.last-good`, written by the app's own writer
+ *  and PREFERRED over HEAD and the asides (a git sweep can commit the damage into HEAD; that copy
+ *  cannot be reached by another writer's serializer). Every case in this file is about HEAD and the
+ *  asides, so each one drops that newer copy first and keeps staging exactly the state it was
+ *  written for. last-good has its own coverage in t2085-ledger-hardening.test.cjs. */
+const dropLastGood = (root) => fs.rmSync(path.join(root, 'tasks.json.last-good'), { force: true });
+
 test('W1: writeConfig lands atomically and leaves no tmp behind', () => {
   inConfigDir((dir, p) => {
     CONFIG.writeConfig({ analyticsEnabled: false });
@@ -151,6 +158,7 @@ test('W2: missing tasks.json is an empty ledger, and NOT treated as corruption',
 test('W2: corrupt tasks.json is moved aside and restored from git HEAD', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-good', 'the surviving card')]); // seeds hive, writes, commits to HEAD
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   assert.ok(JSON.parse(fs.readFileSync(p, 'utf8')).tasks.length === 1, 'fixture sane');
   fs.writeFileSync(p, '{"tasks":[{"id":"t-good","tit', 'utf8'); // the truncation a crash leaves
@@ -242,6 +250,7 @@ test('W2 (review B1): tasksShared as the FIRST reader of a corrupt ledger serves
   // empty fallback) passed every earlier test; this one exists to catch it.
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-first', 'survives')]);
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   fs.writeFileSync(p, '{"tasks":[{"id":"t-first"', 'utf8');
   const shared = mgr.tasksShared(); // FIRST reader — no tasks() call before it

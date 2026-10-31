@@ -50,6 +50,13 @@ function makeHive() {
 const withWriter = (fn) => { HIVE.__setTasksReadRetryHook(fn); };
 const noWriter = () => { HIVE.__setTasksReadRetryHook(null); };
 
+/** t-2085 (#1): the ledger now also keeps `tasks.json.last-good`, written by the app's own writer
+ *  and PREFERRED over HEAD and the asides (a git sweep can commit the damage into HEAD; that copy
+ *  cannot be reached by another writer's serializer). Every case in this file is about HEAD and the
+ *  asides, so each one drops that newer copy first and keeps staging exactly the state it was
+ *  written for. last-good has its own coverage in t2085-ledger-hardening.test.cjs. */
+const dropLastGood = (root) => fs.rmSync(path.join(root, 'tasks.json.last-good'), { force: true });
+
 test('t-761 (a): a reader that catches a half-written ledger waits for it instead of quarantining it', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-keep', 'written before the race')]);
@@ -101,6 +108,7 @@ test('t-761 (a) negative control: the pre-t-761 read destroys the ledger the wri
 test('t-761 (a): a genuinely corrupt ledger that nobody is writing is still quarantined', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-good', 'the surviving card')]);
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   fs.writeFileSync(p, '{"tasks":[{"id":"t-good","tit', 'utf8'); // stable garbage, no writer behind it
   const ledger = mgr.tasks();
@@ -113,6 +121,7 @@ test('t-761 (a): a genuinely corrupt ledger that nobody is writing is still quar
 test('t-761 (b): when HEAD cannot serve, the newest VALID aside is restored', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-a', 'first')]);
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   const real = fs.readFileSync(p, 'utf8');
   // HEAD holds an EMPTY tasks.json: exactly what the sweep leaves after committing the disappearance.
@@ -133,6 +142,7 @@ test('t-761 (b): when HEAD cannot serve, the newest VALID aside is restored', ()
 test('t-761 (b): an aside that does not parse is skipped for an older one that does', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-a', 'first')]);
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   const real = fs.readFileSync(p, 'utf8');
   fs.writeFileSync(p, '', 'utf8');
@@ -163,6 +173,7 @@ test('t-761 (b) negative control: without the aside fallback the floor is left w
 test('t-761 R1/H1: an ABSENT ledger with a valid aside is recovered, not served as an empty board', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-saved', 'the card that must come back')]);
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   const real = fs.readFileSync(p, 'utf8');
   // The incident state exactly: the ledger was renamed away and nothing put it back, and HEAD is
@@ -239,6 +250,7 @@ test('t-761 R3: the write after a corruption is based on what the read RECOVERED
   const { mgr, root } = makeHive();
   const rich = { ...card('t-keep', 'has fields nobody else models'), result: 'posted to slack', repo: 'msp-company' };
   mgr.writeTasks([rich]);
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].result, 'posted to slack', 'fixture sane');
   fs.writeFileSync(p, '{"tasks":[{"id":"t-keep", "tit', 'utf8');
@@ -346,6 +358,7 @@ test('t-761 R1/M1: a ledger that REAPPEARS after the add is still checked in the
 test('t-761 R2/H2b: a paused writer keeps its work even when a fallback IS available', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-old', 'the ledger before')]);      // this one ends up in HEAD: a real candidate
+  dropLastGood(root);
   const p = path.join(root, 'tasks.json');
   // A writer opened the path and stalled mid-write. A fallback exists, which is exactly the case the
   // first cut still handled by renaming the path away and writing the candidate over it.

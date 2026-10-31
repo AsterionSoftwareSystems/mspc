@@ -635,10 +635,16 @@ export function readTailLines(p: string, n: number, firstWindow = 256 * 1024): s
  *  (HiveManager.tasks()). A write through this class drops the entry; any other
  *  writer (an agent editing the file) changes the stamp. */
 const jsonCache = new Map<string, { key: string; value: unknown }>();
-export function readJsonCached<T>(p: string, fallback: T): T {
+export function readJsonCached<T>(p: string, fallback: T, opts?: { maxBytes?: number }): T {
   let key: string;
   try {
     const st = statSync(p);
+    // t-2085 (#2, the t-2084 freeze): a cap is checked on the STAT, before any read. The 1.17 GB
+    // ledger of that incident was read in full on every call — 4-11 s each, synchronously on main,
+    // past V8's maximum string length and so never even cached. The fallback here is the caller's
+    // "I could not read it"; deciding what to serve instead, and saying so in the log, belongs to
+    // readTasksLedger, which is the one place that knows about last-good copies.
+    if (opts && typeof opts.maxBytes === 'number' && st.size > opts.maxBytes) { jsonCache.delete(p); return fallback; }
     key = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
   } catch { jsonCache.delete(p); return fallback; }
   const hit = jsonCache.get(p);
@@ -657,6 +663,69 @@ export function invalidateJsonCache(p: string): void { jsonCache.delete(p); }
  *  and how long between tries. Only the failure path pays this. The env seam exists so the test
  *  that reproduces the real race can keep its margins wide without making the suite slow. */
 const TASKS_READ_ATTEMPTS = 3;
+/** t-2085 (#2): the size a tasks.json has to exceed before it is not read at all. 32 MB is ~46x
+ *  the real ledger of the 2026-10-29 incident (688 KB, 191 cards) and ~15x the largest floor we
+ *  have run, so it is not a budget anyone grows into by working; it is the line past which the
+ *  file is evidence of a broken writer rather than a board. Above it the read is REFUSED (no
+ *  readFileSync at all) and last-good is served in memory with writes held — the same shape as the
+ *  corruption branch, which the floor already knows how to live through.
+ *  The env seam is for the tests: staging the real condition otherwise means minting tens of MB of
+ *  JSON per case, and what is under test is the decision, not V8's string limit. */
+const TASKS_MAX_BYTES_DEFAULT = 32 * 1024 * 1024;
+
+/** t-2085 (#1): does this text look like it has been re-encoded — UTF-8 bytes read as a single-byte
+ *  codepage and written back out as UTF-8? That is the 2026-10-29 incident: 'ñ' became 'Ã±', then
+ *  'ÃƒÂ±', once per edit, and because every layer is still valid UTF-8 and valid JSON, the app
+ *  parsed it, served it and committed it without a word.
+ *
+ *  `pairs` counts the sequences that give it away: a character in the latin1 range that a UTF-8
+ *  decoder would read as a LEAD byte, followed by exactly as many characters in the continuation
+ *  range as that lead announces. Spanish, Arabic or Chinese prose does not produce those — a real
+ *  'ñ' is never followed by a C1 control character.
+ *
+ *  `clean` is the counterweight, and it is what makes this safe to act on. A card that QUOTES
+ *  mojibake (every card about this incident does, including the ones that fixed it) adds a handful
+ *  of pairs while the file still holds hundreds of real accented characters. A re-encoded FILE has
+ *  almost no clean ones left, because the layer consumed all of them. So the decision is a ratio,
+ *  not a count: a high `pairs` with a healthy `clean` is documentation, and a high `pairs` with
+ *  `clean` near zero is damage.
+ *
+ *  Declared limit: a purely ASCII ledger re-encodes to itself, so this cannot see that — but
+ *  neither can anything else, and nothing is lost. The UTF-16 variant (PowerShell's `>` and
+ *  `Out-File`) doubles the whole file instead, which is what the size cap in #2 is for. */
+export function mojibakeStats(text: string): { pairs: number; clean: number } {
+  let pairs = 0;
+  let consumed = 0;
+  const seq = /[\u00C2-\u00DF][\u0080-\u00BF]|[\u00E0-\u00EF][\u0080-\u00BF]{2}|[\u00F0-\u00F4][\u0080-\u00BF]{3}/g;
+  for (let m = seq.exec(text); m !== null; m = seq.exec(text)) { pairs++; consumed += m[0].length; }
+  let nonAscii = 0;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 127) nonAscii++;
+  return { pairs, clean: Math.max(0, nonAscii - consumed) };
+}
+
+/** How many re-encoded sequences a ledger may hold before the ratio is even consulted. A card
+ *  quoting the incident carries tens; the incident's own first layer carried thousands (every
+ *  accented character in 191 Spanish cards). 200 sits in the empty middle. */
+function mojibakeFloor(): number {
+  const raw = Number(process.env.CTH_TASKS_MOJIBAKE_FLOOR);
+  return Number.isFinite(raw) && raw > 0 ? raw : 200;
+}
+/** How many times more re-encoded sequences than clean non-ASCII characters a ledger must hold
+ *  before it is treated as damage. A re-encode leaves `clean` at essentially zero, so any ratio
+ *  above 1 would do; 4 keeps a ledger that is half quotation out of the refusal. */
+function mojibakeRatio(): number {
+  const raw = Number(process.env.CTH_TASKS_MOJIBAKE_RATIO);
+  return Number.isFinite(raw) && raw > 0 ? raw : 4;
+}
+/** t-2085 (#1): the decision, so the test and the reader see the same rule. */
+export function looksReEncoded(text: string, floor = mojibakeFloor(), ratio = mojibakeRatio()): boolean {
+  const { pairs, clean } = mojibakeStats(text);
+  return pairs >= floor && pairs > clean * ratio;
+}
+export function tasksMaxBytes(): number {
+  const raw = Number(process.env.CTH_TASKS_MAX_BYTES);
+  return Number.isFinite(raw) && raw > 0 ? raw : TASKS_MAX_BYTES_DEFAULT;
+}
 /** t-761 test seam. The behaviour under test is a RACE between a reader and a writer in another
  *  process, and a test that stages it with real timers is a test that fails when the suite is busy —
  *  measured: both real-time versions of these tests went red once the file ran alongside others. The
@@ -1182,6 +1251,14 @@ export class HiveManager {
     return root ? join(root, 'bin', 'hive-proxy.cjs') : null;
   }
 
+  /** t-2085 (#5): the ledger editor agents are told to use instead of their own serializer.
+   *  Refreshed on every bootstrap like every other shim, so it tracks the format writeTasks
+   *  writes. */
+  tasksHelperPath(): string | null {
+    const root = this.root();
+    return root ? join(root, 'bin', 'hive-tasks.cjs') : null;
+  }
+
   /**
    * The BUNDLED-NODE launcher: `<root>/bin/hive-node` (POSIX) / `hive-node.cmd`
    * (Windows). Every `.cjs` shim in the hive is executed through it.
@@ -1460,7 +1537,8 @@ export class HiveManager {
     const want = [
       'fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*',
       'log.jsonl', 'log.jsonl.*', 'owner.lock', 'agents/*/.codex/', 'agents/*/.kimi-code/',
-      'closing-time.json', 'closing-time.json.tmp', '.DS_Store', '*.tmp-*', '*.tmp'
+      'closing-time.json', 'closing-time.json.tmp', '.DS_Store', '*.tmp-*', '*.tmp',
+      'tasks.json.last-good'  // t-2085 (#1): a copy of the ledger; committing it doubles every ledger commit
     ];
     let lines: string[] = [];
     if (existsSync(gitignore)) { try { lines = readFileSync(gitignore, 'utf8').split('\n'); } catch { lines = []; } }
@@ -1473,6 +1551,10 @@ export class HiveManager {
     writeFileSync(this.shimPath()!, HOOK_SHIM, 'utf8');
     // The proxy-bridge sidecar for hookless CLIs (qwen). Same refresh policy.
     writeFileSync(this.proxyShimPath()!, PROXY_BRIDGE_SHIM, 'utf8');
+    // t-2085 (#5): the ledger editor. The protocol asks every agent to keep its card current, so
+    // until this existed each of them did it with whatever its runtime had in reach — which is how
+    // a PowerShell 5.1 re-encode grew the 2026-10-29 ledger to 1.17 GB one edit at a time.
+    writeFileSync(this.tasksHelperPath()!, TASKS_SHIM, 'utf8');
     // The bundled-node launcher every shim above is invoked through — MUST be
     // written before any hook installer runs (they probe for it).
     this.writeNodeLauncher();
@@ -2601,6 +2683,10 @@ export class HiveManager {
       // watchdog in (B) has to fire, it does not replace it.
       '5. A CHECKPOINT IS NOT A STOPPING POINT. If your card is still in `doing` and the work is not finished, keep going in this same turn — do not end the turn to ask whether to continue. End it early only when you are genuinely blocked on a human decision or on another agent, and when you are, say so in your outbox (to god) and move the card to `blocked` rather than going quiet on an open card.',
       `6. ${CROSS_TEAM_VIA_GOD}`,
+      // t-2085 (#5): the cause of the 2026-10-29 incident was not a bad agent, it was that we told
+      // every agent to edit the ledger and never said with what. Baked absolute path, no shell
+      // variable — see the 🪟 note on injectedPrompt.
+      `7. The task ledger ${inRoot('tasks.json')} is edited ONLY through ${this.nodeCommand()} "${inRoot('bin', 'hive-tasks.cjs')}" set <cardId> status=doing (also \`get <cardId>\` and \`list [status]\`). Never write that file with your own tools: every writer that rewrites the whole file brings its own encoding and serializer, and those pile up — on 2026-10-29 a PowerShell 5.1 re-encode grew a 670 KB ledger to 1.17 GB in sixteen hours of ordinary status edits and froze the app, because mojibake is still valid JSON and nothing noticed. 🪟 Windows PowerShell 5.1 does NOT write UTF-8: never use Set-Content, Out-File or > on any hive JSON (even -Encoding utf8 adds a BOM, which the app reads as corruption). If you ever must write one by hand, use [IO.File]::WriteAllText(path, text) on Windows, or your language's explicit UTF-8 writer elsewhere.`,
       guardrailsLine,
       planLine,
       memoryLine,
@@ -3286,7 +3372,10 @@ export class HiveManager {
     // Missing file = empty ledger, same as ever. A file that EXISTS but did not
     // parse goes through the corruption protocol (aside + git restore) instead
     // of being served as silently empty.
-    const cached = readJsonCached<Record<string, unknown> | null>(p, null);
+    // t-2085 (#2): the cap rides the cached read as well. tasksShared is the renderer's 5 s poll,
+    // so it is the caller that made the freeze visible; without the cap here it would read the
+    // whole file itself and only then fall through to the guarded path below.
+    const cached = readJsonCached<Record<string, unknown> | null>(p, null, { maxBytes: tasksMaxBytes() });
     if (cached !== null) return cached;
     if (!existsSync(p)) return { tasks: [] };
     return this.readTasksLedger(root).ledger;
@@ -3328,13 +3417,34 @@ export class HiveManager {
    *  every caller now asks this FIRST and only then decides.
    *  Declared limit: an aside is a ledger from an earlier moment. Older-but-real beats empty, and
    *  which one it was is logged (`from`/`source`) so nobody has to guess afterwards. */
-  private ledgerRestoreCandidate(root: string): { ledger: { tasks?: unknown }; from: 'head' | 'aside'; source: string } | null {
+  /** t-2085 (#1): the copy this app wrote last, beside the ledger. HEAD is not enough on its own —
+   *  hiveCommitter commits `add -A`, so a sweep carries a re-encoded or oversize ledger INTO HEAD
+   *  and the only "good" copy becomes the damaged one. This file is only ever written from the
+   *  object writeTasks just merged, so it cannot be poisoned by another writer's serializer.
+   *  Git-ignored on purpose: it would otherwise double every ledger commit. */
+  private lastGoodLedgerPath(root: string): string { return join(root, 'tasks.json.last-good'); }
+
+  private ledgerRestoreCandidate(root: string): { ledger: { tasks?: unknown }; from: 'last-good' | 'head' | 'aside'; source: string } | null {
     const usable = (text: string): { tasks?: unknown } | null => {
       try {
         const l = JSON.parse(text) as { tasks?: unknown };
-        return l && typeof l === 'object' && Array.isArray(l.tasks) ? l : null;
+        if (!l || typeof l !== 'object' || !Array.isArray(l.tasks)) return null;
+        // t-2085 (#1): parsing is not enough any more. A re-encoded ledger parses, and the git
+        // sweep commits it, so HEAD and the asides can each hold damage — restoring from one of
+        // those is how a single bad writer becomes permanent. A candidate has to be a board AND
+        // undamaged.
+        return looksReEncoded(text) ? null : l;
       } catch { return null; }
     };
+    // t-2085 (#1): last-good first, then HEAD. In the incident HEAD held the damage within one
+    // commit sweep, so a restore that starts at HEAD can hand the garbage straight back.
+    try {
+      const lg = this.lastGoodLedgerPath(root);
+      if (existsSync(lg)) {
+        const l = usable(readFileSync(lg, 'utf8'));
+        if (l) return { ledger: l, from: 'last-good', source: 'tasks.json.last-good' };
+      }
+    } catch { /* unreadable: HEAD and the asides are still there */ }
     try {
       const res = this.git(['show', 'HEAD:tasks.json'], root);
       if (res.ok) {
@@ -3380,7 +3490,7 @@ export class HiveManager {
    *  window, which is why the caller holds the path instead of giving it up. `attempts` and the sleep are
    *  small on purpose: this runs only on the failure path, and 3 x 20 ms is far longer than the
    *  window a single write leaves, while still invisible to the 5 s poll that calls it. */
-  private parseTasksLedger(p: string): { ok: true; ledger: { tasks?: unknown } } | { ok: false; moving: boolean; attempts: number; raw: string } {
+  private parseTasksLedger(p: string): { ok: true; ledger: { tasks?: unknown }; raw: string } | { ok: false; moving: boolean; unreadable?: string; attempts: number; raw: string } {
     // "Moving" is decided on the BYTES, not on the stamp. A stamp comparison looks right and is the
     // first thing one writes, but mtimeMs has millisecond granularity and a writer rewriting the same
     // path with a similar length inside one millisecond leaves ino:size:mtime unchanged — my own churn
@@ -3394,9 +3504,19 @@ export class HiveManager {
       let raw: string;
       try {
         raw = readFileSync(p, 'utf8');
-      } catch { return { ok: false, moving: true, attempts: attempt, raw: '' }; }  // vanished mid-read: never corruption
+      } catch (e) {
+        // t-2085 (#2, Jim's separate note): the old code read EVERY read error as "the file moved
+        // under us", which logged the 1.17 GB ledger as `tasks-read-transient` — "someone is
+        // writing" — for ever, so the one line the log did carry pointed away from the fault.
+        // Only ENOENT is a vanished file. ERR_STRING_TOO_LONG and ENOMEM are the file being too
+        // big to hold, EACCES/EIO are the file being unreadable, and none of those is transient or
+        // gets better by retrying: they are reported as themselves and held, not retried.
+        const code = (e as { code?: string } | null)?.code;
+        if (code === 'ENOENT') return { ok: false, moving: true, attempts: attempt, raw: '' };
+        return { ok: false, moving: false, unreadable: code ?? (e instanceof Error ? e.message : String(e)), attempts: attempt, raw: '' };
+      }
       try {
-        return { ok: true, ledger: JSON.parse(raw) as { tasks?: unknown } };
+        return { ok: true, ledger: JSON.parse(raw) as { tasks?: unknown }, raw };
       } catch { /* try again below, or give up and let the caller run the corruption protocol */ }
       if (previous !== null && raw !== previous) moved = true;
       previous = raw;
@@ -3406,6 +3526,29 @@ export class HiveManager {
       }
     }
     return { ok: false, moving: moved, attempts: TASKS_READ_ATTEMPTS, raw: previous ?? '' };
+  }
+
+  /** t-2085 (#2): is this ledger past the cap, and if so what do we serve instead? Returns the
+   *  ledger to serve in memory (never null when it answers), or `null` when the file is of a sane
+   *  size and should be read normally.
+   *
+   *  The log line is deduplicated on the file's stamp, not on a timer: `tasks()` is called from
+   *  about fifteen places and the renderer polls every 5 s, so one line per tick would bury the
+   *  log it belongs to. One line per DISTINCT oversize file is what a human needs — and a writer
+   *  that keeps growing the file changes the stamp, so growth is still reported. */
+  private lastOversizeStamp: string | null = null;
+  private ledgerOversize(root: string, p: string): { tasks?: unknown } | null {
+    let size: number;
+    try { size = statSync(p).size; } catch { return null; }  // a stat that fails is the read's problem, not the cap's
+    const max = tasksMaxBytes();
+    if (size <= max) { this.lastOversizeStamp = null; return null; }
+    const stamp = fileStamp(p);
+    const candidate = this.ledgerRestoreCandidate(root);
+    if (stamp !== this.lastOversizeStamp) {
+      this.lastOversizeStamp = stamp;
+      this.appendLog({ kind: 'tasks-oversize', bytes: size, max, from: candidate ? candidate.from : null, source: candidate ? candidate.source : null });
+    }
+    return candidate ? candidate.ledger : { tasks: [] };
   }
 
   /** t-761: are the live bytes already safe in an aside? Only then may a write take the path. */
@@ -3418,14 +3561,54 @@ export class HiveManager {
     } catch { return false; }
   }
 
-  private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean; tripped?: boolean } {
+  private lastMojibakeStamp: string | null = null;
+  private lastMojibakeTripped = false;
+  private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean; tripped?: boolean; held?: 'oversize' | 'unreadable' | 'mojibake' } {
     const p = join(root, 'tasks.json');
     if (!existsSync(p)) {
       const back = this.recoverMissingLedger(root, p);
       return { ledger: back ? back.ledger : { tasks: [] }, corrupt: false };
     }
+    // t-2085 (#2): the cap, before anything reads the bytes. The incident's app was not wrong about
+    // the file — it was willing to read it. Note what this does NOT do: it does not rename or copy
+    // the oversize file. t-761's rule holds here for the same reason it holds for a failed parse,
+    // and more so, since the bytes are the only evidence of what the broken writer produced.
+    const over = this.ledgerOversize(root, p);
+    if (over) return { ledger: over, corrupt: true, held: 'oversize' };
     const parsed = this.parseTasksLedger(p);
-    if (parsed.ok) return { ledger: parsed.ledger, corrupt: false };
+    if (parsed.ok) {
+      // t-2085 (#1): the incident's ledger PARSED. Every guard before this card reacted to a parse
+      // failure, so a file whose text had been re-encoded four times over was served and committed
+      // as a healthy board. Scored once per stamp: tasks() is called from about fifteen places and
+      // the renderer polls every 5 s, and this is a scan of the whole file.
+      const stamp = fileStamp(p);
+      if (stamp !== this.lastMojibakeStamp) {
+        this.lastMojibakeStamp = stamp;
+        this.lastMojibakeTripped = looksReEncoded(parsed.raw);
+        if (this.lastMojibakeTripped) {
+          const { pairs, clean } = mojibakeStats(parsed.raw);
+          const candidate = this.ledgerRestoreCandidate(root);
+          this.appendLog({ kind: 'tasks-mojibake', pairs, clean, from: candidate ? candidate.from : null, source: candidate ? candidate.source : null });
+        }
+      }
+      if (this.lastMojibakeTripped) {
+        // Held, not quarantined: the bytes stay where they are (t-761's rule) and the board the
+        // floor sees is the last one that was written by this app. Writes are refused, because a
+        // merge would carry the re-encoded strings of 191 other cards into the next good copy —
+        // which is exactly how the incident's damage survived every normal write.
+        const candidate = this.ledgerRestoreCandidate(root);
+        return { ledger: candidate ? candidate.ledger : { tasks: [] }, corrupt: true, held: 'mojibake' };
+      }
+      return { ledger: parsed.ledger, corrupt: false };
+    }
+    if (parsed.unreadable !== undefined) {
+      // Unreadable for a reason that will not pass: too long to hold, out of memory, EACCES, EIO.
+      // Serve what we have and hold writes, loudly and under its own name — a retry loop on this
+      // is the forever-loop the incident actually ran.
+      const candidate = this.ledgerRestoreCandidate(root);
+      this.appendLog({ kind: 'tasks-unreadable', reason: parsed.unreadable, from: candidate ? candidate.from : null, source: candidate ? candidate.source : null });
+      return { ledger: candidate ? candidate.ledger : { tasks: [] }, corrupt: true, held: 'unreadable' };
+    }
     if (parsed.moving) {
       // t-761: the bytes moved under us — someone is writing. Touch NOTHING: no aside, no restore,
       // no marker. `corrupt: true` still refuses writes this round (a merge against a half-read
@@ -3497,12 +3680,22 @@ export class HiveManager {
     // The bytes are already aside; the NEXT write starts a fresh ledger.
     // t-530: the stamp is taken around the read, so a write that lands DURING
     // the read counts as a change too (stamp null).
-    const read = (): { ledger: { tasks?: unknown }; corrupt: boolean; tripped?: boolean; stamp: string | null } => {
+    const read = (): { ledger: { tasks?: unknown }; corrupt: boolean; tripped?: boolean; held?: 'oversize' | 'unreadable' | 'mojibake'; stamp: string | null } => {
       const before = fileStamp(path);
       const current = this.readTasksLedger(root);
       return { ...current, stamp: fileStamp(path) === before ? before : null };
     };
     let base = read();
+    // t-2085 (#2): a HELD ledger is refused here and nowhere else — before `tasksBytesPreserved`,
+    // which reads the live file whole. On the 1.17 GB ledger that read is the very cost the cap
+    // exists to refuse (and it throws, so the answer would be "not preserved" after paying for it).
+    // There is also nothing for the corrupt branch below to do: those bytes parse, or cannot be
+    // held in a string at all, so there is no aside to make and no fresh start to take. The ledger
+    // served is last-good/HEAD, in memory; the file is left exactly as the broken writer left it.
+    if (base.held) {
+      this.appendLog({ kind: 'tasks-write-refused', reason: base.held });
+      return;
+    }
     if (base.corrupt) {
       // t-761 R1/H2: a READ now leaves unreadable-and-unrestorable bytes where they are (copied aside,
       // never renamed) so a paused writer can still finish. A WRITE is a deliberate act, so it may take
@@ -3538,7 +3731,7 @@ export class HiveManager {
     for (let attempt = 1; attempt <= 3 && fileStamp(path) !== base.stamp; attempt++) {
       const latest = read();
       if (latest.corrupt) {
-        this.appendLog({ kind: 'tasks-write-refused', reason: 'corrupt-ledger' });
+        this.appendLog({ kind: 'tasks-write-refused', reason: latest.held ?? 'corrupt-ledger' });
         return;
       }
       incoming = rebaseTaskWrite(base.ledger?.tasks, latest.ledger?.tasks, incoming);
@@ -3553,6 +3746,11 @@ export class HiveManager {
     // for every path that can finish a card.
     merged = stampDoneAt(base.ledger?.tasks, merged, new Date().toISOString());
     this.atomicWriteJson(path, { tasks: merged }, { mode: 0o600 }); // t-529: was writeJson — a crash mid-write truncated the ledger
+    // t-2085 (#1): the same bytes, beside it, as the copy a damaged ledger is served from. Written
+    // from the merged object we just wrote — never copied from the file, so no other writer's
+    // encoding can reach it. Best-effort: a hive that cannot take this copy must still take the
+    // write, exactly as it did before this card.
+    try { this.atomicWriteJson(this.lastGoodLedgerPath(root), { tasks: merged }, { mode: 0o600 }); } catch { /* the ledger itself is written */ }
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
     this.reportFreshAfterCorruption(root, !(Array.isArray(base.ledger?.tasks) && base.ledger.tasks.length > 0));
@@ -5394,6 +5592,30 @@ There are two shared surfaces, both in the hive root:
 - \`tasks.json\` — the structured task ledger (a kanban: \`todo / doing / blocked / done\`, with title,
   assignee, priority, deps). Keep the task you're working reflected in its status.
 
+### tasks.json is edited only through \`bin/hive-tasks.cjs\`
+Run it with the hive's own node launcher, from the hive root:
+
+\`\`\`
+bin/hive-node bin/hive-tasks.cjs set <cardId> status=doing
+bin/hive-node bin/hive-tasks.cjs get <cardId>
+bin/hive-node bin/hive-tasks.cjs list doing
+\`\`\`
+
+(On Windows the launcher is \`bin\\hive-node.cmd\`. Values are read as JSON when they parse, else as
+text, so \`status=doing\` is a string and \`priority=2\` is a number. It touches ONE card, writes the
+bytes the app writes, and verifies the result parses before replacing anything.)
+
+**Never write \`tasks.json\` with your own tools.** Every writer that rewrites the whole file brings
+its own encoding and serializer, and the quirks pile up edit after edit: on 2026-10-29 a PowerShell
+5.1 re-encode turned a 670 KB ledger into 1.17 GB over sixteen hours of ordinary status edits, which
+froze the app for up to 106 s per read and finally showed the human an empty board. Nothing caught it
+because mojibake is still valid JSON. A \`json.dump\` round-trip drops the trailing newline; a \`jq\`
+filter rewrites the indentation of every card to report one status.
+
+🪟 **Windows PowerShell 5.1 does not write UTF-8.** Never use \`Set-Content\`, \`Out-File\` or \`>\` on
+hive JSON — \`-Encoding utf8\` is not enough either, it writes a BOM and the app reads that as
+corruption. If you ever must write one by hand: \`[IO.File]::WriteAllText(path, text)\`.
+
 ## Asking the human (the ASK ME card)
 When a card can only move with the human — a question to answer, or an action only they can do
 (create an account, approve a spend, hand over credentials, test on their device) — the god sets the
@@ -5553,6 +5775,167 @@ write there become searchable by every agent. You don't run \`mine\` yourself.
 // A minimal pipe: read the hook payload on stdin, tag it with this agent's id,
 // forward it to the hive's UDS, and relay the response back to `claude`. All the
 // real logic lives in the main process (HookServer). Never blocks a stop on error.
+const TASKS_SHIM = `#!/usr/bin/env node
+'use strict';
+/**
+ * hive/bin/hive-tasks.cjs (t-2085 #5) — the supported way to change hive/tasks.json
+ * from OUTSIDE the app. Written by the app on every hive bootstrap, so it tracks
+ * the ledger format the app itself writes.
+ *
+ * It exists because the protocol asks every agent to keep its card's status
+ * current, and until now each of them did that with whatever its runtime had in
+ * reach. Every one of those writers rewrites the WHOLE file with its own
+ * serializer, so each runtime's quirks pile up, edit after edit:
+ *   - Windows PowerShell 5.1 does not write UTF-8 by default. 'Set-Content',
+ *     'Out-File' and '>' re-encode the file in the console codepage (or UTF-16LE),
+ *     which turns an accented character into two, then four, then eight. That is
+ *     the 2026-10-29 incident: 670 KB grew to 1.17 GB in sixteen hours of edits,
+ *     and because mojibake is still valid JSON nothing noticed.
+ *   - a python json.load/json.dump round-trip drops the file's trailing newline
+ *     and can reorder keys.
+ *   - a jq filter rewrites the indentation of all 191 cards to report one status.
+ * This writes bytes the app's own writer would write (UTF-8, no BOM, two-space
+ * indent, no trailing newline, mode 0600), touches ONE card, and verifies the
+ * result parses before it replaces anything.
+ *
+ * Usage:
+ *   hive-tasks.cjs get <id>
+ *   hive-tasks.cjs set <id> status=doing [notes="..." ...]   (values: JSON if they parse, else text)
+ *   hive-tasks.cjs list [status]
+ * Exit codes: 0 ok, 1 usage, 2 the ledger is too big to touch, 3 unreadable or
+ * not a ledger, 4 no such card, 5 the write did not take.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const LEDGER = path.join(ROOT, 'tasks.json');
+const MAX_BYTES = (function () {
+  const raw = Number(process.env.CTH_TASKS_MAX_BYTES);
+  return Number.isFinite(raw) && raw > 0 ? raw : 32 * 1024 * 1024;
+}());
+
+function die(code, msg) {
+  process.stderr.write('hive-tasks: ' + msg + '\\n');
+  process.exit(code);
+}
+
+/** Append-only, best-effort: a write from outside the app should be visible in the
+ *  app's own log, or the next incident is again reconstructed from file sizes. */
+function note(event) {
+  try {
+    const row = Object.assign({ ts: Date.now(), kind: 'tasks-helper', by: process.env.AGENT_ID || process.env.HIVE_AGENT_ID || null }, event);
+    fs.appendFileSync(path.join(ROOT, 'log.jsonl'), JSON.stringify(row) + '\\n', 'utf8');
+  } catch (e) { /* the ledger write is what matters */ }
+}
+
+function stamp() {
+  try {
+    const st = fs.statSync(LEDGER);
+    return st.ino + ':' + st.size + ':' + st.mtimeMs + ':' + st.ctimeMs;
+  } catch (e) { return 'missing'; }
+}
+
+/** Read the ledger, refusing the two states in which a write would make things worse. */
+function read() {
+  let st;
+  try { st = fs.statSync(LEDGER); } catch (e) { die(3, 'no ledger at ' + LEDGER); }
+  if (st.size > MAX_BYTES) {
+    note({ refused: 'oversize', bytes: st.size });
+    die(2, 'the ledger is ' + st.size + ' bytes (cap ' + MAX_BYTES + '). Something is rewriting it wrongly; do not edit it, report it.');
+  }
+  let text;
+  try { text = fs.readFileSync(LEDGER, 'utf8'); } catch (e) { die(3, 'cannot read the ledger: ' + e.message); }
+  let ledger;
+  try { ledger = JSON.parse(text); } catch (e) { die(3, 'the ledger does not parse (' + e.message + '). Leave it alone: the app restores it.'); }
+  if (!ledger || typeof ledger !== 'object' || !Array.isArray(ledger.tasks)) die(3, 'that file is not a task ledger (no "tasks" array).');
+  return ledger;
+}
+
+/** Temp + fsync + parse-back + rename, in the ledger's own directory. The parse-back is
+ *  not ceremony: it is the step that would have caught every writer in the list above. */
+function write(ledger) {
+  const tmp = LEDGER + '.tmp-helper-' + process.pid;
+  const text = JSON.stringify(ledger, null, 2);
+  let fd;
+  try {
+    fd = fs.openSync(tmp, 'w', 0o600);
+    fs.writeFileSync(fd, text, 'utf8');
+    fs.fsyncSync(fd);
+  } catch (e) {
+    try { if (fd !== undefined) fs.closeSync(fd); } catch (e2) { /* closing a failed write */ }
+    try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* nothing to clean */ }
+    die(5, 'could not write ' + tmp + ': ' + e.message);
+  }
+  try { fs.closeSync(fd); } catch (e) { /* the bytes are already synced */ }
+  try {
+    const back = JSON.parse(fs.readFileSync(tmp, 'utf8'));
+    if (!Array.isArray(back.tasks) || back.tasks.length !== ledger.tasks.length) throw new Error('read back ' + (back.tasks || []).length + ' cards, wrote ' + ledger.tasks.length);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* nothing to clean */ }
+    die(5, 'the file I wrote did not read back as the ledger I wrote (' + e.message + '); the live ledger is untouched.');
+  }
+  try { fs.renameSync(tmp, LEDGER); } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* nothing to clean */ }
+    die(5, 'could not replace the ledger: ' + e.message);
+  }
+}
+
+function parseValue(raw) {
+  try { return JSON.parse(raw); } catch (e) { return raw; }
+}
+
+function main(argv) {
+  const cmd = argv[0];
+  if (cmd === 'list') {
+    const want = argv[1];
+    for (const t of read().tasks) {
+      if (want && t.status !== want) continue;
+      process.stdout.write([t.id, t.status, t.assignee || '-', String(t.title || '').slice(0, 60)].join('\\t') + '\\n');
+    }
+    return 0;
+  }
+  if (cmd === 'get') {
+    if (!argv[1]) die(1, 'get <id>');
+    const card = read().tasks.find((t) => t && t.id === argv[1]);
+    if (!card) die(4, 'no card ' + argv[1]);
+    process.stdout.write(JSON.stringify(card, null, 2) + '\\n');
+    return 0;
+  }
+  if (cmd !== 'set') die(1, 'usage: hive-tasks.cjs get <id> | set <id> field=value... | list [status]');
+  const id = argv[1];
+  const pairs = argv.slice(2);
+  if (!id || pairs.length === 0) die(1, 'set <id> field=value...');
+  const fields = {};
+  for (const pair of pairs) {
+    const at = pair.indexOf('=');
+    if (at <= 0) die(1, 'not a field=value: ' + pair);
+    const key = pair.slice(0, at);
+    if (key === 'id') die(1, 'the id is not editable; it is how the card is found.');
+    fields[key] = parseValue(pair.slice(at + 1));
+  }
+  // Another writer (the app, another agent) can land between the read and the rename.
+  // Re-read and re-apply rather than carry a stale ledger over their change: the fields
+  // are what this call means, not the 190 cards that came along with them.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const before = stamp();
+    const ledger = read();
+    const card = ledger.tasks.find((t) => t && t.id === id);
+    if (!card) die(4, 'no card ' + id);
+    for (const key of Object.keys(fields)) card[key] = fields[key];
+    if (fields.updatedAt === undefined) card.updatedAt = new Date().toISOString();
+    if (stamp() !== before) continue;
+    write(ledger);
+    note({ card: id, fields: Object.keys(fields), attempt: attempt });
+    process.stdout.write('ok ' + id + ' ' + Object.keys(fields).join(',') + '\\n');
+    return 0;
+  }
+  die(5, 'the ledger kept changing under me (3 tries); nothing was written. Try again.');
+}
+
+main(process.argv.slice(2));
+`;
+
 const HOOK_SHIM = `#!/usr/bin/env node
 'use strict';
 const net = require('net');
