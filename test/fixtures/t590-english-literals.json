@@ -777,7 +777,17 @@
    "reason": "Open-source model / host name"
   },
   {
+   "pair": "src/shared/ossModels.ts | GLM-5.2 · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
    "pair": "src/shared/ossModels.ts | Kimi K2.6 · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Kimi K2.7-Code · OpenRouter",
    "class": "data",
    "reason": "Open-source model / host name"
   },
@@ -788,6 +798,11 @@
   },
   {
    "pair": "src/shared/ossModels.ts | Llama 3.3 70B · Groq",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Llama 4 Scout",
    "class": "data",
    "reason": "Open-source model / host name"
   },
