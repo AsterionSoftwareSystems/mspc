@@ -80,8 +80,12 @@ test('t937: the additions are there, in the places the report asked for', () => 
 test('t937: what the report could not verify is NOT invented', () => {
   // gpt-6-sol/luna are not listed by the installed codex CLI (0.154), so they are not added to
   // any NEW engine; cursor/copilot ids other than claude-opus-5.5 need their CLIs, which are not
-  // installed here. (Haiku 5.5 was unverifiable at t-937's time but has since shipped — see t-2018.)
-  for (const p of ['opencode', 'crush', 'pi', 'copilot']) {
+  // installed here. (Haiku 5.5 was unverifiable at t-937's time but has since shipped — see t-2018.
+  // Same pattern again: gpt-6-sol/luna/astra for COPILOT SPECIFICALLY were unverifiable here too,
+  // but t-2091 (2026-10-31) verified them against GitHub's own docs.github.com supported-models
+  // page — copilot is dropped from this loop for exactly that reason. opencode/crush/pi were NOT
+  // touched by t-2091 for gpt-6 anything, so they stay in the loop.)
+  for (const p of ['opencode', 'crush', 'pi']) {
     assert.ok(!entries(p).some((m) => /gpt-6-(sol|luna)/.test(m.id ?? '')), `${p}: no unverified gpt-6-sol/luna`);
   }
   const cursorBefore = new Set(IDS_BEFORE_T937.cursor);
@@ -92,7 +96,10 @@ test('t937: the rows the report calls old are marked legacy — and the current 
   const legacy = {
     claude: ['claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-8[1m]', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-6[1m]'],
     codex: ['gpt-5.5'], grok: ['grok-4.5'], kimi: ['kimi-code/kimi-for-coding-highspeed'],
-    antigravity: ['Gemini 3.1 Pro (Low)', 'Gemini 3.5 Flash (High)', 'Gemini 3.5 Flash (Medium)', 'Gemini 3.5 Flash (Low)'],
+    // t-2091 (2026-10-31): Gemini 4 Argon's GA (ai.google.dev) retired "Gemini 3.1 Pro (High)" as
+    // antigravity's top pick, and its Claude options were stale at the 4.6 generation — both now
+    // folded legacy too, alongside the pre-existing four.
+    antigravity: ['Gemini 3.1 Pro (High)', 'Gemini 3.1 Pro (Low)', 'Gemini 3.5 Flash (High)', 'Gemini 3.5 Flash (Medium)', 'Gemini 3.5 Flash (Low)', 'Claude Sonnet 4.6 (Thinking)', 'Claude Opus 4.6 (Thinking)'],
     qwen: ['qwen-max'],
     opencode: ['openai/gpt-5', 'openai/gpt-5-mini', 'openrouter/anthropic/claude-sonnet-4.5', 'google/gemini-2.5-pro'],
     crush: ['openai/gpt-4o', 'openai/o3', 'gemini/gemini-2.5-pro'],
@@ -197,7 +204,9 @@ test('t937 (Ryan): Add agent\'s ONE toggle counts every row it folds — catalog
   // DeepSeek OSS picks share the toggle but were not counted.
   const oss = OSS_PROVIDER_PICKS.map((p) => ({ ...p, id: p.slug }));
   const ossLegacy = oss.filter((p) => p.legacy).length;
-  assert.equal(ossLegacy, 2, 'the two DeepSeek V4 picks are the OSS legacy rows');
+  // t-2091 (2026-10-31): GLM-4.6 and Kimi K2.6 graduated past "bleeding-edge, left to the blogs"
+  // to GLM-5.2/Kimi K2.7-Code respectively, so their predecessors joined the fold too (2 -> 4).
+  assert.equal(ossLegacy, 4, 'the two DeepSeek V4 picks + GLM-4.6 + Kimi K2.6 are the OSS legacy rows');
   for (const provider of ['opencode', 'crush', 'pi']) {
     assert.ok(hasOssQuickPicks(provider), `${provider} renders the OSS row`);
     const catalog = modelsForProviderAtVersion(provider, '0.4.664');
