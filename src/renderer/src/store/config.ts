@@ -305,7 +305,11 @@ interface ModelCatalog {
  *    parens included; buildSpawnCommand quotes them and the command tokenizer
  *    keeps them whole. `agy models` is the source of truth for the live list.
  *  - gemini: stable aliases accepted by the official Google Gemini CLI. They
- *    follow the CLI instead of pinning preview model ids that drift.
+ *    follow the CLI instead of pinning preview model ids that drift. t-2091
+ *    (2026-10-31): this is exactly why Gemini 4 Argon's 2026-10-13 GA needed NO
+ *    catalog edit here — `pro` resolves to whatever Google's current flagship is
+ *    server-side. (Argon DOES get its own concrete entry in `antigravity`, which
+ *    takes literal display-name ids instead of tier aliases — see that preset.)
  *  - qwen: qwen-code (`qwen`), the proxy-bridge CLI driving an OpenAI-compatible
  *    endpoint. Starting suggestions only. // TODO-verify the live list.
  *  - opencode: `--model` takes a `provider/model` slug; curated BYOK suggestions
