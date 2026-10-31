@@ -663,6 +663,21 @@ export function invalidateJsonCache(p: string): void { jsonCache.delete(p); }
  *  and how long between tries. Only the failure path pays this. The env seam exists so the test
  *  that reproduces the real race can keep its margins wide without making the suite slow. */
 const TASKS_READ_ATTEMPTS = 3;
+/** t-2089: how much output a SYNCHRONOUS git call may produce. Node's default is 1 MiB and the
+ *  overflow is an ENOBUFS error, not a truncated read — so the biggest thing this process ever
+ *  reads through git, `git show HEAD:tasks.json`, simply failed on any floor whose ledger passed
+ *  1 MiB. Ours is already 433 KB. Derived from the ledger cap rather than typed as a number, so
+ *  raising `CTH_TASKS_MAX_BYTES` cannot quietly reintroduce the bug, and never below 64 MiB (a
+ *  `git status` on a huge working tree is the other way to fill a buffer). The 8 s timeout is what
+ *  bounds this call, not the buffer. */
+export function gitSyncMaxBuffer(): number {
+  // t-2089 test seam: the ONLY way to execute the ENOBUFS branch below without minting 64 MB of
+  // output. Production never sets it, and it cannot raise the buffer — only lower it.
+  const test = Number(process.env.CTH_TEST_GIT_MAX_BUFFER);
+  if (Number.isFinite(test) && test > 0) return test;
+  return Math.max(64 * 1024 * 1024, tasksMaxBytes() * 2);
+}
+
 /** t-2085 (#2): the size a tasks.json has to exceed before it is not read at all. 32 MB is ~46x
  *  the real ledger of the 2026-10-29 incident (688 KB, 191 cards) and ~15x the largest floor we
  *  have run, so it is not a budget anyone grows into by working; it is the line past which the
@@ -5289,8 +5304,21 @@ export class HiveManager {
   private git(args: string[], cwd: string): { ok: boolean; out: string; err: string } {
     const res = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'gc.autoDetach=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
       // LC_ALL=C: commit() reads git's "nothing to commit"; under es_AR it says "nada para hacer commit" and never matched.
-      cwd, encoding: 'utf8', timeout: 8000, env: { ...process.env, LC_ALL: 'C' }
+      cwd, encoding: 'utf8', timeout: 8000, maxBuffer: gitSyncMaxBuffer(), env: { ...process.env, LC_ALL: 'C' }
     });
+    if (res.error) {
+      // t-2089 (Kelly's aside on t-2085): spawnSync reports ENOBUFS, ETIMEDOUT and ENOENT in
+      // `error`, not in `status`/`stderr`. The old line mapped every one of them to `ok:false` with
+      // an EMPTY `err`, so the one that mattered left no trace at all: `git show HEAD:tasks.json`
+      // past the 1 MiB default buffer returned "git said no", the restore candidate became null,
+      // and a floor with a ledger over 1 MiB silently lost restore-from-HEAD — on the exact path
+      // t-529/t-761/t-2085 all lean on. Named and logged, so the next one is findable.
+      const code = (res.error as NodeJS.ErrnoException).code ?? res.error.message;
+      try {
+        this.appendLog({ kind: 'git-failed', op: args.filter((a) => !a.startsWith('-')).slice(0, 2).join(' '), code });
+      } catch { /* a log that cannot be written must not take the git call with it */ }
+      return { ok: false, out: res.stdout ?? '', err: `${code}: ${res.error.message}` };
+    }
     return { ok: res.status === 0, out: res.stdout ?? '', err: res.stderr ?? '' };
   }
 
