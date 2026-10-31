@@ -2985,7 +2985,10 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     ...(fit.pos ? { x: fit.pos.x, y: fit.pos.y } : {}),
     minWidth: fit.min.width,
     minHeight: fit.min.height,
-    title: isFloor ? `${FORK_NAME} — Floor` : FORK_NAME,
+    // t-2085 (#4): the hive's folder, always visible. The incident's human spent sixteen hours in
+    // front of a window that said only "Munder Difflin" — nothing on screen said WHICH hive it was
+    // showing, so an empty board read as "my team is gone" rather than "this is the wrong hive".
+    title: hiveWindowTitle(isFloor),
     backgroundColor: '#FFF8E7',
     titleBarStyle: 'hiddenInset',
     // t-539 (Nicolás): no native menu bar (File/Edit/View/Window) on Linux/Windows. autoHideMenuBar stays false so
@@ -4327,6 +4330,20 @@ ipcMain.on('app:readClipboardSync', (evt) => {
 // Claude sessions outside the app.
 
 // ─── IPC: folder picker ─────────────────────────────────────────────────────
+/** t-2085 (#4): "<app> — <hive folder>", or the plain app name when no home is set yet. The folder
+ *  NAME, not the whole path: a title is truncated from the right by every window manager, so the
+ *  part that distinguishes two hives has to come early. The full path stays one click away in
+ *  Settings, and the picker shows it in full. Recomputed per window, which is enough: changing hive
+ *  goes through changeHome, and that relaunches the process. */
+function hiveWindowTitle(isFloor: boolean): string {
+  const base = isFloor ? `${FORK_NAME} — Floor` : FORK_NAME;
+  try {
+    const home = readConfig().harnessHome;
+    const name = typeof home === 'string' ? home.split(/[\\/]/).filter(Boolean).pop() : null;
+    return name ? `${base} — ${name}` : base;
+  } catch { return base; }
+}
+
 ipcMain.handle('dialog:chooseFolder', async (evt) => {
   const win = BrowserWindow.fromWebContents(evt.sender);
   if (!win) return { ok: false as const, error: 'no window' };
@@ -4336,7 +4353,12 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
   noteKnownFolder(res.filePaths[0]); // t-540: floor:cwdCheck may answer for a folder the user picked
-  return { ok: true as const, path: res.filePaths[0] };
+  // t-2085 (#4): probe it here, in the same answer. The hive picker's one-click "open this folder"
+  // is how the 2026-10-29 floor ended up on an empty TEMPORAL hive while its real one was right
+  // there: a folder that has never been a hive looks exactly like the right one in a dialog. The
+  // renderer cannot stat anything, and widening this reply costs nothing — every other caller of
+  // chooseFolder ignores the extra field.
+  return { ok: true as const, path: res.filePaths[0], probe: probeHive(res.filePaths[0]) };
 });
 
 // ─── IPC: a terminal at a folder ────────────────────────────────────────────

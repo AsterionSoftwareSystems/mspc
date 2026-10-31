@@ -24,7 +24,7 @@
  *     property a real flock(2) would, cross-platform, with no native module.
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
-import { hostname as osHostname } from 'node:os';
+import { hostname as osHostname, uptime as osUptime } from 'node:os';
 import { join } from 'node:path';
 import type { HiveLockInfo } from '../shared/hiveLock';
 
@@ -41,6 +41,17 @@ function envMs(name: string, fallback: number): number {
 export const HIVE_LOCK_HEARTBEAT_MS = envMs('HIVE_LOCK_HEARTBEAT_MS', 15_000);
 /** Cross-host staleness: a heartbeat this old (≈3 missed beats) is treated as abandoned. */
 export const HIVE_LOCK_STALE_MS = envMs('HIVE_LOCK_STALE_MS', 45_000);
+/** t-2085 (#3, the t-2084 incident): SAME-host staleness. Until now the same host trusted the pid
+ *  alone, so a RECYCLED pid — Windows hands pids out again quickly — held a hive for ever, and the
+ *  human's only way out was to delete owner.lock by hand (the incident's orphan lock named a pid
+ *  they believed dead, which means `process.kill(pid, 0)` was answering "alive" for whatever had
+ *  inherited it).
+ *  Ten minutes, not forty-five seconds, because on this host a live pid is nearly always a real
+ *  holder and the cost of being wrong is two instances writing one hive. It has to clear the
+ *  longest plausible main-thread stall: the oversize-ledger freezes of this very incident were
+ *  19-106 s, and a `git gc` on a big hive repo has blocked this app for minutes. 40x the longest
+ *  measured freeze is a margin a slow machine does not cross by being slow. */
+export const HIVE_LOCK_SAME_HOST_STALE_MS = envMs('HIVE_LOCK_SAME_HOST_STALE_MS', 600_000);
 
 export function lockFilePath(hiveRoot: string): string {
   return join(hiveRoot, LOCK_FILE_NAME);
@@ -89,10 +100,53 @@ export function readHiveLock(hiveRoot: string): HiveLockInfo | null {
   } catch { return null; }
 }
 
-function isStale(info: HiveLockInfo, now: number, hostname: string): boolean {
-  if (info.hostname === hostname) return !isAlive(info.pid);
+/** t-2085 (#3): when did the process holding this pid actually start? A pid that started AFTER the
+ *  lock was written cannot be the process that wrote it — that is pid REUSE, and unlike the
+ *  heartbeat it is not a heuristic. Linux only, from /proc: it is where the incident's fix matters
+ *  least (pids wrap slowly) but it is also the only place a start time is free, and the seam below
+ *  is what lets the tests drive every OS's answer, including "no answer".
+ *  USER_HZ is 100 on every Linux Node runs on; it is a kernel compile-time constant, and getting it
+ *  wrong by a factor would only move an answer that is already compared with a 5 s margin. */
+export function processStartMs(pid: number): number | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    // Field 22 (1-based) counted AFTER the comm field, which may itself contain spaces or ')'.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
+    const ticks = Number(fields[19]);
+    if (!Number.isFinite(ticks)) return null;
+    const bootMs = Date.now() - osUptime() * 1000;
+    return bootMs + (ticks / 100) * 1000;
+  } catch { return null; }
+}
+
+/** How much later than `startedAt` a process may have started and still be believed to be the
+ *  holder. The lock is written within milliseconds of the process starting, but boot time is
+ *  derived from `os.uptime()` (whole seconds on some kernels) so the two disagree by a second or
+ *  two routinely. 5 s is far below any real reuse interval and far above that noise. */
+const PID_REUSE_MARGIN_MS = 5_000;
+
+/** Why this lock may be taken, or `null` if it may not. One function so the reason the caller
+ *  reports and the decision it reports on cannot drift apart. */
+function staleReason(
+  info: HiveLockInfo,
+  now: number,
+  hostname: string,
+  startedMsOf: (pid: number) => number | null
+): 'dead' | 'pid-reused' | 'stale-heartbeat' | null {
+  if (info.hostname !== hostname) {
+    const age = now - Date.parse(info.heartbeatAt);
+    return !Number.isFinite(age) || age >= HIVE_LOCK_STALE_MS ? 'stale-heartbeat' : null;
+  }
+  if (!isAlive(info.pid)) return 'dead';
+  // Alive — but is it the same process? A pid that began after this lock did is somebody else's.
+  const started = startedMsOf(info.pid);
+  const wrote = Date.parse(info.startedAt);
+  if (started !== null && Number.isFinite(wrote) && started > wrote + PID_REUSE_MARGIN_MS) return 'pid-reused';
+  // Same host, alive, and either the same process or an OS that cannot tell us: fall back to the
+  // heartbeat. A holder that has not written one in ten minutes is not running this app's beat.
   const age = now - Date.parse(info.heartbeatAt);
-  return !Number.isFinite(age) || age >= HIVE_LOCK_STALE_MS;
+  if (!Number.isFinite(age) || age >= HIVE_LOCK_SAME_HOST_STALE_MS) return 'stale-heartbeat';
+  return null;
 }
 
 function writeExclusive(path: string, info: HiveLockInfo): boolean {
@@ -113,11 +167,14 @@ export interface AcquireOpts {
   version: string;
   hostname?: string;
   now?: number;
+  /** t-2085 (#3) test seam: how to ask when a pid's process started. Production passes nothing and
+   *  gets `processStartMs` (Linux /proc, `null` everywhere else). */
+  startedMsOf?: (pid: number) => number | null;
 }
 
 export type AcquireResult =
   | { ok: true; reclaimed: false }
-  | { ok: true; reclaimed: true; reason: 'dead' | 'stale-heartbeat' | 'corrupt'; previous: HiveLockInfo | null }
+  | { ok: true; reclaimed: true; reason: 'dead' | 'pid-reused' | 'stale-heartbeat' | 'corrupt'; previous: HiveLockInfo | null }
   | { ok: false; info: HiveLockInfo };
 
 /** Become the sole owner of `hiveRoot`'s lock file, or explain who already is. The only
@@ -136,9 +193,13 @@ export function acquireHiveLock(hiveRoot: string, opts: AcquireOpts): AcquireRes
 
   const existing = readHiveLock(hiveRoot);
   if (!existing) { overwrite(path, mine); return { ok: true, reclaimed: true, reason: 'corrupt', previous: null }; }
-  if (!isStale(existing, now, hostname)) return { ok: false, info: existing };
+  // t-2085 (#3): the reason now comes from the decision itself. It used to be re-derived from the
+  // hostname afterwards, which could only ever say 'dead' for our own host — so a same-host
+  // reclaim could not report WHY, and the two same-host reasons this card adds had nowhere to go.
+  const reason = staleReason(existing, now, hostname, opts.startedMsOf ?? processStartMs);
+  if (!reason) return { ok: false, info: existing };
   overwrite(path, mine);
-  return { ok: true, reclaimed: true, reason: existing.hostname === hostname ? 'dead' : 'stale-heartbeat', previous: existing };
+  return { ok: true, reclaimed: true, reason, previous: existing };
 }
 
 /** Rewrite `heartbeatAt` in place, but ONLY if the file still names our own pid — if it was

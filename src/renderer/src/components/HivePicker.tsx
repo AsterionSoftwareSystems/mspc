@@ -6,6 +6,7 @@ import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import type { HarnessConfig } from '@/store/config';
 import type { HiveOpenGate } from '@shared/hiveLock';
+import { configFolderName, shouldWarnNotAConfig, type HiveProbe } from '@shared/hiveAtStartup';
 import { FORK_NAME } from '@shared/fork';
 
 export interface HivePickerProps {
@@ -53,9 +54,9 @@ function holderLine(gate: HiveOpenGate & { ok: false }, t: TFunction): string {
 // hive they just chose. App.tsx reads + clears it on mount.
 const SKIP_KEY = 'cth.skipHivePickerOnce';
 
-function folderName(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
-}
+// t-2085 (#4): the name lives in shared/hiveAtStartup now — it is a decision about paths, it had a
+// Windows bug in it, and a test can only run it from there.
+const folderName = configFolderName;
 
 /**
  * HivePicker — the launch-time workspace selector. A "hive" is a harness home
@@ -74,7 +75,13 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
   // t-564: "Open another hive" on the locked banner just reveals the normal picker
   // below it — recents/browse/create are already exactly "a different hive."
   const [dismissedLock, setDismissedLock] = useState(false);
+  // t-2085 (#4): a folder the user browsed to that has never been a config. Held here instead of
+  // opened straight away — this is the one click that took the t-2084 floor to an empty hive.
+  const [notAConfig, setNotAConfig] = useState<string | undefined>();
   const locked = lockGate && !lockGate.ok ? lockGate : null;
+  // The config to offer INSTEAD: the one we were in, else the most recent. Both are already on
+  // screen; the warning's job is to say the team is not lost, and to put it one click away.
+  const knownConfig = current || recents[0];
 
   // Open a hive. Same folder as the current one → just enter it (no relaunch).
   // A different folder → changeHome('fresh') re-points + relaunches the process.
@@ -99,11 +106,20 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
     }
   };
 
-  const browse = async () => {
+  const browse = async (intent: 'open' | 'create') => {
     setError(undefined);
+    setNotAConfig(undefined);
     const res = await window.cth.chooseFolder();
-    if (res.ok) void openHive(res.path);
-    else if (res.error !== 'cancelled') setError(res.error);
+    if (!res.ok) { if (res.error !== 'cancelled') setError(res.error); return; }
+    // t-2085 (#4): "open an existing config" that lands on a folder which has never been one is
+    // almost always the wrong folder, and re-pointing the app at it is what made the t-2084 floor
+    // look empty. Only "open" asks: on "create new" an empty folder is the whole point.
+    const probe: HiveProbe | null | undefined = res.probe;
+    if (shouldWarnNotAConfig(intent, probe, knownConfig)) {
+      setNotAConfig(res.path);
+      return;
+    }
+    void openHive(res.path);
   };
 
   return (
@@ -140,6 +156,13 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                 </div>
                 <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
                   {holderLine(locked, t)}
+                  {/* t-2085 (#3): how long since that holder last wrote a heartbeat. A pid alone
+                      cannot answer "is it still running" — the incident's orphan lock named a pid
+                      the human believed dead, and the app refused the hive for ever on it. The
+                      heartbeat is the fact that tells the two apart, so the human can see it. */}
+                  {locked.reason === 'mspc-owner' && (
+                    <> {t('hivePicker.heldHeartbeat', { heartbeat: relativeTime(locked.info.heartbeatAt, t) })}</>
+                  )}
                 </p>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   <PixelButton variant="secondary" size="md" onClick={() => window.cth.confirmClose()}>
@@ -150,6 +173,37 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                   </PixelButton>
                   <PixelButton variant="primary" size="md" onClick={onRetryLock}>
                     {t('hivePicker.tryAgain')}
+                  </PixelButton>
+                </div>
+              </div>
+            )}
+
+            {/* t-2085 (#4): the folder has never been a config. Not a refusal — a question, with
+                the config we came from named and one click away, and "yes, start a new one here"
+                kept as the other answer. */}
+            {notAConfig && knownConfig && (
+              <div style={{
+                display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 14px',
+                background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 2px var(--cth-coral)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Icon name="info" />
+                  <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
+                    {t('hivePicker.notAHiveTitle')}
+                  </div>
+                </div>
+                <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
+                  {t('hivePicker.notAHiveBody', { folder: folderName(notAConfig), hive: folderName(knownConfig) })}
+                </p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                  <PixelButton variant="secondary" size="md" onClick={() => setNotAConfig(undefined)} disabled={!!busy}>
+                    {t('common.cancel')}
+                  </PixelButton>
+                  <PixelButton variant="secondary" size="md" onClick={() => { const f = notAConfig; setNotAConfig(undefined); void openHive(f); }} disabled={!!busy}>
+                    {t('hivePicker.notAHiveCreate', { folder: folderName(notAConfig) })}
+                  </PixelButton>
+                  <PixelButton variant="primary" size="md" onClick={() => { setNotAConfig(undefined); void openHive(knownConfig); }} disabled={!!busy}>
+                    {t('hivePicker.notAHiveOpenKnown', { hive: folderName(knownConfig) })}
                   </PixelButton>
                 </div>
               </div>
@@ -238,12 +292,12 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
             {/* OPEN / CREATE — both browse to a folder; "fresh" mode re-points at it
                 (bootstrapping an empty one, or reusing existing hive data in place). */}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <PixelButton variant="secondary" size="md" onClick={browse} disabled={!!busy}>
+              <PixelButton variant="secondary" size="md" onClick={() => browse('open')} disabled={!!busy}>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                   <Icon name="folder" /> {t('hivePicker.openExisting')}
                 </span>
               </PixelButton>
-              <PixelButton variant="secondary" size="md" onClick={browse} disabled={!!busy}>
+              <PixelButton variant="secondary" size="md" onClick={() => browse('create')} disabled={!!busy}>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                   <Icon name="plus" /> {t('hivePicker.createNew')}
                 </span>

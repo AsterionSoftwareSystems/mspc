@@ -577,7 +577,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // ({{date}}) — the dialog now names the real entry it's about to delete, instead of
   // identical fixed text regardless of which id was requested.
   // 2867 -> 2868 (t-2077, Kelly's review R1): `stuckBanner.deliveryHeld`, the new stuck signal.
-  assert.equal(EN_KEYS.length, 2868, 'the key count is pinned so a silent gain or loss is visible');
+  // 2868 -> 2873 (t-2085, Oscar): the words the t-2084 incident had no way to say. Four for the
+  // picker's "this folder has never been a harness config" question (title, body, the two answers)
+  // and one for the heartbeat age on the locked banner, which is what tells a frozen holder from a
+  // recycled pid. +5, existing section. ar and zh-CN carry the ENGLISH for all five, declared by
+  // name in the PENDING_HUMAN sets of arabic-ui and zh-cn-ui.
+  assert.equal(EN_KEYS.length, 2873, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

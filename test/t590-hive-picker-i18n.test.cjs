@@ -31,6 +31,7 @@ function loadPicker(lang) {
     './PixelButton': { PixelButton: (p) => React.createElement('button', null, p.children) },
     './Icon': { Icon: () => null },
     '@shared/fork': loadTs('src/shared/fork.ts'),
+    '@shared/hiveAtStartup': loadTs('src/shared/hiveAtStartup.ts'),  // t-2085 (#4)
   };
   const mod = { exports: {} };
   new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => stubs[r] ?? require(r));

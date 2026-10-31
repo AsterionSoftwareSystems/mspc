@@ -15,6 +15,7 @@ export type { HireManifest } from '../shared/hire';
 import type { IntegrationRecord, IntegrationTemplate } from '../shared/integrations';
 export type { IntegrationRecord, IntegrationTemplate } from '../shared/integrations';
 import type { UpdateStatus } from '../shared/updateState';
+import type { HiveProbe } from '../shared/hiveAtStartup';
 export type { UpdateStatus } from '../shared/updateState';
 import type { ToolStatus } from '../shared/toolCatalog';
 export type { ToolStatus } from '../shared/toolCatalog';
@@ -778,7 +779,10 @@ const api = {
   },
 
   // ─── Dialog ──────────────────────────────────────────────────────────────
-  chooseFolder: (): Promise<{ ok: true; path: string } | { ok: false; error: string }> =>
+  // t-2085 (#4): `probe` is main's read of the chosen folder (the renderer cannot stat), so the hive
+  // picker can warn before it re-points the app at a folder that has never been a hive. Optional:
+  // every other caller of this dialog ignores it.
+  chooseFolder: (): Promise<{ ok: true; path: string; probe?: HiveProbe | null } | { ok: false; error: string }> =>
     ipcRenderer.invoke('dialog:chooseFolder'),
 
   // ─── Terminal.app ────────────────────────────────────────────────────────

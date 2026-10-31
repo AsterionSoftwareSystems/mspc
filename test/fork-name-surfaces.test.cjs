@@ -65,8 +65,13 @@ test('the window title is the fork name — the HTML <title> and the BrowserWind
   // Electron shows the BrowserWindow title until the page's <title> replaces it.
   const main = code('src/main/index.ts');
   assert.match(main, /import \{ FORK_NAME \} from '\.\.\/shared\/fork';/);
-  assert.ok(main.includes("title: isFloor ? `${FORK_NAME} — Floor` : FORK_NAME,"),
-    'the BrowserWindow title must come from FORK_NAME');
+  // t-2085 (#4): the title now also names the hive this window is showing, so the one line moved
+  // into hiveWindowTitle. The pin follows it rather than being dropped: what it guards is that the
+  // title is BUILT from FORK_NAME, not typed out.
+  assert.ok(main.includes("title: hiveWindowTitle(isFloor),"),
+    'the BrowserWindow title must come from the one builder');
+  assert.ok(main.includes("const base = isFloor ? `${FORK_NAME} — Floor` : FORK_NAME;"),
+    'and that builder must start from FORK_NAME');
   assert.doesNotMatch(main, /title:\s*[^,\n]*Munder Difflin/, 'a BrowserWindow still titles itself Munder Difflin');
 });
 

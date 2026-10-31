@@ -389,6 +389,9 @@ const enT = (k, o = {}) => String(k.split('.').reduce((n, p) => (n == null ? n :
 const PASSTHROUGH_STUBS = {
   'react-i18next': { useTranslation: () => ({ t: enT }) },
   '@shared/fork': loadTs('src/shared/fork.ts'),
+  // t-2085 (#4): HivePicker's path/warning decisions live in shared now, and this loader resolves
+  // no aliases — an unstubbed import of them fails every render in this file.
+  '@shared/hiveAtStartup': loadTs('src/shared/hiveAtStartup.ts'),
   './PixelPanel': { PixelPanel: (p) => React.createElement('div', { 'data-panel-title': p.title }, p.children) },
   './PixelButton': { PixelButton: (p) => React.createElement('button', { onClick: p.onClick, disabled: p.disabled }, p.children) },
   './Icon': { Icon: () => null }

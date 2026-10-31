@@ -68,6 +68,31 @@ export function decideStartupHive(pref: unknown, current: string | null, probes:
   return { kind: 'picker', reason: `last hive ${probes.current?.reason ?? 'unset'}` };
 }
 
+/** t-2085 (#4): the folder NAME that tells two harness configs apart, on both platforms. The
+ *  renderer used to split on '/' only, so every row and every warning on Windows showed the whole
+ *  C:\\Users\\...\\hive path — on the floor where the t-2084 incident happened. */
+export function configFolderName(path: string): string {
+  return path.split(/[/\\]/).filter(Boolean).pop() ?? path;
+}
+
+/** t-2085 (#4): should the picker ASK before it re-points the app at this folder?
+ *
+ *  Only for "open an existing config": landing on a folder that has never been one is almost
+ *  always the wrong folder, and re-pointing at it is how the t-2084 floor ended up looking at an
+ *  empty board with its real team untouched on disk. "Create new" is not asked — an empty folder
+ *  is the point — and neither is a folder we could not probe, or one we have nothing to offer
+ *  instead of: a warning whose only answer is the same click is noise.
+ *
+ *  A pure decision rather than a condition inside the component, so the test runs THIS and not a
+ *  copy of it. */
+export function shouldWarnNotAConfig(
+  intent: 'open' | 'create',
+  probe: HiveProbe | null | undefined,
+  knownConfig: string | null | undefined
+): boolean {
+  return intent === 'open' && !!probe && !probe.ok && probe.reason === 'not-a-hive' && !!knownConfig;
+}
+
 export interface StartupDeps {
   probe: () => Promise<StartupProbes>;
   /** t-564: re-checked (and re-attempted, if refused) every call — see the IPC handler's

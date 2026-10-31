@@ -22,7 +22,9 @@ export interface HiveLockInfo {
  *  "nothing to lock" (no harnessHome) and "already hold it" — a caller only needs to
  *  react to the two refusal shapes. */
 export type HiveOpenGate =
-  | { ok: true; reclaimed?: { reason: 'dead' | 'stale-heartbeat' | 'corrupt'; previousPid: number | null } }
+  // t-2085 (#3): 'pid-reused' is the same-host reason the t-2084 incident needed — a live pid that
+  // is demonstrably not the process that wrote the lock.
+  | { ok: true; reclaimed?: { reason: 'dead' | 'pid-reused' | 'stale-heartbeat' | 'corrupt'; previousPid: number | null } }
   | { ok: false; reason: 'legacy-owner'; pid: number }
   | { ok: false; reason: 'mspc-owner'; info: HiveLockInfo }
   // t-562m: bootstrapping the hive's services THREW (openHiveGuarded). t-562t: the lock is KEPT —
