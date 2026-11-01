@@ -159,10 +159,17 @@ function staleReason(
   // held by any live process at all — every process died with that boot — so its pid is somebody
   // else's too. Both facts need the fields, and an old lock or a non-Linux host has neither: there
   // the heartbeat below is the whole same-host rule, deliberately.
-  if (thisBoot !== null && info.bootId !== undefined && info.bootId !== thisBoot) return 'pid-reused';
+  // t-2085 K3 (Kelly, executed): `info.bootId !== undefined` is ALSO true for null, '', 0, {} and
+  // [], and none of those equals thisBoot — so a lock whose bootId was serialised as null read as a
+  // DIFFERENT boot and a live same-host holder with a fresh heartbeat was reclaimed. Same shape as
+  // M2's startedTicks (a missing value written as null), in the branch three lines down from it. A
+  // bootId is a value only when it is a non-empty string; anything else is "this lock does not say",
+  // which falls through to the heartbeat exactly like an old lock or a non-Linux host.
+  const lockBoot = typeof info.bootId === 'string' && info.bootId !== '' ? info.bootId : null;
+  if (thisBoot !== null && lockBoot !== null && lockBoot !== thisBoot) return 'pid-reused';
   const started = startedTicksOf(info.pid);
   if (started !== null && typeof info.startedTicks === 'number'
-      && (thisBoot === null || info.bootId === undefined || info.bootId === thisBoot)
+      && (thisBoot === null || lockBoot === null || lockBoot === thisBoot)
       && started > info.startedTicks + PID_REUSE_MARGIN_TICKS) return 'pid-reused';
   // Same host, alive, and either the same process or an OS that cannot tell us: fall back to the
   // heartbeat. A holder that has not written one in ten minutes is not running this app's beat.

@@ -570,6 +570,32 @@ test('#3/M2 a startedTicks that is not a NUMBER is not a verdict — null must n
   }
 });
 
+test('#3/K3 a bootId that is not a NON-EMPTY STRING does not make it another boot', () => {
+  // Kelly's K3, found by her on 8fca1ce9 and executed against the real acquireHiveLock. The old
+  // predicate was `info.bootId !== undefined`, which null, '', 0, {} and [] all satisfy, and none of
+  // them equals thisBoot — so a LIVE holder on THIS boot, heartbeat written a moment ago, was
+  // reclaimed as 'pid-reused'. Two instances writing one hive, which is the single outcome the
+  // same-host rule exists to prevent. I had just fixed this exact shape for startedTicks (m22) and
+  // did not look three lines down at bootId: a value-or-nothing field needs the same predicate
+  // EVERYWHERE it is read, and the place to check is every read, not the one the mutant pointed at.
+  for (const bad of [null, '', 0, {}, []]) {
+    const dir = tmpDir('t2085lock-');
+    writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString(), bootId: bad }));
+    const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 100000 }));
+    assert.equal(r.ok, false, `bootId ${JSON.stringify(bad)} must not read as another boot`);
+    assert.notEqual(r.reason, 'pid-reused');
+  }
+  // And the two ends that must keep working: the same boot is refused, a genuinely other boot is reuse.
+  const same = tmpDir('t2085lock-');
+  writeLock(same, lockInfo({ heartbeatAt: new Date().toISOString(), bootId: 'boot-a' }));
+  assert.equal(LOCK.acquireHiveLock(same, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 100000 })).ok, false);
+  const other = tmpDir('t2085lock-');
+  writeLock(other, lockInfo({ heartbeatAt: new Date().toISOString(), bootId: 'boot-b' }));
+  const ro = LOCK.acquireHiveLock(other, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 100000 }));
+  assert.equal(ro.ok, true);
+  assert.equal(ro.reason, 'pid-reused', 'a lock from before the reboot is still reuse, from the LOCK');
+});
+
 test('#3/M2 a lock from ANOTHER BOOT cannot be held by anything alive', () => {
   const dir = tmpDir('t2085lock-');
   writeLock(dir, lockInfo({ bootId: 'boot-before-the-reboot', heartbeatAt: new Date().toISOString() }));
