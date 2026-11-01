@@ -124,11 +124,46 @@ test('t-2089 a git call that fails for a reason that is not git’s answer says 
   assert.equal(events(again.root, 'git-failed').length, 0);
 });
 
-test('t-2089 SOURCE CHECK: the one sync git call site carries the buffer and reports its errors', () => {
+test('t-2089 P3: a repeated failure is ONE line per op+code, and a different op still gets its own', () => {
+  // Kelly's P3. The dedupe key is op+code against the LAST failure, so this test has to show both
+  // halves: that a repeat is silent, and that the dedupe is "not twice in a row" rather than "once
+  // per process lifetime" — a recurring failure that stopped being reported would be the same
+  // silence this card exists to end, just quieter.
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-dup')]);
+  withEnv('CTH_TEST_GIT_MAX_BUFFER', '64', () => {
+    mgr.git(['show', 'HEAD:tasks.json'], root);
+    mgr.git(['show', 'HEAD:tasks.json'], root);
+    mgr.git(['show', 'HEAD:tasks.json'], root);
+    let failed = events(root, 'git-failed');
+    assert.equal(failed.length, 1, 'three identical failures, one line');
+    assert.equal(failed[0].code, 'ENOBUFS');
+    assert.equal(failed[0].op, 'show HEAD:tasks.json');
+
+    mgr.git(['show', 'HEAD'], root);                  // same code, DIFFERENT op
+    failed = events(root, 'git-failed');
+    assert.equal(failed.length, 2, 'a different op is a different failure and says so');
+    assert.equal(failed[1].op, 'show HEAD');
+
+    mgr.git(['show', 'HEAD:tasks.json'], root);       // the first op, after something intervened
+    failed = events(root, 'git-failed');
+    assert.equal(failed.length, 3, 'still reporting: the dedupe suppresses a repeat, never the fact');
+  });
+});
+
+test('t-2089 SOURCE CHECK: the one sync git call site carries the buffer, leaves t-731’s pinned line intact, and reports its errors', () => {
   const hv = fs.readFileSync(path.join(__dirname, '..', 'src/main/hive.ts'), 'utf8');
-  assert.match(hv, /cwd, encoding: 'utf8', timeout: 8000, maxBuffer: gitSyncMaxBuffer\(\), env: \{ \.\.\.process\.env, LC_ALL: 'C' \}/);
+  assert.equal(hv.split('maxBuffer: gitSyncMaxBuffer()').length - 1, 1, 'exactly one sync call site carries the buffer');
+  // t-731 pins this exact substring in this same file and asserts it matches ONCE. My first
+  // attempt inserted maxBuffer INTO the middle of it, which made their anchor 0 and failed another
+  // card's test — found by a suite run 50 minutes after I wrote it. Pinning it here as well turns
+  // their pin into MY red light, in my own file, in seconds. A stacked card is supposed to keep its
+  // parents' checks working; this is the cheapest way to notice when it does not.
+  const T731_ANCHOR = "timeout: 8000, env: { ...process.env, LC_ALL: 'C' }";
+  assert.equal(hv.split(T731_ANCHOR).length - 1, 1,
+    `t-731's pinned options line must survive verbatim (and exactly once): ${T731_ANCHOR}`);
   assert.match(hv, /if \(res\.error\) \{/);
-  assert.match(hv, /kind: 'git-failed', op:/);
+  assert.match(hv, /kind: 'git-failed', op, code/);
   // runGitAsync streams into strings and has no maxBuffer to hit, so it is deliberately untouched.
   const asyncFn = hv.slice(hv.indexOf('export function runGitAsync'), hv.indexOf('export function runGitAsync') + 1200);
   assert.doesNotMatch(asyncFn, /maxBuffer/, 'the async path has no buffer limit to raise');
