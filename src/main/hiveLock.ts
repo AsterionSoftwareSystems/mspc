@@ -84,6 +84,11 @@ export function isAlive(pid: number): boolean {
   } catch { return true; }
 }
 
+/** TYPES ONLY, deliberately. t-2085 P3 (Kelly): do NOT move the heartbeat/ticks/bootId PARSING in
+ *  here to "tidy it up". A lock this function rejects makes readHiveLock return null, and a caller
+ *  treats null as a corrupt lock, which it RECLAIMS — so refusing an unparseable heartbeat here
+ *  turns the very input P3 closed back into a stolen hive. This is the type gate; `staleReason` is
+ *  the one place that decides what a lock MEANS. */
 function isWellFormed(j: unknown): j is HiveLockInfo {
   const o = j as Record<string, unknown> | null;
   return !!o && typeof o.pid === 'number' && typeof o.hostname === 'string' &&
