@@ -245,6 +245,30 @@ test('#1 NEGATIVE CONTROL: a card that QUOTES mojibake is documentation, not dam
   assert.equal(HIVE.looksReEncoded(text), false, 'a ratio, not a count: this must not stop the floor');
 });
 
+test('#1/K1 THE RATIO IS LOAD-BEARING: a board where thirty cards quote the incident is not damage', () => {
+  // Mutant m05 (`pairs >= floor && pairs > clean * ratio` -> `pairs >= floor`) SURVIVED the first
+  // real mutant run, and it survived honestly: my negative control is ONE card quoting the
+  // incident, about 7 pairs against 161 clean, which stays under the floor of 200 whether or not
+  // the ratio is there. So the floor was measured and the ratio — the counterweight that makes a
+  // REFUSAL safe to mint — was not. This is the case the ratio exists for, and it is not
+  // hypothetical: every card about this incident quotes `ÃƒÂ±`, so a board that has been discussing
+  // it for a week looks exactly like this.
+  const tasks = [...spanishLedger(118).tasks, ...Array.from({ length: 30 }, (_, i) => card(`q-${i}`, {
+    title: 'Postmortem del reencodeo',
+    detail: 'El incidente: ñ -> Ã± -> ÃƒÂ± -> ÃƒÆ’Ã‚Â± (PowerShell 5.1 reencodea en cada edición). '
+      + 'Se repitió unas once veces: 670 KB -> 1.17 GB. Más detalle en la nota del incidente.'
+  }))];
+  const text = JSON.stringify({ tasks }, null, 2);
+  const { pairs, clean } = HIVE.mojibakeStats(text);
+  // Measured, so the test says what it is standing on: 210 pairs / 1772 clean on this branch.
+  assert.ok(pairs >= HIVE.MOJIBAKE_FLOOR_DEFAULT,
+    `the quoted sequences are OVER the floor, which is the whole point (${pairs} >= ${HIVE.MOJIBAKE_FLOOR_DEFAULT})`);
+  assert.ok(clean > pairs * HIVE.MOJIBAKE_RATIO_DEFAULT,
+    `and the board is still full of real accents (${clean} clean vs ${pairs} pairs)`);
+  assert.equal(HIVE.looksReEncoded(text), false,
+    'so the RATIO is the only thing standing between this floor and a refusal it cannot clear');
+});
+
 test('#1 a re-encoded ledger is held: a good board is served, writes are refused, the bytes stay put', () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks(spanishLedger(40).tasks);
@@ -522,6 +546,28 @@ test('#3/M2 a forward WALL-CLOCK step never produces the RECYCLED verdict — an
     now: future, bootId: 'boot-a', startedTicksOf: () => 100000
   }));
   assert.equal(r3.ok, false, 'the holder is live and breathing on the new clock');
+});
+
+test('#3/M2 a startedTicks that is not a NUMBER is not a verdict — null must not read as zero', () => {
+  // Mutant m22 made the field check vacuous: `typeof info.startedTicks === 'number'` -> `(... || true)`.
+  // It SURVIVED, and working out why is the point. With the field ABSENT the mutant is harmless —
+  // `undefined + 500` is NaN and `started > NaN` is false — which is why every test I had passed.
+  // With the field present but NULL it is not harmless at all: `null + 500` is 500, so any real
+  // process (ticks in the hundreds of thousands) compares greater and a LIVE holder is judged
+  // 'pid-reused'. A JSON writer that serialises an absent value as null is all it takes, and the
+  // whole reason this rule exists is that reclaiming a live holder means two instances on one hive.
+  const dir = tmpDir('t2085lock-');
+  writeLock(dir, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: null, bootId: 'boot-a' }));
+  const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 900000 }));
+  assert.equal(r.ok, false, 'a null is a missing number, not a start at tick zero');
+  assert.notEqual(r.reason, 'pid-reused');
+  // Same for the other shapes a hand-edited or older lock can carry.
+  for (const bad of ['100000', true, {}, []]) {
+    const d = tmpDir('t2085lock-');
+    writeLock(d, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: bad, bootId: 'boot-a' }));
+    const res = LOCK.acquireHiveLock(d, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 900000 }));
+    assert.equal(res.ok, false, `startedTicks ${JSON.stringify(bad)} must not decide anything`);
+  }
 });
 
 test('#3/M2 a lock from ANOTHER BOOT cannot be held by anything alive', () => {

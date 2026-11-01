@@ -80,7 +80,14 @@ test('the cwd hints of the package main read are answered; the next package repl
 
 test('main wires it: its picker notes the folder, the registry supplies the agents\' folders, expandTilde canonicalises', () => {
   const idx = code('src/main/index.ts');
-  assert.match(idx, /noteKnownFolder\(res\.filePaths\[0\]\);[^\n]*\n\s*return \{ ok: true as const, path: res\.filePaths\[0\] \};/);
+  // t-2085 #4 (god's decision, 2026-11-01): `dialog:chooseFolder` now also returns
+  // `probe: probeHive(res.filePaths[0])`, so the picker can warn when the chosen folder is not a
+  // config. That made this pin's exact object literal impossible to satisfy while making the
+  // change at all — there is no way to return a probe and still end at `path: res.filePaths[0] };`.
+  // Relaxed to admit EXTRA FIELDS after `path`, and nothing more: what t-540 protects is that main
+  // NOTES the folder immediately before handing that SAME path to the renderer, and both halves of
+  // that are still pinned below.
+  assert.match(idx, /noteKnownFolder\(res\.filePaths\[0\]\);[^\n]*\n\s*return \{ ok: true as const, path: res\.filePaths\[0\](,[^\n]*)? \};/);
   assert.match(idx, /registerFloorBackupIpc\(\{\s*ipcMain,\s*registeredCwds: \(\) => Object\.values\(hive\.registry\(\)\.agents\)/);
   assert.match(idx, /expand: expandTilde,/);
 });
