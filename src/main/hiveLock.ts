@@ -24,7 +24,7 @@
  *     property a real flock(2) would, cross-platform, with no native module.
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
-import { hostname as osHostname } from 'node:os';
+import { hostname as osHostname, uptime as osUptime } from 'node:os';
 import { join } from 'node:path';
 import type { HiveLockInfo } from '../shared/hiveLock';
 
@@ -121,6 +121,20 @@ export function readHiveLock(hiveRoot: string): HiveLockInfo | null {
  *  against, and the heartbeat is the only same-host rule — which is what clears the incident's
  *  recycled-pid lock on Windows, in at most ten minutes, with the banner's heartbeat age explaining
  *  the wait. */
+/** Seconds since boot, or null where the platform will not say. This is the monotonic NOW that
+ *  `heartbeatBootS` needs: no wall-clock step, NTP correction or timezone change can move it, which
+ *  is the entire reason that field exists beside the ISO beat.
+ *
+ *  NOT `processStartTicks`, which is a process START time and never changes while the process runs.
+ *  My own t-2093 design note had the two confused, and a heartbeat built on a start time would
+ *  simply never advance — the staleness rule could never fire, and nothing would ever look wrong. */
+export function bootSeconds(): number | null {
+  try {
+    const up = osUptime();
+    return Number.isFinite(up) && up >= 0 ? up : null;
+  } catch { return null; }
+}
+
 export function processStartTicks(pid: number): number | null {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -152,7 +166,8 @@ function staleReason(
   now: number,
   hostname: string,
   startedTicksOf: (pid: number) => number | null,
-  thisBoot: string | null
+  thisBoot: string | null,
+  bootSecondsOf: () => number | null = bootSeconds
 ): 'dead' | 'pid-reused' | 'stale-heartbeat' | null {
   if (info.hostname !== hostname) {
     const age = now - Date.parse(info.heartbeatAt);
@@ -192,6 +207,26 @@ function staleReason(
   // consulted the heartbeat at all, it trusted the pid. An unreadable timestamp is not evidence of
   // abandonment; it is the lock declining to say, and a live pid keeps its hive. The cross-host path
   // above keeps NaN = stale, which is its own older rule and is right there: no pid to ask.
+  // t-2093: prefer a beat that NO CLOCK CAN MOVE. Both sides must carry one and the boot ids must
+  // agree — a count since boot from another boot is a different origin, not a smaller number (K3's
+  // lesson, reused rather than rediscovered). Anything missing falls through to the SAME ISO
+  // comparison below, shared and not copied, so the fallback cannot rot on its own.
+  //
+  // The predicate is `isFinite && >= 0`, deliberately NOT P2's `isInteger && > 0`: os.uptime()
+  // returns FRACTIONAL seconds, and 0 is a legitimate value (a lock taken in the first second after
+  // boot). P2's lesson is "parse the field once with the right predicate FOR THAT FIELD", not "reuse
+  // the predicate" — copying it here would have rejected every real beat.
+  const lockBeatS = Number.isFinite(info.heartbeatBootS) && (info.heartbeatBootS as number) >= 0
+    ? (info.heartbeatBootS as number) : null;
+  const myBeatS = bootSecondsOf();
+  if (lockBeatS !== null && myBeatS !== null
+      && thisBoot !== null && lockBoot !== null && lockBoot === thisBoot) {
+    const elapsedMs = (myBeatS - lockBeatS) * 1000;
+    // A beat AHEAD of ours is not evidence of abandonment (a restored snapshot can do it): the lock
+    // declines to say, and a live pid on this host keeps its hive. Same fail-closed choice as P3.
+    if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+    return elapsedMs >= HIVE_LOCK_SAME_HOST_STALE_MS ? 'stale-heartbeat' : null;
+  }
   const hb = Date.parse(info.heartbeatAt);
   if (!Number.isFinite(hb)) return null;
   if (now - hb >= HIVE_LOCK_SAME_HOST_STALE_MS) return 'stale-heartbeat';
@@ -219,6 +254,9 @@ export interface AcquireOpts {
   /** t-2085 (#3) test seam: how to ask when a pid's process started, in ticks since boot.
    *  Production passes nothing and gets `processStartTicks` (Linux /proc, `null` everywhere else). */
   startedTicksOf?: (pid: number) => number | null;
+  /** t-2093 test seam: this host's seconds-since-boot. Production passes nothing and gets
+   *  `bootSeconds()`. Injected so the tests move no clock at all. */
+  bootSecondsOf?: () => number | null;
   /** t-2085 M2 test seam: this boot's id. Production passes nothing and gets `bootId()`. */
   bootId?: string | null;
 }
@@ -240,11 +278,15 @@ export function acquireHiveLock(hiveRoot: string, opts: AcquireOpts): AcquireRes
   // back to the heartbeat when they are missing rather than guessing.
   const myTicks = (opts.startedTicksOf ?? processStartTicks)(opts.pid);
   const myBoot = opts.bootId !== undefined ? opts.bootId : bootId();
+  // t-2093: the monotonic beat, written at acquire time so a lock is comparable from its first
+  // moment. Absent where os.uptime() will not answer, exactly like the two fields above.
+  const myBootS = (opts.bootSecondsOf ?? bootSeconds)();
   const mine: HiveLockInfo = {
     pid: opts.pid, hostname, appIdentity: opts.appIdentity, isolated: opts.isolated,
     version: opts.version, startedAt: new Date(now).toISOString(), heartbeatAt: new Date(now).toISOString(),
     ...(myTicks !== null ? { startedTicks: myTicks } : {}),
-    ...(myBoot !== null ? { bootId: myBoot } : {})
+    ...(myBoot !== null ? { bootId: myBoot } : {}),
+    ...(myBootS !== null ? { heartbeatBootS: myBootS } : {})
   };
   mkdirSync(hiveRoot, { recursive: true });
   if (writeExclusive(path, mine)) return { ok: true, reclaimed: false };
@@ -255,7 +297,7 @@ export function acquireHiveLock(hiveRoot: string, opts: AcquireOpts): AcquireRes
   // hostname afterwards, which could only ever say 'dead' for our own host — so a same-host
   // reclaim could not report WHY, and the two same-host reasons this card adds had nowhere to go.
   const reason = staleReason(existing, now, hostname, opts.startedTicksOf ?? processStartTicks,
-    opts.bootId !== undefined ? opts.bootId : bootId());
+    opts.bootId !== undefined ? opts.bootId : bootId(), opts.bootSecondsOf ?? bootSeconds);
   if (!reason) return { ok: false, info: existing };
   overwrite(path, mine);
   return { ok: true, reclaimed: true, reason, previous: existing };
@@ -264,10 +306,19 @@ export function acquireHiveLock(hiveRoot: string, opts: AcquireOpts): AcquireRes
 /** Rewrite `heartbeatAt` in place, but ONLY if the file still names our own pid — if it was
  *  reclaimed as stale out from under us (a very long GC pause, say), resurrecting it would
  *  steal the hive back from whoever legitimately took it over. */
-export function touchHiveLock(hiveRoot: string, pid: number, now = Date.now()): void {
+export function touchHiveLock(hiveRoot: string, pid: number, now = Date.now(),
+                              bootSecondsOf: () => number | null = bootSeconds): void {
   const existing = readHiveLock(hiveRoot);
   if (!existing || existing.pid !== pid) return;
-  overwrite(lockFilePath(hiveRoot), { ...existing, heartbeatAt: new Date(now).toISOString() });
+  // t-2093: the monotonic beat is written HERE, inside the same-pid guard above, and nowhere else.
+  // Outside it we would refresh a lock somebody else now owns — the precise thing that guard was
+  // added to prevent — and we would do it with a beat that looks authoritative.
+  const s = bootSecondsOf();
+  overwrite(lockFilePath(hiveRoot), {
+    ...existing,
+    heartbeatAt: new Date(now).toISOString(),
+    ...(s !== null ? { heartbeatBootS: s } : {})
+  });
 }
 
 /** Same ownership check as `touchHiveLock`, then delete. Never touches a lock another

@@ -22,6 +22,18 @@ export interface HiveLockInfo {
    *  falls back to the heartbeat when they are missing instead of guessing. */
   startedTicks?: number;
   bootId?: string;
+  /** t-2093: seconds since boot at the last beat, written beside `heartbeatAt`. OPTIONAL, and
+   *  meaningless on its own: it may only be compared against a reader's own `os.uptime()` when both
+   *  sides carry a `bootId` and the two AGREE, because a count since boot taken in another boot is
+   *  not a smaller number, it is a different origin (the K3 lesson). Absent on every lock written
+   *  before 0.4.677 and on any host where `os.uptime()` throws, which is why the decision falls
+   *  back to `heartbeatAt` rather than inventing a verdict.
+   *
+   *  It exists because `heartbeatAt` is WALL CLOCK on both sides of the staleness subtraction, so a
+   *  clock step decides liveness: stepped backward, a dead holder looks fresh for ever and the hive
+   *  freezes until someone deletes owner.lock by hand; stepped forward, a LIVE holder reads as stale
+   *  and its lock is stolen. A count since boot cannot be stepped. */
+  heartbeatBootS?: number;
 }
 
 /** What `hive.acquireLock()` / the `hive:lockStatus` IPC reports. `ok:true` covers both
