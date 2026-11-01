@@ -179,8 +179,17 @@ function staleReason(
       && started > lockTicks + PID_REUSE_MARGIN_TICKS) return 'pid-reused';
   // Same host, alive, and either the same process or an OS that cannot tell us: fall back to the
   // heartbeat. A holder that has not written one in ten minutes is not running this app's beat.
-  const age = now - Date.parse(info.heartbeatAt);
-  if (!Number.isFinite(age) || age >= HIVE_LOCK_SAME_HOST_STALE_MS) return 'stale-heartbeat';
+  //
+  // t-2085 P3 (Kelly): heartbeatAt is the THIRD value-or-nothing field in this function, and on this
+  // path it was failing OPEN. isWellFormed only requires a string, so '' or any unparseable date
+  // gives NaN, and `!Number.isFinite(age)` then read as 'stale-heartbeat' — reclaiming a hive from a
+  // LIVE process on this host. That fail-open is new in this card: before t-2085 the same host never
+  // consulted the heartbeat at all, it trusted the pid. An unreadable timestamp is not evidence of
+  // abandonment; it is the lock declining to say, and a live pid keeps its hive. The cross-host path
+  // above keeps NaN = stale, which is its own older rule and is right there: no pid to ask.
+  const hb = Date.parse(info.heartbeatAt);
+  if (!Number.isFinite(hb)) return null;
+  if (now - hb >= HIVE_LOCK_SAME_HOST_STALE_MS) return 'stale-heartbeat';
   return null;
 }
 

@@ -599,6 +599,39 @@ test('#3/K3 a bootId that is not a NON-EMPTY STRING does not make it another boo
   assert.equal(ro.reason, 'pid-reused', 'a lock from before the reboot is still reuse, from the LOCK');
 });
 
+test('#3/P3 an UNREADABLE heartbeat on this host does not hand over a live hive', () => {
+  // Kelly's P3, the third field of the same shape — and the one where my card made things WORSE
+  // than before it: until t-2085 the same host decided on the pid alone and never read heartbeatAt,
+  // so an unparseable timestamp could not cost anyone their hive. isWellFormed only requires a
+  // string, so '' and 'yesterday' and a locale-formatted date all produce NaN, and the old
+  // `!Number.isFinite(age)` branch called that STALE. An unreadable timestamp is the lock declining
+  // to say; a live pid keeps its hive, and it is the FOURTH time in this card that a value-or-nothing
+  // field needed to be parsed once instead of type-checked in passing.
+  for (const bad of ['', 'yesterday', '31/10/2026 22:45', 'null', 'Invalid Date']) {
+    const dir = tmpDir('t2085lock-');
+    writeLock(dir, lockInfo({ heartbeatAt: bad }));
+    const r = LOCK.acquireHiveLock(dir, lockOpts(process.pid));
+    assert.equal(r.ok, false, `heartbeatAt ${JSON.stringify(bad)} must not read as abandoned`);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'owner.lock'), 'utf8')).version, '0.4.674',
+      'the holder still owns the lock file');
+  }
+  // A REAL timestamp still decides, in both directions: the ten-minute rule is untouched.
+  const fresh = tmpDir('t2085lock-');
+  writeLock(fresh, lockInfo({ heartbeatAt: new Date().toISOString() }));
+  assert.equal(LOCK.acquireHiveLock(fresh, lockOpts(process.pid)).ok, false);
+  const old = tmpDir('t2085lock-');
+  writeLock(old, lockInfo({ heartbeatAt: new Date(Date.now() - 11 * 60000).toISOString() }));
+  const ro = LOCK.acquireHiveLock(old, lockOpts(process.pid));
+  assert.equal(ro.ok, true);
+  assert.equal(ro.reason, 'stale-heartbeat');
+  // And the CROSS-HOST rule keeps its own older behaviour: no pid to ask, so NaN is still stale.
+  const far = tmpDir('t2085lock-');
+  writeLock(far, lockInfo({ hostname: 'otherbox', heartbeatAt: '' }));
+  const rf = LOCK.acquireHiveLock(far, lockOpts(process.pid));
+  assert.equal(rf.ok, true, 'a lock from another host with no readable beat is still reclaimable');
+  assert.equal(rf.reason, 'stale-heartbeat');
+});
+
 test('#3/M2 a lock from ANOTHER BOOT cannot be held by anything alive', () => {
   const dir = tmpDir('t2085lock-');
   writeLock(dir, lockInfo({ bootId: 'boot-before-the-reboot', heartbeatAt: new Date().toISOString() }));
