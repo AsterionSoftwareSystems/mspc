@@ -430,3 +430,31 @@ test('t-2104 (Jim P2): an existing DEST is rm -rf\'d only when it is a previous 
     } finally { fs.rmSync(src, { recursive: true, force: true }); }
   } finally { fs.rmSync(dest, { recursive: true, force: true }); }
 });
+
+test('t-2104 (Jim P2-2): the ASTRAL checkout is never a destination, and no git work tree is ever rm -rf\'d', () => {
+  const src = makeFixtureAstral();
+  const other = makeDest();
+  try {
+    const root = path.join(other, 'repo');
+    fs.mkdirSync(root);
+    const opts = { explicit: true, allowOutside: true, src };
+    assert.throws(() => checkDest(root, src, opts), /ASTRAL checkout/, 'the checkout itself (SRC and DEST swapped)');
+    assert.throws(() => checkDest(root, path.join(src, 'dist'), opts), /ASTRAL checkout/, 'inside it');
+    assert.throws(() => checkDest(root, path.dirname(src), opts), /ASTRAL checkout|holds the repo|home directory/, 'holding it');
+    // the end to end swap: the checkout survives, untouched
+    const err = runSyncExpectFailure(src, src);
+    assert.ok(err, 'refused');
+    assert.match(String(err.stderr) + String(err.message), /ASTRAL checkout/);
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: src, encoding: 'utf8' }), '', 'the checkout is exactly as it was');
+    // any git work tree, even one whose package.json is named astral-scm and not reached as SRC
+    const wt = makeFixtureAstral();
+    try {
+      assert.throws(() => checkDestContents(wt), /git work tree/);
+      fs.writeFileSync(path.join(wt, 'VENDORED.json'), '{}');
+      assert.throws(() => checkDestContents(wt), /git work tree/, 'a VENDORED.json does not make a work tree a vendoring');
+    } finally { fs.rmSync(wt, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  }
+});

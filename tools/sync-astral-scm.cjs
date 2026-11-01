@@ -58,8 +58,9 @@
  *    working tree: `npm run build` there is `rm -rf dist && tsc`). The files the
  *    checkout holds (`git ls-files -co --exclude-standard`: tracked and
  *    untracked, never ignored output) are copied into a private directory; its
- *    `node_modules` is the checkout's, by symlink, read only (a fresh checkout has
- *    none, Oscar's TS2688). Build and pack happen there; the checkout is only
+ *    `node_modules` is the checkout's, by symlink (a fresh checkout has none,
+ *    Oscar's TS2688) -- read only by convention, not enforced (Kelly N1): the
+ *    build is the package's own `tsc`, which writes only `dist/` in the copy. Build and pack happen there; the checkout is only
  *    read, and the provenance recheck below still compares it before and after.
  */
 
@@ -138,9 +139,17 @@ const climbs = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.
  *  path (the repo itself, or anything a symlink leads out to, is refused). Never,
  *  whatever the flags: a DEST that holds the repo (its parent, `~`, `..`) or is
  *  the file system root or the home directory -- this step rm -rf's DEST (Jim P2). */
-function checkDest(root, dest, { explicit, allowOutside }) {
+function checkDest(root, dest, { explicit, allowOutside, src }) {
   const realRoot = realpathish(root);
   const realDest = realpathish(dest);
+  if (src) {
+    // Jim P2-2: the ASTRAL checkout is never a destination (ASTRAL_SRC_DIR and ASTRAL_VENDOR_DEST_DIR swapped would
+    // rm -rf a developer's working tree), nor anything inside it or holding it
+    const realSrc = realpathish(src);
+    if (!climbs(path.relative(realSrc, realDest)) || !climbs(path.relative(realDest, realSrc))) {
+      throw new Error(`refusing to vendor into ${dest}: it is, holds or lies inside the ASTRAL checkout (${realSrc}) this step reads`);
+    }
+  }
   const rel = path.relative(realRoot, realDest);
   if (rel !== '' && !climbs(rel)) return realDest;
   if (rel === '') throw new Error(`refusing to vendor into ${dest}: it IS the repo (${realRoot}), which this step would rm -rf`);
@@ -163,6 +172,8 @@ function checkDestContents(dest) {
   } catch {
     return; // not there yet (or not a directory: mkdir below fails on it)
   }
+  // Jim P2-2: a git work tree is never a vendoring (ASTRAL's own checkout has a package.json named astral-scm too)
+  if (names.includes('.git')) throw new Error(`refusing to vendor into ${dest}: it is a git work tree, never a previous vendoring`);
   if (names.length === 0 || names.includes('VENDORED.json')) return;
   try {
     if (JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8')).name === 'astral-scm') return;
@@ -173,7 +184,8 @@ function checkDestContents(dest) {
 }
 
 /** t-2104: the checkout's files (tracked and untracked, never ignored) copied
- *  into `work`, with the checkout's node_modules linked in, read only. */
+ *  into `work`, with the checkout's node_modules linked in (read only by
+ *  convention, not enforced: Kelly N1). */
 function copySource(srcDir, work) {
   const list = execFileSync('git', ['ls-files', '-z', '-c', '-o', '--exclude-standard'], { cwd: srcDir }).toString('utf8').split('\0').filter(Boolean);
   for (const rel of [...new Set(list)]) {
@@ -226,7 +238,7 @@ function main() {
     );
   }
 
-  const dest = checkDest(ROOT, DEST, { explicit: !!process.env.ASTRAL_VENDOR_DEST_DIR, allowOutside: ALLOW_OUTSIDE });
+  const dest = checkDest(ROOT, DEST, { explicit: !!process.env.ASTRAL_VENDOR_DEST_DIR, allowOutside: ALLOW_OUTSIDE, src: SRC });
   checkDestContents(dest);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-astral-scm-'));
