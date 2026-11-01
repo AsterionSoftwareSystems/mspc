@@ -67,6 +67,18 @@ test('t2091: the additions are there, in the places the research note asked for'
   assert.ok(codexIds.indexOf('gpt-6.1-sol') < codexIds.indexOf('gpt-6-sol'), 'GPT-6.1 Sol sits above the plain GPT-6 Sol (newest-first)');
 
   assert.ok(byId('antigravity', 'Gemini 4 Argon (High)'), 'Gemini 4 Argon missing from antigravity');
+});
+
+test('t2091: every gpt-6.1-* codex row pins the CLI-floor hint in its label (Kelly\'s KM2, required)', () => {
+  // Jim's P2 fix (this floor runs codex-cli 0.154.0, gpt-6.1-* needs >= 0.159.0) is the only
+  // user-facing protection against a spawn that fails here. Without this assertion a later
+  // catalog refresh could drop the hint silently -- Kelly's mutant (dropping it from the label)
+  // survived the first pass with no test change. Pin it directly.
+  const sixOnePlus = entries('codex').filter((m) => typeof m.id === 'string' && /^gpt-6\.1-/.test(m.id));
+  assert.ok(sixOnePlus.length >= 2, 'expected gpt-6.1-sol and gpt-6.1-terra to exist');
+  for (const m of sixOnePlus) {
+    assert.match(m.label, /needs Codex CLI 0\.159\+/, `${m.id}: label must carry the CLI-floor hint`);
+  }
   assert.equal(entries('antigravity')[1].id, 'Gemini 4 Argon (High)', 'Argon is the first real row (after the CLI-default placeholder)');
   for (const id of ['Claude Sonnet 5.5 (Thinking)', 'Claude Opus 5.5 (Thinking)']) assert.ok(byId('antigravity', id), id);
 
