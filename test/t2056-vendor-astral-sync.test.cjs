@@ -25,7 +25,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'tools', 'sync-astral-scm.cjs');
-const { astralGitState, astralIsAncestorOfMain } = require('../tools/sync-astral-scm.cjs');
+const { astralGitState, astralIsAncestorOfMain, checkDest } = require('../tools/sync-astral-scm.cjs');
 
 function git(args, cwd) {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -76,7 +76,8 @@ function addUnmergedCommit(dir) {
 function makeFixtureWithSneakyBuild() {
   const dir = makeFixtureAstral();
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  pkg.scripts.build = 'git -c user.email=test@test.invalid -c user.name=test commit --allow-empty -q -m sneaky';
+  // t-2104: the build runs in a private copy now, so the concurrent change is made to the checkout by its path
+  pkg.scripts.build = `git -C ${JSON.stringify(dir)} -c user.email=test@test.invalid -c user.name=test commit --allow-empty -q -m sneaky`;
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
   git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'add', '-A'], dir);
   git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'sneaky build script'], dir);
@@ -89,7 +90,8 @@ function makeDest() {
 
 function runSync(srcDir, destDir, extraEnv = {}) {
   return execFileSync(process.execPath, [SCRIPT], {
-    env: { ...process.env, ASTRAL_SRC_DIR: srcDir, ASTRAL_VENDOR_DEST_DIR: destDir, ...extraEnv },
+    // t-2104: these destinations are scratch dirs outside the repo, on purpose
+    env: { ...process.env, ASTRAL_SRC_DIR: srcDir, ASTRAL_VENDOR_DEST_DIR: destDir, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1', ...extraEnv },
     encoding: 'utf8'
   });
 }
@@ -289,6 +291,108 @@ test('t-2056 N-V1a: the checkout changing DURING the build (between the initial 
     assert.ok(err, 'a sha that changed mid-build must be caught, not silently recorded as if nothing happened');
     assert.match(String(err.message) + String(err.stderr), /changed during the build|provenance/i);
     assert.equal(fs.existsSync(path.join(dest, 'VENDORED.json')), false);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+// ── t-2104: the destination by real path, and no build inside the checkout ──
+
+test('t-2104: checkDest — inside the repo by real path passes; the repo itself, or out through a symlink, is refused', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't2104-dest-')));
+  try {
+    const root = path.join(base, 'repo');
+    const shared = path.join(base, 'shared');
+    fs.mkdirSync(root);
+    fs.mkdirSync(shared);
+    fs.symlinkSync(shared, path.join(root, 'node_modules'));
+    assert.equal(checkDest(root, path.join(root, 'own', 'astral-scm'), { explicit: false, allowOutside: false }), path.join(root, 'own', 'astral-scm'), 'a path that does not exist yet, inside');
+    assert.throws(() => checkDest(root, root, { explicit: true, allowOutside: true }), /IS the repo/);
+    assert.throws(() => checkDest(root, path.join(root, 'node_modules', 'astral-scm'), { explicit: false, allowOutside: false }), /outside this repo/, 'lexically inside, really in the shared tree');
+    assert.throws(() => checkDest(root, path.join(base, 'elsewhere'), { explicit: true, allowOutside: false }), /ASTRAL_VENDOR_ALLOW_OUTSIDE=1/, 'an explicit outside DEST still needs the opt-in');
+    assert.throws(() => checkDest(root, path.join(base, 'elsewhere'), { explicit: false, allowOutside: true }), /outside this repo/, 'the opt-in alone is not a destination');
+    assert.equal(checkDest(root, path.join(base, 'elsewhere'), { explicit: true, allowOutside: true }), path.join(base, 'elsewhere'));
+    assert.throws(() => checkDest(root, path.join(root, '..', 'shared'), { explicit: false, allowOutside: false }), /outside this repo/, 'a .. out');
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+/** A fake MSPC repo holding a copy of the real script (ROOT is the script's own parent), with
+ *  `node_modules` either a symlink into a "shared" tree (a per-agent clone) or a real directory. */
+function makeFakeRepo(base, { sharedNodeModules }) {
+  const root = path.join(base, 'mspc');
+  fs.mkdirSync(path.join(root, 'tools'), { recursive: true });
+  fs.copyFileSync(SCRIPT, path.join(root, 'tools', 'sync-astral-scm.cjs'));
+  if (sharedNodeModules) {
+    const shared = path.join(base, 'shared-node_modules');
+    fs.mkdirSync(path.join(shared, 'astral-scm'), { recursive: true });
+    fs.writeFileSync(path.join(shared, 'astral-scm', 'SHARED-MARK'), 'the floor\'s shared copy\n');
+    fs.symlinkSync(shared, path.join(root, 'node_modules'));
+  } else fs.mkdirSync(path.join(root, 'node_modules'));
+  return root;
+}
+
+function runFake(root, srcDir) {
+  const env = { ...process.env, ASTRAL_SRC_DIR: srcDir };
+  delete env.ASTRAL_VENDOR_DEST_DIR;
+  delete env.ASTRAL_VENDOR_ALLOW_OUTSIDE;
+  return execFileSync(process.execPath, [path.join(root, 'tools', 'sync-astral-scm.cjs')], { env, encoding: 'utf8', stdio: 'pipe' });
+}
+
+test('t-2104: the DEFAULT destination through a symlinked node_modules is refused; the shared copy is untouched', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't2104-fake-')));
+  const src = makeFixtureAstral();
+  try {
+    const root = makeFakeRepo(base, { sharedNodeModules: true });
+    let err = null;
+    try { runFake(root, src); } catch (e) { err = e; }
+    assert.ok(err, 'refused');
+    assert.match(String(err.stderr) + String(err.message), /outside this repo/);
+    assert.ok(fs.existsSync(path.join(base, 'shared-node_modules', 'astral-scm', 'SHARED-MARK')), 'the shared astral-scm was not rm -rf\'d');
+    assert.equal(fs.existsSync(path.join(base, 'shared-node_modules', 'astral-scm', 'VENDORED.json')), false);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+});
+
+test('t-2104: the DEFAULT destination in a clone with its own node_modules vendors there', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't2104-fake-')));
+  const src = makeFixtureAstral();
+  try {
+    const root = makeFakeRepo(base, { sharedNodeModules: false });
+    runFake(root, src);
+    const meta = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'astral-scm', 'VENDORED.json'), 'utf8'));
+    assert.equal(meta.dirty, false);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+});
+
+test('t-2104: the build runs in a private copy, never in the ASTRAL checkout; ignored files are not vendored', () => {
+  const src = makeFixtureAstral();
+  const dest = makeDest();
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(src, 'package.json'), 'utf8'));
+    // the build records where it ran and whether an IGNORED directory was copied there (npm pack would drop it
+    // from the tarball anyway, so only the build directory itself can show it)
+    pkg.scripts.build = 'node -e "const fs = require(\'fs\'); fs.writeFileSync(\'BUILT_HERE\', JSON.stringify({ cwd: process.cwd(), scratch: fs.existsSync(\'scratch\') }))"';
+    fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify(pkg, null, 2));
+    fs.writeFileSync(path.join(src, '.gitignore'), 'scratch/\n');
+    git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'add', '-A'], src);
+    git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'build marks its cwd'], src);
+    fs.mkdirSync(path.join(src, 'scratch'));
+    fs.writeFileSync(path.join(src, 'scratch', 'junk.txt'), 'ignored output\n');
+    runSync(src, dest);
+    assert.equal(fs.existsSync(path.join(src, 'BUILT_HERE')), false, 'nothing was built in the checkout');
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: src, encoding: 'utf8' }), '', 'the checkout is exactly as it was');
+    const built = JSON.parse(fs.readFileSync(path.join(dest, 'BUILT_HERE'), 'utf8'));
+    const builtIn = built.cwd;
+    assert.equal(built.scratch, false, 'an ignored directory is not copied into the build directory');
+    assert.notEqual(builtIn, src, 'the vendored build ran elsewhere'); // its dir is gone by now: compared as text
+    assert.notEqual(builtIn, fs.realpathSync(src));
+    assert.equal(fs.existsSync(path.join(dest, 'scratch')), false, 'an ignored directory is not copied, so not vendored');
   } finally {
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(dest, { recursive: true, force: true });

@@ -45,6 +45,22 @@
  * release." Outside `MSPC_RELEASE_BUILD`, vendoring from an unmerged branch for
  * local dev/testing (as this whole card did against Stanley's branch before it
  * landed) is unaffected — the ancestor check only runs in release mode.
+ *
+ * t-2104 (Oscar's t-2062 report, two hazards of this step itself):
+ *  - DEST is judged by its REAL path. In a per-agent clone `node_modules` is a
+ *    symlink chain into the floor's shared checkout, so the default DEST
+ *    (ROOT/node_modules/astral-scm) used to `rm -rf` and rewrite the SHARED
+ *    astral-scm for every clone. A DEST whose realpath is not strictly inside
+ *    the invoking repo's realpath is refused. An explicit ASTRAL_VENDOR_DEST_DIR
+ *    outside it (a scratch dir, the tests) needs ASTRAL_VENDOR_ALLOW_OUTSIDE=1
+ *    as well: saying where is not the same as saying "outside is fine".
+ *  - The build never runs inside the ASTRAL source checkout (someone else's
+ *    working tree: `npm run build` there is `rm -rf dist && tsc`). The files the
+ *    checkout holds (`git ls-files -co --exclude-standard`: tracked and
+ *    untracked, never ignored output) are copied into a private directory; its
+ *    `node_modules` is the checkout's, by symlink, read only (a fresh checkout has
+ *    none, Oscar's TS2688). Build and pack happen there; the checkout is only
+ *    read, and the provenance recheck below still compares it before and after.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -60,6 +76,7 @@ const DEFAULT_SRC = path.join(os.homedir(), 'Escritorio', 'ASTRAL');
 const SRC = process.env.ASTRAL_SRC_DIR ? path.resolve(process.env.ASTRAL_SRC_DIR) : DEFAULT_SRC;
 const RELEASE_BUILD = process.env.MSPC_RELEASE_BUILD === '1';
 const MAIN_REF = process.env.ASTRAL_MAIN_REF || 'main';
+const ALLOW_OUTSIDE = process.env.ASTRAL_VENDOR_ALLOW_OUTSIDE === '1';
 
 function log(msg) {
   console.log(`[sync-astral-scm] ${msg}`);
@@ -96,6 +113,62 @@ function astralIsAncestorOfMain(srcDir, sha, mainRef) {
   }
 }
 
+/** The real path of `p`, which need not exist yet: the realpath of its nearest
+ *  existing ancestor, with the missing rest appended (a symlink anywhere on the
+ *  existing part is resolved, which is the whole point). */
+function realpathish(p) {
+  let head = path.resolve(p);
+  const rest = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(head), ...rest);
+    } catch {
+      const up = path.dirname(head);
+      if (up === head) return path.resolve(p);
+      rest.unshift(path.basename(head));
+      head = up;
+    }
+  }
+}
+
+/** t-2104: refuse a DEST that is not strictly inside the invoking repo, by real
+ *  path (the repo itself, or anything a symlink leads out to, is refused). */
+function checkDest(root, dest, { explicit, allowOutside }) {
+  const realRoot = realpathish(root);
+  const realDest = realpathish(dest);
+  const rel = path.relative(realRoot, realDest);
+  const inside = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  if (inside) return realDest;
+  if (rel === '') throw new Error(`refusing to vendor into ${dest}: it IS the repo (${realRoot}), which this step would rm -rf`);
+  if (explicit && allowOutside) return realDest;
+  throw new Error(
+    `refusing to vendor into ${dest}: its real path ${realDest} is outside this repo (${realRoot}) — a symlinked ` +
+    'node_modules would make this rewrite a checkout other clones share. ' +
+    (explicit ? 'Set ASTRAL_VENDOR_ALLOW_OUTSIDE=1 too if a destination outside the repo is meant.' : 'Give this clone its own node_modules, or set ASTRAL_VENDOR_DEST_DIR (with ASTRAL_VENDOR_ALLOW_OUTSIDE=1) to a private directory.')
+  );
+}
+
+/** t-2104: the checkout's files (tracked and untracked, never ignored) copied
+ *  into `work`, with the checkout's node_modules linked in, read only. */
+function copySource(srcDir, work) {
+  const list = execFileSync('git', ['ls-files', '-z', '-c', '-o', '--exclude-standard'], { cwd: srcDir }).toString('utf8').split('\0').filter(Boolean);
+  for (const rel of [...new Set(list)]) {
+    const from = path.join(srcDir, rel);
+    let st;
+    try {
+      st = fs.lstatSync(from);
+    } catch {
+      continue; // a tracked file deleted in the tree: the tree is what is vendored (and it is dirty)
+    }
+    const to = path.join(work, rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), to);
+    else if (st.isFile()) fs.copyFileSync(from, to);
+  }
+  const nm = path.join(srcDir, 'node_modules');
+  if (fs.existsSync(nm)) fs.symlinkSync(fs.realpathSync(nm), path.join(work, 'node_modules'));
+}
+
 function main() {
   if (!fs.existsSync(path.join(SRC, 'package.json'))) {
     log(`no ASTRAL checkout at ${SRC} (set ASTRAL_SRC_DIR to override) — skipping; MSPC runs without the astral-scm backend, same as today.`);
@@ -129,13 +202,17 @@ function main() {
     );
   }
 
-  log(`building ${SRC} (npm run build)...`);
-  execFileSync('npm', ['run', 'build'], { cwd: SRC, stdio: 'inherit' });
+  const dest = checkDest(ROOT, DEST, { explicit: !!process.env.ASTRAL_VENDOR_DEST_DIR, allowOutside: ALLOW_OUTSIDE });
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-astral-scm-'));
   try {
+    const work = path.join(tmp, 'src');
+    log(`copying ${SRC} into a private build directory (the checkout itself is never built in)...`);
+    copySource(SRC, work);
+    log('building the copy (npm run build)...');
+    execFileSync('npm', ['run', 'build'], { cwd: work, stdio: 'inherit' });
     log('packing (npm pack) so a "files" gap fails here, not silently in the packaged app...');
-    const packOut = execFileSync('npm', ['pack', '--json', `--pack-destination=${tmp}`], { cwd: SRC }).toString('utf8');
+    const packOut = execFileSync('npm', ['pack', '--json', `--pack-destination=${tmp}`], { cwd: work }).toString('utf8');
     const [{ filename }] = JSON.parse(packOut);
     const tarballPath = path.join(tmp, filename);
 
@@ -153,10 +230,10 @@ function main() {
       );
     }
 
-    fs.rmSync(DEST, { recursive: true, force: true });
-    fs.mkdirSync(DEST, { recursive: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(dest, { recursive: true });
     // npm tarballs always wrap their content in a single top-level "package/" dir.
-    execFileSync('tar', ['-xzf', tarballPath, '-C', DEST, '--strip-components=1'], { stdio: 'inherit' });
+    execFileSync('tar', ['-xzf', tarballPath, '-C', dest, '--strip-components=1'], { stdio: 'inherit' });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -168,26 +245,26 @@ function main() {
     'native/watch/expected-sha256.generated.mjs',
   ];
   for (const rel of requiredFiles) {
-    const p = path.join(DEST, rel);
+    const p = path.join(dest, rel);
     if (!fs.existsSync(p)) throw new Error(`vendored astral-scm is missing ${rel} (check its package.json "files" list)`);
   }
 
-  const prebuildDirs = fs.existsSync(path.join(DEST, 'native/watch/prebuilds'))
-    ? fs.readdirSync(path.join(DEST, 'native/watch/prebuilds')).filter((n) => fs.statSync(path.join(DEST, 'native/watch/prebuilds', n)).isDirectory())
+  const prebuildDirs = fs.existsSync(path.join(dest, 'native/watch/prebuilds'))
+    ? fs.readdirSync(path.join(dest, 'native/watch/prebuilds')).filter((n) => fs.statSync(path.join(dest, 'native/watch/prebuilds', n)).isDirectory())
     : [];
   if (prebuildDirs.length === 0) {
     throw new Error('vendored astral-scm has no native/watch/prebuilds/<target> directories — the watcher would silently be unavailable in every packaged build');
   }
 
   const vendoredMeta = { astralSha, dirty, releaseBuild: RELEASE_BUILD, builtAt: new Date().toISOString() };
-  fs.writeFileSync(path.join(DEST, 'VENDORED.json'), `${JSON.stringify(vendoredMeta, null, 2)}\n`);
+  fs.writeFileSync(path.join(dest, 'VENDORED.json'), `${JSON.stringify(vendoredMeta, null, 2)}\n`);
   log(`wrote VENDORED.json: ${JSON.stringify(vendoredMeta)}`);
 
-  log(`vendored astral-scm@${pkg.version} into ${path.relative(ROOT, DEST)} — prebuilds: ${prebuildDirs.join(', ')}`);
+  log(`vendored astral-scm@${pkg.version} into ${path.relative(ROOT, dest) || dest} — prebuilds: ${prebuildDirs.join(', ')}`);
 }
 
 if (require.main === module) {
   main();
 } else {
-  module.exports = { astralGitState, astralIsAncestorOfMain, main };
+  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, copySource, main };
 }
