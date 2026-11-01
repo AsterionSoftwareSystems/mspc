@@ -1084,3 +1084,82 @@ test('#4 SOURCE CHECK: the picker asks through the shared decision, and offers b
   assert.match(picker, /onClick=\{\(\) => browse\('open'\)\}/);
   assert.match(picker, /onClick=\{\(\) => browse\('create'\)\}/);
 });
+
+// ---------------------------------------------------------------------------------------------
+// The two mutants that SURVIVED the strict table on 2026-11-01, and why the tests that were
+// supposed to kill them could not. Both are my bugs, and both were invisible until m02/m12 lost
+// their "gap I expected" flag — which is the argument for making a table strict rather than
+// explaining its survivors away.
+// ---------------------------------------------------------------------------------------------
+
+test('#5/m02 THE APP never reads an oversize ledger — counted in THIS process, where the cap lives', () => {
+  // WHY THIS EXISTS. The first m02 test shims the HELPER (bin/hive-tasks.cjs) and counts its reads.
+  // Mutant m02 changes `statSync(p).size` in src/main/hive.ts — the APP's cap. The helper has its
+  // own guard and never runs that line, so the helper test could not fail no matter what m02 did:
+  // it was measuring a different process from the one the mutant edits. Right property, wrong
+  // subject. loadTs compiles hive.ts in THIS process and TypeScript emits `node_fs_1.statSync(...)`,
+  // a property lookup at call time, so patching the fs module object here is seen by the cap.
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-real')]);
+  const p = ledgerPath(root);
+  const fat = JSON.stringify({ tasks: [card('t-fat', { detail: 'x'.repeat(20000) })] });
+  fs.writeFileSync(p, fat, 'utf8');
+  const realRead = fs.readFileSync.bind(fs);
+  let reads = 0;
+  fs.readFileSync = function (f, ...rest) {
+    if (typeof f === 'string' && path.resolve(f) === path.resolve(p)) reads++;
+    return realRead(f, ...rest);
+  };
+  try {
+    withEnv('CTH_TASKS_MAX_BYTES', '4096', () => {
+      const served = mgr.tasks();
+      assert.deepEqual(served.tasks.map((t) => t.id), ['t-real'], 'a good board still answers');
+    });
+    assert.equal(reads, 0, 'the oversize ledger was STATTED, never read into memory — m02 makes this 1');
+    // POSITIVE CONTROL, the same reason Kelly gave for the helper one: "0 reads" and "nothing was
+    // counted" look identical. Under the cap the very same counter must move, which proves it is
+    // wired to the path the cap actually stats.
+    reads = 0;
+    fs.writeFileSync(p, JSON.stringify({ tasks: [card('t-small')] }), 'utf8');
+    withEnv('CTH_TASKS_MAX_BYTES', '4096', () => {
+      assert.deepEqual(mgr.tasks().tasks.map((t) => t.id), ['t-small'], 'an under-cap ledger is served from itself');
+    });
+    assert.ok(reads >= 1, 'the counter is live: an under-cap ledger IS read');
+  } finally {
+    fs.readFileSync = realRead;
+  }
+});
+
+test('#5/m12 the read-back compares the CARD COUNT, not just that the bytes parse', () => {
+  // WHY THIS EXISTS. The first m12 test truncates the temp file to 12 bytes, which is not valid
+  // JSON — so JSON.parse throws, the surrounding catch dies with the very message the test asserts,
+  // and the test passes whether or not the length comparison exists. It pinned the catch, not the
+  // check. Mutant m12 deletes only the length comparison, so the damage has to be VALID JSON with
+  // a different number of cards: then nothing but that comparison can notice.
+  const { root } = hiveWithHelper();
+  const p = ledgerPath(root);
+  const before = fs.readFileSync(p, 'utf8');
+  const cardsBefore = JSON.parse(before).tasks.length;
+  assert.ok(cardsBefore >= 1, 'the fixture has cards to lose');
+  const res = runHelperShimmed(root, ['set', 't-1', 'status=doing'], `
+    const fs = require('fs');
+    const realOpen = fs.openSync.bind(fs);
+    const realWrite = fs.writeFileSync.bind(fs);
+    let tmpFd = null;
+    fs.openSync = function (f, ...rest) {
+      const fd = realOpen(f, ...rest);
+      if (typeof f === 'string' && f.includes('.tmp-helper-')) tmpFd = fd;
+      return fd;
+    };
+    fs.writeFileSync = function (target, data, ...rest) {
+      // VALID JSON, zero cards: it parses, so only the count comparison can catch it.
+      if (tmpFd !== null && target === tmpFd) return realWrite(target, '{"tasks":[]}', ...rest);
+      return realWrite(target, data, ...rest);
+    };
+  `);
+  assert.equal(res.status, 5, 'the write is refused by the read-back: ' + res.stderr);
+  assert.match(res.stderr, new RegExp(`read back 0 cards, wrote ${cardsBefore}`),
+    'and it says which count it got, which is the comparison m12 deletes');
+  assert.equal(fs.readFileSync(p, 'utf8'), before, 'the live ledger is byte-identical');
+  assert.deepEqual(fs.readdirSync(root).filter((f) => f.includes('.tmp-helper-')), [], 'no temp left behind');
+});
