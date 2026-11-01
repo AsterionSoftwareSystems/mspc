@@ -174,6 +174,9 @@ asarUnpack:
   # the two above on purpose, not a broader one (and ONLY reliable now that
   # smartUnpack above is off).
   - "**/node_modules/astral-scm/native/watch/prebuilds/**"
+  # t-2096: astral-core's prebuilds, the same narrow rule (loader + anchor stay in
+  # the asar; native/core/index.mjs, expected-sha256.generated.mjs).
+  - "**/node_modules/astral-scm/native/core/prebuilds/**"
 
 # Rebuild native deps (node-pty) for the target during packaging.
 npmRebuild: true
@@ -257,6 +260,8 @@ mac:
     # mac package can never load any of these prebuilds, so drop the whole dir
     # rather than excluding platform-by-platform like the other two blocks above.
     - "!**/node_modules/astral-scm/native/watch/prebuilds{,/**/*}"
+    # t-2096: nor any astral-core one (linux-x64-gnu and win32-x64 only): the JS core.
+    - "!**/node_modules/astral-scm/native/core/prebuilds{,/**/*}"
 
 dmg:
   title: Munder Difflin ${version}
@@ -299,6 +304,7 @@ win:
     # t-2056: same reasoning as the better-sqlite3/node-pty exclusions above — a
     # win32-x64 package never loads the Linux watcher prebuild.
     - "!**/node_modules/astral-scm/native/watch/prebuilds/linux-x64-gnu{,/**/*}"
+    - "!**/node_modules/astral-scm/native/core/prebuilds/linux-x64-gnu{,/**/*}"
 
 nsis:
   oneClick: false
@@ -350,3 +356,4 @@ linux:
     # t-2056: same reasoning as the better-sqlite3/node-pty exclusions above — this
     # x64 glibc AppImage never loads the win32 watcher prebuild.
     - "!**/node_modules/astral-scm/native/watch/prebuilds/win32-x64{,/**/*}"
+    - "!**/node_modules/astral-scm/native/core/prebuilds/win32-x64{,/**/*}"

@@ -356,7 +356,7 @@ function astralFixturePath(dir, overrides = {}) {
         return {
           backend: 'astral', ok: ${overrides.ok !== false}, contractVersion: ${overrides.contractVersion ?? SCM_CONTRACT_VERSION},
           repo: { path: repoPath, isRepo: true, compatible: ${overrides.compatible !== false}, reasons: ${JSON.stringify(overrides.reasons ?? [])} },
-          capabilities: { checkpoints: true, cuts: true, provenance: true, publish: false }
+          capabilities: { checkpoints: true, cuts: true, provenance: true, publish: false }${overrides.core ? `, core: ${JSON.stringify(overrides.core)}` : ''}
         };
       }
       async allocateWorkspace(req) {
@@ -412,6 +412,42 @@ test("t-2056: select('auto', …) also forwards watchBinaryDir when it resolves 
     const { backend } = await selectBackend('auto', repo, { astralModule: url, watchBinaryDir: '/x/y/z' });
     assert.equal(backend.id, 'astral');
     assert.deepEqual(backend.constructorOpts, { watchBinaryDir: '/x/y/z' });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+// ── select(): t-2096 (ASTRAL's native core on by default) — coreBinaryDir is
+// forwarded beside watchBinaryDir, and the select event names the core that runs ──
+
+test("t-2096: select('astral', …) forwards coreBinaryDir (with watchBinaryDir, and alone) — nothing else", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2096-fixture-core-'));
+  try {
+    const url = astralFixturePath(dir);
+    const both = await selectBackend('astral', repo, { astralModule: url, watchBinaryDir: '/w', coreBinaryDir: '/c' });
+    assert.deepEqual(both.backend.constructorOpts, { watchBinaryDir: '/w', coreBinaryDir: '/c' });
+    const alone = await selectBackend('auto', repo, { astralModule: url, coreBinaryDir: '/c' });
+    assert.deepEqual(alone.backend.constructorOpts, { coreBinaryDir: '/c' });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("t-2096: the select event names the core ASTRAL runs: native, or js WITH its reason; nothing when the backend does not say", () => withRepo(async (repo) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2096-fixture-corelog-'));
+  try {
+    const cases = [
+      [{ kind: 'native', version: '0.1.0' }, { core: 'native' }],
+      [{ kind: 'js', reason: "couldn't read the file" }, { core: 'js', coreReason: "couldn't read the file" }],
+      [undefined, {}]
+    ];
+    for (const [i, [core, want]] of cases.entries()) {
+      const sub = path.join(dir, String(i));
+      fs.mkdirSync(sub);
+      const url = astralFixturePath(sub, core ? { core } : {});
+      const events = [];
+      await selectBackend('astral', repo, { astralModule: url, log: (e) => events.push(e) });
+      const ok = events.filter((e) => e.op === 'select' && e.ok);
+      assert.equal(ok.length, 1);
+      assert.deepEqual({ core: ok[0].core, coreReason: ok[0].coreReason }, { core: want.core, coreReason: want.coreReason }, JSON.stringify(core));
+      if (!core) assert.equal('core' in ok[0], false, 'no stray key');
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 

@@ -45,6 +45,12 @@ export interface SelectOptions {
    *  part of this type and cannot reach astral-scm through it (Kelly's gate
    *  condition #2: "production never passes test options"). */
   watchBinaryDir?: string;
+  /** t-2096: forwarded verbatim as `OpenOptions.coreBinaryDir` — the directory of
+   *  astral-core's prebuilt `.node` binaries, the same rules as `watchBinaryDir`
+   *  (pure data from a fixed location, never a caller/renderer value). Unset:
+   *  ASTRAL looks in its own packaged prebuilds, and runs its JS core (logged in
+   *  the select event's `core`) wherever no verified build loads. */
+  coreBinaryDir?: string;
   /** One `kind: 'scm', op: 'select'` event per call (§4.3). Defaults to a no-op. */
   log?: (event: Record<string, unknown>) => void;
 }
@@ -74,7 +80,8 @@ export const DEFAULT_ASTRAL_MODULE = 'astral-scm';
 export async function loadAstral(
   modulePath: string,
   storeDir: string | undefined,
-  watchBinaryDir?: string
+  watchBinaryDir?: string,
+  coreBinaryDir?: string
 ): Promise<SourceControlBackend | null> {
   let mod: unknown;
   try {
@@ -89,8 +96,8 @@ export async function loadAstral(
   if (!Ctor) return null;
   try {
     // Literal object, never a spread of caller input — see SelectOptions.watchBinaryDir.
-    const openOpts = watchBinaryDir ? { watchBinaryDir } : {};
-    const backend = new (Ctor as new (storeDir?: string, opts?: { watchBinaryDir?: string }) => SourceControlBackend)(storeDir, openOpts);
+    const openOpts = { ...(watchBinaryDir ? { watchBinaryDir } : {}), ...(coreBinaryDir ? { coreBinaryDir } : {}) };
+    const backend = new (Ctor as new (storeDir?: string, opts?: { watchBinaryDir?: string; coreBinaryDir?: string }) => SourceControlBackend)(storeDir, openOpts);
     return backend && typeof backend.health === 'function' ? backend : null;
   } catch {
     return null;
@@ -147,7 +154,7 @@ export async function selectBackend(
   // 'astral' or 'auto': resolve + health-check astral exactly once, before the
   // caller does anything with the result — the backend is then fixed for the
   // whole workspace (§4.2: "never changes mid-flight").
-  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir);
+  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.coreBinaryDir);
   if (!astral) {
     const reason = await astralModuleLoadedButEmpty(astralModule)
       ? `astral unavailable: "${astralModule}" loaded but exports no AstralBackend — likely the vendor stub (did a plain "npm install"/"npm ci" revert "npm run vendor:astral"? re-run it)`
@@ -182,6 +189,7 @@ export async function selectBackend(
     return { backend: git, mode, fallback: reason };
   }
 
-  log({ kind: 'scm', op: 'select', backend: 'astral', mode, fallback: false, ok: true });
+  // t-2096: name the core ASTRAL runs (native by default; js with its reason).
+  log({ kind: 'scm', op: 'select', backend: 'astral', mode, fallback: false, ok: true, ...(h?.core ? { core: h.core.kind, ...(h.core.reason ? { coreReason: h.core.reason } : {}) } : {}) });
   return { backend: astral, mode };
 }

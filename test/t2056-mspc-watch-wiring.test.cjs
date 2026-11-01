@@ -142,6 +142,7 @@ function loadScmSelectOptionsForWatch(configOverrides, watchBinaryDirReturn) {
     expandTilde: (p) => p,
     join: path.join,
     astralWatchBinaryDir: () => watchBinaryDirReturn,
+    astralCoreBinaryDir: () => '/vendored/core-prebuilds', // t-2096
     // t-2056: a no-op stand-in — this helper's own job is watchBinaryDir, not the
     // env-var kill switch (that's applyAstralWatchKillSwitch's own test above).
     applyAstralWatchKillSwitch: () => {},
@@ -156,6 +157,7 @@ test("t-2056: scmSelectOptions() forwards astralWatchBinaryDir()'s result as wat
   const fn = loadScmSelectOptionsForWatch({}, '/vendored/prebuilds');
   const { opts } = fn('auto', '/fake/origCwd');
   assert.equal(opts.watchBinaryDir, '/vendored/prebuilds');
+  assert.equal(opts.coreBinaryDir, '/vendored/core-prebuilds', 't-2096: and astralCoreBinaryDir()\'s as coreBinaryDir');
 });
 
 test("t-2056: scmSelectOptions() with sourceControl.watchEnabled === false NEVER sets watchBinaryDir, even though a build vendored one", () => {

@@ -99,7 +99,8 @@ test('the natives stay unpacked and rebuilt as before', () => {
   assert.deepEqual(CFG.asarUnpack, [
     '**/node_modules/node-pty/**',
     '**/node_modules/better-sqlite3/**',
-    '**/node_modules/astral-scm/native/watch/prebuilds/**'
+    '**/node_modules/astral-scm/native/watch/prebuilds/**',
+    '**/node_modules/astral-scm/native/core/prebuilds/**' // t-2096
   ]);
   assert.equal(CFG.npmRebuild, true);
   assert.equal(CFG.asar?.smartUnpack, false, 't-2056: smartUnpack unpacks a package\'s WHOLE node_modules dir on any .node file found anywhere inside it, regardless of asarUnpack\'s own glob — defeating the narrower astral-scm entry above (and Kelly\'s gate condition #1, which depends on it staying narrow)');

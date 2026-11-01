@@ -39,6 +39,10 @@ export interface HealthReport {
   /** git never sets any of these true — it has none of ASTRAL's capabilities,
    *  including publish (MSPC does not publish itself today). */
   capabilities: { checkpoints: boolean; cuts: boolean; provenance: boolean; publish: boolean };
+  /** t-2096 (ASTRAL): which core the backend runs — ASTRAL's native one by default,
+   *  the JS one (with the reason) when its verified build does not load or
+   *  ASTRAL_NATIVE=0. Optional: git and older astral-scm builds never set it. */
+  core?: { kind: 'native' | 'js'; version?: string; reason?: string };
 }
 
 export interface WorkspaceRequest {

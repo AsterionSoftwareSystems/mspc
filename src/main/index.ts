@@ -899,6 +899,8 @@ function scmSelectOptions(mode: BackendMode, origCwd: string): { opts: import('.
     // resolves a fixed on-disk location (the vendored prebuilds dir or nothing),
     // not a value a config file or renderer could point anywhere.
     watchBinaryDir: cfg.sourceControl?.watchEnabled === false ? undefined : astralWatchBinaryDir(),
+    // t-2096: the same fixed location rule, for astral-core's prebuilds.
+    coreBinaryDir: astralCoreBinaryDir(),
     log
   };
   return { opts, setFallback: (fallback) => { box.fallback = fallback; } };
@@ -1983,6 +1985,18 @@ function astralWatchBinaryDir(): string | undefined {
     ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'astral-scm')
     : join(app.getAppPath(), 'node_modules', 'astral-scm');
   const dir = join(base, 'native', 'watch', 'prebuilds');
+  return existsSync(dir) ? dir : undefined;
+}
+
+/** t-2096 (ASTRAL's native core on by default): astral-core's prebuilt `.node`
+ *  directory, resolved exactly as astralWatchBinaryDir() above (the loader and
+ *  its sha256 anchor stay inside app.asar; only the binaries are unpacked).
+ *  `undefined` when nothing was vendored: ASTRAL then runs its JS core. */
+function astralCoreBinaryDir(): string | undefined {
+  const base = app.isPackaged
+    ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'astral-scm')
+    : join(app.getAppPath(), 'node_modules', 'astral-scm');
+  const dir = join(base, 'native', 'core', 'prebuilds');
   return existsSync(dir) ? dir : undefined;
 }
 
