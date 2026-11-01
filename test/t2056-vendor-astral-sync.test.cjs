@@ -25,7 +25,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'tools', 'sync-astral-scm.cjs');
-const { astralGitState, astralIsAncestorOfMain, checkDest } = require('../tools/sync-astral-scm.cjs');
+const { astralGitState, astralIsAncestorOfMain, checkDest, checkDestContents } = require('../tools/sync-astral-scm.cjs');
 
 function git(args, cwd) {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -314,6 +314,13 @@ test('t-2104: checkDest — inside the repo by real path passes; the repo itself
     assert.throws(() => checkDest(root, path.join(base, 'elsewhere'), { explicit: false, allowOutside: true }), /outside this repo/, 'the opt-in alone is not a destination');
     assert.equal(checkDest(root, path.join(base, 'elsewhere'), { explicit: true, allowOutside: true }), path.join(base, 'elsewhere'));
     assert.throws(() => checkDest(root, path.join(root, '..', 'shared'), { explicit: false, allowOutside: false }), /outside this repo/, 'a .. out');
+    // Jim P2: whatever the flags, never a DEST that holds the repo, nor / or the home directory
+    assert.throws(() => checkDest(root, base, { explicit: true, allowOutside: true }), /holds the repo/, 'the repo\'s parent');
+    assert.throws(() => checkDest(root, path.join(root, '..'), { explicit: true, allowOutside: true }), /holds the repo/, '..');
+    assert.throws(() => checkDest(root, '/', { explicit: true, allowOutside: true }), /holds the repo/, '/ holds every repo');
+    assert.throws(() => checkDest(root, os.homedir(), { explicit: true, allowOutside: true }), /home directory|holds the repo/, '~');
+    // Jim P3: a name that merely starts with two dots is inside
+    assert.equal(checkDest(root, path.join(root, '..foo', 'astral-scm'), { explicit: false, allowOutside: false }), path.join(root, '..foo', 'astral-scm'));
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
@@ -397,4 +404,29 @@ test('t-2104: the build runs in a private copy, never in the ASTRAL checkout; ig
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(dest, { recursive: true, force: true });
   }
+});
+
+test('t-2104 (Jim P2): an existing DEST is rm -rf\'d only when it is a previous vendoring', () => {
+  const dest = makeDest();
+  try {
+    checkDestContents(path.join(dest, 'missing'));
+    checkDestContents(dest); // empty
+    fs.writeFileSync(path.join(dest, 'notes.txt'), 'somebody\'s files\n');
+    assert.throws(() => checkDestContents(dest), /not a previous astral-scm vendoring/);
+    fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify({ name: 'something-else' }));
+    assert.throws(() => checkDestContents(dest), /not a previous astral-scm vendoring/);
+    fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify({ name: 'astral-scm' }));
+    checkDestContents(dest);
+    fs.rmSync(path.join(dest, 'package.json'));
+    fs.writeFileSync(path.join(dest, 'VENDORED.json'), '{}');
+    checkDestContents(dest);
+    // and end to end: the real script refuses a populated foreign DEST and leaves it alone
+    fs.rmSync(path.join(dest, 'VENDORED.json'));
+    const src = makeFixtureAstral();
+    try {
+      const err = runSyncExpectFailure(src, dest);
+      assert.ok(err, 'refused');
+      assert.ok(fs.existsSync(path.join(dest, 'notes.txt')), 'the foreign file is still there');
+    } finally { fs.rmSync(src, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dest, { recursive: true, force: true }); }
 });

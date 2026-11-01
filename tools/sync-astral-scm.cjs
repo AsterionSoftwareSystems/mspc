@@ -131,21 +131,45 @@ function realpathish(p) {
   }
 }
 
+/** True when `rel` (a path.relative result) climbs out: `..` itself or `../...`, never a name like `..foo`. */
+const climbs = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+
 /** t-2104: refuse a DEST that is not strictly inside the invoking repo, by real
- *  path (the repo itself, or anything a symlink leads out to, is refused). */
+ *  path (the repo itself, or anything a symlink leads out to, is refused). Never,
+ *  whatever the flags: a DEST that holds the repo (its parent, `~`, `..`) or is
+ *  the file system root or the home directory -- this step rm -rf's DEST (Jim P2). */
 function checkDest(root, dest, { explicit, allowOutside }) {
   const realRoot = realpathish(root);
   const realDest = realpathish(dest);
   const rel = path.relative(realRoot, realDest);
-  const inside = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-  if (inside) return realDest;
+  if (rel !== '' && !climbs(rel)) return realDest;
   if (rel === '') throw new Error(`refusing to vendor into ${dest}: it IS the repo (${realRoot}), which this step would rm -rf`);
+  if (!climbs(path.relative(realDest, realRoot))) throw new Error(`refusing to vendor into ${dest}: it holds the repo (${realRoot}), which this step would rm -rf with it`);
+  if (realDest === path.parse(realDest).root || realDest === realpathish(os.homedir())) throw new Error(`refusing to vendor into ${dest}: the file system root or the home directory is never a vendor destination`);
   if (explicit && allowOutside) return realDest;
   throw new Error(
     `refusing to vendor into ${dest}: its real path ${realDest} is outside this repo (${realRoot}) — a symlinked ` +
     'node_modules would make this rewrite a checkout other clones share. ' +
     (explicit ? 'Set ASTRAL_VENDOR_ALLOW_OUTSIDE=1 too if a destination outside the repo is meant.' : 'Give this clone its own node_modules, or set ASTRAL_VENDOR_DEST_DIR (with ASTRAL_VENDOR_ALLOW_OUTSIDE=1) to a private directory.')
   );
+}
+
+/** t-2104 (Jim P2): an existing, non-empty DEST is removed only when it is a previous vendoring (a package.json
+ *  named astral-scm, or a VENDORED.json): never a directory this step did not make. */
+function checkDestContents(dest) {
+  let names;
+  try {
+    names = fs.readdirSync(dest);
+  } catch {
+    return; // not there yet (or not a directory: mkdir below fails on it)
+  }
+  if (names.length === 0 || names.includes('VENDORED.json')) return;
+  try {
+    if (JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8')).name === 'astral-scm') return;
+  } catch {
+    // no package.json, or not one of ours
+  }
+  throw new Error(`refusing to vendor into ${dest}: it holds files that are not a previous astral-scm vendoring, and this step would rm -rf them`);
 }
 
 /** t-2104: the checkout's files (tracked and untracked, never ignored) copied
@@ -203,6 +227,7 @@ function main() {
   }
 
   const dest = checkDest(ROOT, DEST, { explicit: !!process.env.ASTRAL_VENDOR_DEST_DIR, allowOutside: ALLOW_OUTSIDE });
+  checkDestContents(dest);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-astral-scm-'));
   try {
@@ -266,5 +291,5 @@ function main() {
 if (require.main === module) {
   main();
 } else {
-  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, copySource, main };
+  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, checkDestContents, copySource, main };
 }
