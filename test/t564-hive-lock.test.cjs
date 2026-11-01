@@ -161,6 +161,189 @@ test('release/touch never act on a lock that no longer names our pid (already re
   fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
 });
 
+// ─── t-2093: the monotonic beat (heartbeatBootS) ─────────────────────────────
+//
+// Every test below moves NO clock: `now` is a fixed number and this host's seconds-since-boot
+// arrives through the `bootSecondsOf` seam. That is the point of the card — a rule that decides
+// liveness must not be decidable by the wall clock — so a test that needed the wall clock to be
+// wrong would be testing the bug, not the fix.
+//
+// All of them go through `acquireHiveLock` because `staleReason` is module-private, and they all
+// use process.pid for the holder: the function returns 'dead' before it ever reaches the heartbeat
+// if the pid is not alive, so a fake pid would make these pass for the wrong reason.
+
+const T93_NOW = Date.parse('2026-11-01T12:00:00.000Z');
+const T93_TICKS = 1000;
+
+function t93Lock(extra = {}) {
+  const hiveRoot = path.join(tmpDir('t2093-'), 'hive');
+  fs.mkdirSync(hiveRoot, { recursive: true });
+  const info = {
+    pid: process.pid, hostname: 'this-host', appIdentity: 'munder-difflin', isolated: false,
+    version: '0.4.676', startedAt: new Date(T93_NOW - 7_200_000).toISOString(),
+    heartbeatAt: new Date(T93_NOW - 1000).toISOString(), // fresh by the wall clock
+    startedTicks: T93_TICKS, bootId: 'boot-A', ...extra
+  };
+  fs.writeFileSync(L.lockFilePath(hiveRoot), JSON.stringify(info), 'utf8');
+  return hiveRoot;
+}
+// startedTicksOf returns exactly the lock's ticks, so the pid-reuse margin cannot fire and every
+// verdict below comes from the branch under test.
+function t93Acquire(hiveRoot, extra = {}) {
+  return L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, {
+    hostname: 'this-host', bootId: 'boot-A', startedTicksOf: () => T93_TICKS, now: T93_NOW, ...extra
+  }));
+}
+function t93Rm(hiveRoot) { fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true }); }
+
+test('t-2093 THE STEAL THIS CARD PREVENTS: wall clock says two hours, the monotonic beat says 10s — the live holder keeps its hive', () => {
+  const held = t93Lock({ heartbeatBootS: 5000, heartbeatAt: new Date(T93_NOW - 7_200_000).toISOString() });
+  const r = t93Acquire(held, { bootSecondsOf: () => 5010 }); // 10s of real elapsed time
+  assert.equal(r.ok, false, 'a running app must not be evicted because a clock moved');
+  assert.equal(r.info.pid, process.pid);
+
+  // POSITIVE CONTROL, same process, same assertion shape: the identical lock WITHOUT the new field
+  // is the pre-0.4.677 behaviour, and it loses the hive on exactly this input. If the control ever
+  // stops reclaiming, this test has stopped being about anything.
+  const pre677 = t93Lock({ heartbeatAt: new Date(T93_NOW - 7_200_000).toISOString() });
+  const c = t93Acquire(pre677, { bootSecondsOf: () => 5010 });
+  assert.equal(c.ok, true);
+  assert.equal(c.reason, 'stale-heartbeat', 'the ISO-only path is what used to steal it');
+  t93Rm(held); t93Rm(pre677);
+});
+
+test('t-2093 THE FREEZE: the monotonic beat convicts a holder a FUTURE wall clock would excuse for ever', () => {
+  // heartbeatAt an hour in the future: `now - hb` is negative, so the ISO rule can never call it
+  // stale and the floor waits for a human to delete owner.lock. The beat since boot cannot be
+  // stepped forward by anything.
+  const dead = t93Lock({ heartbeatBootS: 1000, heartbeatAt: new Date(T93_NOW + 3_600_000).toISOString() });
+  const r = t93Acquire(dead, { bootSecondsOf: () => 1000 + 1200 }); // 20 minutes since its last beat
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'stale-heartbeat');
+  assert.equal(r.previous.pid, process.pid);
+
+  const pre677 = t93Lock({ heartbeatAt: new Date(T93_NOW + 3_600_000).toISOString() });
+  assert.equal(t93Acquire(pre677, { bootSecondsOf: () => 2200 }).ok, false,
+    'CONTROL: without the field the future timestamp still freezes the floor — that is the bug, named');
+  t93Rm(dead); t93Rm(pre677);
+});
+
+test('t-2093 the threshold is HIVE_LOCK_SAME_HOST_STALE_MS exactly: one ms under keeps the lock, the boundary itself takes it', () => {
+  const S = L.HIVE_LOCK_SAME_HOST_STALE_MS / 1000;
+  const under = t93Lock({ heartbeatBootS: 10_000 });
+  assert.equal(t93Acquire(under, { bootSecondsOf: () => 10_000 + S - 0.001 }).ok, false, 'under the threshold is live');
+  const at = t93Lock({ heartbeatBootS: 10_000 });
+  const r = t93Acquire(at, { bootSecondsOf: () => 10_000 + S });
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'stale-heartbeat', 'at the threshold it is stale (>=, not >)');
+  t93Rm(under); t93Rm(at);
+});
+
+test('t-2093 a pre-0.4.677 lock behaves EXACTLY as it does today: fresh ISO refused, stale ISO reclaimed', () => {
+  const fresh = t93Lock(); // heartbeatAt is NOW-1s, no heartbeatBootS
+  assert.equal(t93Acquire(fresh, { bootSecondsOf: () => 9_999_999 }).ok, false,
+    "our own beat is irrelevant when the lock carries none — there is nothing to subtract it from");
+  const stale = t93Lock({ heartbeatAt: new Date(T93_NOW - (L.HIVE_LOCK_SAME_HOST_STALE_MS + 5000)).toISOString() });
+  const r = t93Acquire(stale, { bootSecondsOf: () => 9_999_999 });
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'stale-heartbeat');
+  t93Rm(fresh); t93Rm(stale);
+});
+
+test('t-2093 DIFFERENT BOOT: seconds-since-boot from another boot is a different origin, so pid-reused still wins', () => {
+  // Both sides carry a beat and the arithmetic would say "live" (10s). It must never run: the lock
+  // is from boot-A, we are boot-B, and every process from boot-A is gone — so that pid is not it.
+  const other = t93Lock({ heartbeatBootS: 5000, bootId: 'boot-A' });
+  const r = t93Acquire(other, { bootId: 'boot-B', bootSecondsOf: () => 5010 });
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'pid-reused', 'K3/M2 verdict, unchanged by this card');
+
+  // And the case with no boot id to compare AT ALL (an old lock, or a host where /proc has none):
+  // the beat is 20 minutes behind ours, but without agreeing boot ids the subtraction has no shared
+  // origin, so it must not be made. The ISO beat is fresh, so the live holder keeps its hive.
+  const noBoot = t93Lock({ heartbeatBootS: 1000, bootId: undefined });
+  assert.equal(JSON.parse(fs.readFileSync(L.lockFilePath(noBoot), 'utf8')).bootId, undefined);
+  assert.equal(t93Acquire(noBoot, { bootSecondsOf: () => 2200 }).ok, false,
+    'two counts since boot are comparable only when both sides say WHICH boot');
+  const weHaveNone = t93Lock({ heartbeatBootS: 1000 });
+  assert.equal(t93Acquire(weHaveNone, { bootId: null, bootSecondsOf: () => 2200 }).ok, false,
+    'and the same when it is OUR side that cannot say');
+  t93Rm(other); t93Rm(noBoot); t93Rm(weHaveNone);
+});
+
+test('t-2093 the junk battery on heartbeatBootS: every non-value falls through to the ISO beat, and 0 is a VALUE', () => {
+  // The lock's ISO beat is fresh and our injected beat is 20 minutes past the lock's — so if a junk
+  // value were taken as a number, the monotonic branch would reclaim a live hive, and if 0 were
+  // rejected as junk, a lock taken in the first second after boot could never go stale by the beat.
+  for (const junk of [null, '', -1, '100', true, false, {}, []]) {
+    const h = t93Lock({ heartbeatBootS: junk });
+    const r = t93Acquire(h, { bootSecondsOf: () => 1200 });
+    assert.equal(r.ok, false, `heartbeatBootS=${JSON.stringify(junk)} must not be read as a beat`);
+    t93Rm(h);
+  }
+  const zero = t93Lock({ heartbeatBootS: 0 }); // acquired in the first second after boot
+  const r = t93Acquire(zero, { bootSecondsOf: () => 1200 });
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'stale-heartbeat', '0 seconds since boot is a real beat, not a missing one');
+  t93Rm(zero);
+  // NaN and Infinity are deliberately absent: JSON.stringify writes them as null and JSON.parse
+  // accepts neither, so they cannot reach this field from a file. `Number.isFinite` is proven here
+  // by -1 and '100', which can.
+});
+
+test('t-2093 a beat AHEAD of ours, and a host that cannot tell us its uptime, both decline to convict', () => {
+  // A restored VM snapshot can leave a lock whose beat is ahead of the reader's. Negative elapsed is
+  // not evidence of abandonment, so a live pid keeps its hive (the same fail-closed choice as P3).
+  const ahead = t93Lock({ heartbeatBootS: 9000, heartbeatAt: new Date(T93_NOW - 7_200_000).toISOString() });
+  assert.equal(t93Acquire(ahead, { bootSecondsOf: () => 1000 }).ok, false, 'a beat ahead of ours is unusable, not damning');
+
+  // os.uptime() throwing (or any host where it will not answer) leaves us with half a measurement.
+  const half = t93Lock({ heartbeatBootS: 1000 });
+  assert.equal(t93Acquire(half, { bootSecondsOf: () => null }).ok, false,
+    'no beat of our own → fall through to the ISO beat, which is fresh here');
+  const halfStale = t93Lock({ heartbeatBootS: 1000, heartbeatAt: new Date(T93_NOW - (L.HIVE_LOCK_SAME_HOST_STALE_MS + 5000)).toISOString() });
+  assert.equal(t93Acquire(halfStale, { bootSecondsOf: () => null }).reason, 'stale-heartbeat',
+    'and that fallback is the SAME ISO rule, still able to go red');
+  t93Rm(ahead); t93Rm(half); t93Rm(halfStale);
+});
+
+test('t-2093 CROSS-HOST CONTROL: the new field changes nothing about another host (45s rule, no pid to ask)', () => {
+  const fresh = t93Lock({ hostname: 'some-other-host', pid: 999999, heartbeatBootS: 10 });
+  assert.equal(t93Acquire(fresh, { bootSecondsOf: () => 10_000_000 }).ok, false,
+    'a fresh cross-host heartbeat is refused and our own uptime is none of its business');
+  const stale = t93Lock({
+    hostname: 'some-other-host', pid: 999999, heartbeatBootS: 10,
+    heartbeatAt: new Date(T93_NOW - (L.HIVE_LOCK_STALE_MS + 5000)).toISOString()
+  });
+  const r = t93Acquire(stale, { bootSecondsOf: () => 10 + 0.5 }); // a beat that WOULD read as live
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'stale-heartbeat', 'the cross-host rule is reached first and is unchanged');
+  t93Rm(fresh); t93Rm(stale);
+});
+
+test('t-2093 acquire writes the beat and touchHiveLock refreshes it — only ever for our own pid', () => {
+  const hiveRoot = path.join(tmpDir('t2093-touch-'), 'hive');
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, {
+    now: T93_NOW, bootSecondsOf: () => 100.5
+  })), { ok: true, reclaimed: false });
+  assert.equal(L.readHiveLock(hiveRoot).heartbeatBootS, 100.5, 'written at acquire, so a lock is comparable from its first moment');
+
+  const before = L.readHiveLock(hiveRoot);
+  L.touchHiveLock(hiveRoot, process.pid + 1, T93_NOW + 60_000, () => 9999); // not our lock
+  assert.deepEqual(L.readHiveLock(hiveRoot), before, 'a beat for somebody else’s lock is never written');
+
+  L.touchHiveLock(hiveRoot, process.pid, T93_NOW + 60_000, () => 160.5); // the real owner
+  const after = L.readHiveLock(hiveRoot);
+  assert.equal(after.heartbeatBootS, 160.5);
+  assert.notEqual(after.heartbeatAt, before.heartbeatAt, 'both beats move together');
+
+  L.touchHiveLock(hiveRoot, process.pid, T93_NOW + 120_000, () => null); // uptime unavailable
+  const last = L.readHiveLock(hiveRoot);
+  assert.equal(last.heartbeatBootS, 160.5, 'an unanswerable uptime leaves the last real beat alone — it never writes null');
+  assert.notEqual(last.heartbeatAt, after.heartbeatAt);
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
 // ─── detectLegacyOwner: kind A, read-only ───────────────────────────────────
 
 function fakeSingletonLock(cfgDir, hostname, pid) {

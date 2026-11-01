@@ -224,6 +224,10 @@ function staleReason(
     const elapsedMs = (myBeatS - lockBeatS) * 1000;
     // A beat AHEAD of ours is not evidence of abandonment (a restored snapshot can do it): the lock
     // declines to say, and a live pid on this host keeps its hive. Same fail-closed choice as P3.
+    // Honest about what this line is: a negative (or NaN) elapsed never reaches the threshold on the
+    // next line either, so removing it changes no verdict — mutant m32 is EQUIVALENT by construction
+    // and survives on purpose. It stays because it states the intent at the point where a later
+    // reader might otherwise reach for Math.abs(), not because a test can turn it red.
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
     return elapsedMs >= HIVE_LOCK_SAME_HOST_STALE_MS ? 'stale-heartbeat' : null;
   }
