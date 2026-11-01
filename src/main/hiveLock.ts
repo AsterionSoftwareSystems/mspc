@@ -167,10 +167,16 @@ function staleReason(
   // which falls through to the heartbeat exactly like an old lock or a non-Linux host.
   const lockBoot = typeof info.bootId === 'string' && info.bootId !== '' ? info.bootId : null;
   if (thisBoot !== null && lockBoot !== null && lockBoot !== thisBoot) return 'pid-reused';
+  // t-2085 P2 (Kelly, one step past K3): `typeof === 'number'` still accepts 0, negatives and
+  // fractions. A writer that defaults a missing int to 0 — a Go or C# struct serialised to JSON —
+  // gives `started > 0 + 500`, which holds for ANY real process, so a live holder is stolen again.
+  // Field ticks are a count since boot: an integer greater than zero, or the lock does not say.
+  const lockTicks = Number.isInteger(info.startedTicks) && (info.startedTicks as number) > 0
+    ? (info.startedTicks as number) : null;
   const started = startedTicksOf(info.pid);
-  if (started !== null && typeof info.startedTicks === 'number'
+  if (started !== null && lockTicks !== null
       && (thisBoot === null || lockBoot === null || lockBoot === thisBoot)
-      && started > info.startedTicks + PID_REUSE_MARGIN_TICKS) return 'pid-reused';
+      && started > lockTicks + PID_REUSE_MARGIN_TICKS) return 'pid-reused';
   // Same host, alive, and either the same process or an OS that cannot tell us: fall back to the
   // heartbeat. A holder that has not written one in ten minutes is not running this app's beat.
   const age = now - Date.parse(info.heartbeatAt);

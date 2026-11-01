@@ -562,7 +562,10 @@ test('#3/M2 a startedTicks that is not a NUMBER is not a verdict — null must n
   assert.equal(r.ok, false, 'a null is a missing number, not a start at tick zero');
   assert.notEqual(r.reason, 'pid-reused');
   // Same for the other shapes a hand-edited or older lock can carry.
-  for (const bad of ['100000', true, {}, []]) {
+  // Kelly's P2: 0 is the dangerous one, because a writer that defaults a missing int to 0 produces
+  // it silently and `started > 0 + 500` is true for every real process. Negatives and fractions are
+  // the same class — a tick count is a positive integer or the lock does not say.
+  for (const bad of ['100000', true, {}, [], 0, -1, 1.5]) {
     const d = tmpDir('t2085lock-');
     writeLock(d, lockInfo({ heartbeatAt: new Date().toISOString(), startedTicks: bad, bootId: 'boot-a' }));
     const res = LOCK.acquireHiveLock(d, lockOpts(process.pid, { bootId: 'boot-a', startedTicksOf: () => 900000 }));
@@ -883,7 +886,7 @@ test('#5/m02 an oversize ledger is never READ by the helper, only statted', () =
   const { root } = hiveWithHelper();
   const p = ledgerPath(root);
   fs.writeFileSync(p, JSON.stringify({ tasks: [card('t-fat', { detail: 'x'.repeat(20000) })] }), 'utf8');
-  const res = runHelperShimmed(root, ['set', 't-fat', 'status=doing'], `
+  const SHIM = `
     const fs = require('fs');
     const realRead = fs.readFileSync.bind(fs);
     let n = 0;
@@ -891,12 +894,24 @@ test('#5/m02 an oversize ledger is never READ by the helper, only statted', () =
       if (typeof f === 'string' && f === process.env.K_LEDGER) n++;
       return realRead(f, ...rest);
     };
-    process.on('exit', () => { try { realRead(process.env.K_DIR); } catch (e) {} 
-      require('fs').writeFileSync(process.env.K_DIR + '/reads.txt', String(n), 'utf8'); });
-  `, { CTH_TASKS_MAX_BYTES: '4096' });
-  assert.notEqual(res.status, 0, 'the write is refused: ' + res.stdout);
-  assert.equal(fs.readFileSync(path.join(res.dir, 'reads.txt'), 'utf8'), '0',
+    process.on('exit', () => {
+      require('fs').writeFileSync(process.env.K_DIR + '/reads.txt', String(n), 'utf8');
+    });
+  `;
+  const over = runHelperShimmed(root, ['set', 't-fat', 'status=doing'], SHIM, { CTH_TASKS_MAX_BYTES: '4096' });
+  assert.notEqual(over.status, 0, 'the write is refused: ' + over.stdout);
+  assert.equal(fs.readFileSync(path.join(over.dir, 'reads.txt'), 'utf8'), '0',
     'the oversize ledger was never read, only statted');
+  // POSITIVE CONTROL (Kelly): this test counts reads where `f === K_LEDGER`, so if the helper's own
+  // LEDGER string ever differs from ledgerPath(root) — a symlinked tmpdir, a realpath difference —
+  // the counter stays 0 and this test would PASS WITH THE MUTANT. The same shim on an UNDER-cap
+  // ledger must therefore count at least one read, which proves the counter is wired to the path the
+  // helper actually uses. Without this, '0 reads' is indistinguishable from 'nothing was counted'.
+  const { root: root2 } = hiveWithHelper();
+  const under = runHelperShimmed(root2, ['set', 't-1', 'status=doing'], SHIM);
+  assert.equal(under.status, 0, under.stderr);
+  assert.ok(Number(fs.readFileSync(path.join(under.dir, 'reads.txt'), 'utf8')) >= 1,
+    'the counter is live: an under-cap ledger IS read');
 });
 
 test('#5/K2 the helper keeps last-good current, so it cannot age into an older board', () => {
