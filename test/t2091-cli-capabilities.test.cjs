@@ -67,6 +67,17 @@ test('t2091: the additions are there, in the places the research note asked for'
   assert.ok(codexIds.indexOf('gpt-6.1-sol') < codexIds.indexOf('gpt-6-sol'), 'GPT-6.1 Sol sits above the plain GPT-6 Sol (newest-first)');
 
   assert.ok(byId('antigravity', 'Gemini 4 Argon (High)'), 'Gemini 4 Argon missing from antigravity');
+  assert.equal(entries('antigravity')[1].id, 'Gemini 4 Argon (High)', 'Argon is the first real row (after the CLI-default placeholder)');
+  for (const id of ['Claude Sonnet 5.5 (Thinking)', 'Claude Opus 5.5 (Thinking)']) assert.ok(byId('antigravity', id), id);
+
+  for (const id of ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'claude-sonnet-5.5', 'claude-haiku-5.5', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4.8', 'gemini-3.8-flash']) {
+    assert.ok(byId('copilot', id), `copilot: ${id} missing`);
+  }
+  assert.equal(entries('copilot')[0].label, 'Copilot default', 'no retired model named as the default');
+
+  for (const [p, id] of [['opencode', 'google/gemini-4-argon'], ['crush', 'gemini/gemini-4-argon'], ['pi', 'google/gemini-4-argon']]) {
+    assert.ok(byId(p, id), `${p}: ${id} missing`);
+  }
 });
 
 test('t2091: every gpt-6.1-* codex row pins the CLI-floor hint in its label (Kelly\'s KM2, required)', () => {
@@ -78,17 +89,6 @@ test('t2091: every gpt-6.1-* codex row pins the CLI-floor hint in its label (Kel
   assert.ok(sixOnePlus.length >= 2, 'expected gpt-6.1-sol and gpt-6.1-terra to exist');
   for (const m of sixOnePlus) {
     assert.match(m.label, /needs Codex CLI 0\.159\+/, `${m.id}: label must carry the CLI-floor hint`);
-  }
-  assert.equal(entries('antigravity')[1].id, 'Gemini 4 Argon (High)', 'Argon is the first real row (after the CLI-default placeholder)');
-  for (const id of ['Claude Sonnet 5.5 (Thinking)', 'Claude Opus 5.5 (Thinking)']) assert.ok(byId('antigravity', id), id);
-
-  for (const id of ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'claude-sonnet-5.5', 'claude-haiku-5.5', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4.8', 'gemini-3.8-flash']) {
-    assert.ok(byId('copilot', id), `copilot: ${id} missing`);
-  }
-  assert.equal(entries('copilot')[0].label, 'Copilot default', 'no retired model named as the default');
-
-  for (const [p, id] of [['opencode', 'google/gemini-4-argon'], ['crush', 'gemini/gemini-4-argon'], ['pi', 'google/gemini-4-argon']]) {
-    assert.ok(byId(p, id), `${p}: ${id} missing`);
   }
 });
 
