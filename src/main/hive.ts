@@ -673,9 +673,14 @@ const TASKS_READ_ATTEMPTS = 3;
 export function gitSyncMaxBuffer(): number {
   // t-2089 test seam: the ONLY way to execute the ENOBUFS branch below without minting 64 MB of
   // output. Production never sets it, and it cannot raise the buffer — only lower it.
+  const real = Math.max(64 * 1024 * 1024, tasksMaxBytes() * 2);
   const test = Number(process.env.CTH_TEST_GIT_MAX_BUFFER);
-  if (Number.isFinite(test) && test > 0) return test;
-  return Math.max(64 * 1024 * 1024, tasksMaxBytes() * 2);
+  // t-2089 N1 (Kelly): this used to `return test` for any positive value, so the comment above was
+  // false — 1e12 RAISED the buffer. Math.min makes the comment true instead of softening it: a test
+  // that could raise the buffer could hide a real ENOBUFS behind a green run, which is precisely the
+  // silence this card exists to end.
+  if (Number.isFinite(test) && test > 0) return Math.min(test, real);
+  return real;
 }
 
 /** t-2085 (#2): the size a tasks.json has to exceed before it is not read at all. 32 MB is ~46x
@@ -3612,6 +3617,9 @@ export class HiveManager {
    *  log it belongs to. One line per DISTINCT oversize file is what a human needs — and a writer
    *  that keeps growing the file changes the stamp, so growth is still reported. */
   private lastOversizeStamp: string | null = null;
+  /** t-2089 P3: the last op+code logged by `git()`, so a repeated failure is one line and not one
+   *  per sweep. Same purpose as `lastOversizeStamp` above, which t-2085 added for m03. */
+  private lastGitFailure: string | null = null;
   private ledgerOversize(root: string, p: string): { tasks?: unknown } | null {
     let size: number;
     try { size = statSync(p).size; } catch { return null; }  // a stat that fails is the read's problem, not the cap's
@@ -5304,7 +5312,7 @@ export class HiveManager {
   private git(args: string[], cwd: string): { ok: boolean; out: string; err: string } {
     const res = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'gc.autoDetach=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
       // LC_ALL=C: commit() reads git's "nothing to commit"; under es_AR it says "nada para hacer commit" and never matched.
-      cwd, encoding: 'utf8', timeout: 8000, maxBuffer: gitSyncMaxBuffer(), env: { ...process.env, LC_ALL: 'C' }
+      cwd, encoding: 'utf8', maxBuffer: gitSyncMaxBuffer(), timeout: 8000, env: { ...process.env, LC_ALL: 'C' }
     });
     if (res.error) {
       // t-2089 (Kelly's aside on t-2085): spawnSync reports ENOBUFS, ETIMEDOUT and ENOENT in
@@ -5314,9 +5322,19 @@ export class HiveManager {
       // and a floor with a ledger over 1 MiB silently lost restore-from-HEAD — on the exact path
       // t-529/t-761/t-2085 all lean on. Named and logged, so the next one is findable.
       const code = (res.error as NodeJS.ErrnoException).code ?? res.error.message;
-      try {
-        this.appendLog({ kind: 'git-failed', op: args.filter((a) => !a.startsWith('-')).slice(0, 2).join(' '), code });
-      } catch { /* a log that cannot be written must not take the git call with it */ }
+      const op = args.filter((a) => !a.startsWith('-')).slice(0, 2).join(' ');
+      // t-2089 P3 (Kelly): one line per DISTINCT op+code, not one per call. With git missing from
+      // PATH every sweep logged ~5 ENOENT lines; bounded, but it is t-2085's m03 one file over
+      // ("one line per read buries the log in its own warning"), and the two cards share this file.
+      // op+code is the smallest key that still tells "git is gone" apart from "this one call blew
+      // the buffer" — and it keeps saying so again if the pair changes.
+      const seen = `${op}\u0000${code}`;
+      if (seen !== this.lastGitFailure) {
+        this.lastGitFailure = seen;
+        try {
+          this.appendLog({ kind: 'git-failed', op, code });
+        } catch { /* a log that cannot be written must not take the git call with it */ }
+      }
       return { ok: false, out: res.stdout ?? '', err: `${code}: ${res.error.message}` };
     }
     return { ok: res.status === 0, out: res.stdout ?? '', err: res.stderr ?? '' };
