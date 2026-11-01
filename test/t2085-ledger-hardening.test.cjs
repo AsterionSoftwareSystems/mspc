@@ -801,6 +801,104 @@ test('#5/L2 the helper and the app agree on what damage is — one detector, two
   assert.equal(runHelper(root, ['set', 't-2', 'status=doing']).status, 0, 'documentation is not damage, on both sides');
 });
 
+/** Kelly's --require mechanism (her message 01:33Z): the helper runs as a subprocess, a shim
+ *  wraps ONE fs call, and the interleaving that used to need a timer becomes deterministic. */
+const runHelperShimmed = (root, args, shimSrc, env = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2085shim-'));
+  const shim = path.join(dir, 'shim.cjs');
+  fs.writeFileSync(shim, shimSrc, 'utf8');
+  const res = spawnSync(process.execPath, ['--require', shim, path.join(root, 'bin', 'hive-tasks.cjs'), ...args],
+    { encoding: 'utf8', env: { ...process.env, K_LEDGER: ledgerPath(root), K_DIR: dir, ...env } });
+  return { ...res, dir };
+};
+
+test('#5/m13 a writer that lands between the helper’s read and its rename does NOT lose its card', () => {
+  // Mutant m13 removes `if (stamp() !== before) continue;`. I had called it an untestable timing
+  // race. It is not: the shim makes the helper's OWN first read the trigger, so the other writer
+  // lands in exactly the window the guard exists for, every run, with no timers.
+  const { root } = hiveWithHelper();
+  const p = ledgerPath(root);
+  const other = JSON.parse(fs.readFileSync(p, 'utf8'));
+  other.tasks.push(card('t-other-writer', { status: 'todo' }));
+  const otherText = JSON.stringify(other, null, 2);
+  const otherFile = path.join(os.tmpdir(), `t2085other-${process.pid}.json`);
+  fs.writeFileSync(otherFile, otherText, 'utf8');
+  const res = runHelperShimmed(root, ['set', 't-1', 'status=doing'], `
+    const fs = require('fs');
+    const realRead = fs.readFileSync.bind(fs);
+    const realWrite = fs.writeFileSync.bind(fs);
+    let seen = 0;
+    fs.readFileSync = function (f, ...rest) {
+      const out = realRead(f, ...rest);
+      if (typeof f === 'string' && f === process.env.K_LEDGER && ++seen === 1) {
+        realWrite(process.env.K_LEDGER, realRead(process.env.K_OTHER, 'utf8'), 'utf8');
+      }
+      return out;
+    };
+  `, { K_OTHER: otherFile });
+  const after = JSON.parse(fs.readFileSync(p, 'utf8'));
+  assert.ok(after.tasks.some((c) => c.id === 't-other-writer'),
+    `the other writer's card must survive (exit ${res.status}): ${res.stderr}`);
+  if (res.status === 0) {
+    assert.equal(after.tasks.find((c) => c.id === 't-1').status, 'doing', 'and the retry applied my change too');
+  } else {
+    assert.equal(res.status, 5, 'or it gave up without writing');
+    assert.match(res.stderr, /kept changing under me/);
+  }
+  fs.rmSync(otherFile, { force: true });
+});
+
+test('#5/m12 a temp file that does not read back as what was written never replaces the ledger', () => {
+  // Mutant m12 removes the parse-back. The shim truncates the bytes AFTER the write and BEFORE the
+  // read-back, by fd: the helper writes with fs.writeFileSync(fd, text), not by path, so a
+  // path-keyed shim would intercept nothing and this test would pass while proving nothing.
+  const { root } = hiveWithHelper();
+  const p = ledgerPath(root);
+  const before = fs.readFileSync(p, 'utf8');
+  const res = runHelperShimmed(root, ['set', 't-1', 'status=doing'], `
+    const fs = require('fs');
+    const realOpen = fs.openSync.bind(fs);
+    const realWrite = fs.writeFileSync.bind(fs);
+    let tmpFd = null, tmpPath = null;
+    fs.openSync = function (f, ...rest) {
+      const fd = realOpen(f, ...rest);
+      if (typeof f === 'string' && f.includes('.tmp-helper-')) { tmpFd = fd; tmpPath = f; }
+      return fd;
+    };
+    fs.writeFileSync = function (target, data, ...rest) {
+      if (tmpFd !== null && target === tmpFd) return realWrite(target, String(data).slice(0, 12), ...rest);
+      return realWrite(target, data, ...rest);
+    };
+  `);
+  assert.equal(res.status, 5, res.stderr);
+  assert.match(res.stderr, /did not read back as the ledger I wrote/);
+  assert.equal(fs.readFileSync(p, 'utf8'), before, 'the live ledger is byte-identical');
+  const leftovers = fs.readdirSync(root).filter((f) => f.includes('.tmp-helper-'));
+  assert.deepEqual(leftovers, [], 'and no temp file is left behind');
+});
+
+test('#5/m02 an oversize ledger is never READ by the helper, only statted', () => {
+  // Mutant m02 makes the cap read the file instead of statting it. The shim counts readFileSync on
+  // the ledger; the guard's whole purpose is that a 1.17 GB file is never pulled into memory.
+  const { root } = hiveWithHelper();
+  const p = ledgerPath(root);
+  fs.writeFileSync(p, JSON.stringify({ tasks: [card('t-fat', { detail: 'x'.repeat(20000) })] }), 'utf8');
+  const res = runHelperShimmed(root, ['set', 't-fat', 'status=doing'], `
+    const fs = require('fs');
+    const realRead = fs.readFileSync.bind(fs);
+    let n = 0;
+    fs.readFileSync = function (f, ...rest) {
+      if (typeof f === 'string' && f === process.env.K_LEDGER) n++;
+      return realRead(f, ...rest);
+    };
+    process.on('exit', () => { try { realRead(process.env.K_DIR); } catch (e) {} 
+      require('fs').writeFileSync(process.env.K_DIR + '/reads.txt', String(n), 'utf8'); });
+  `, { CTH_TASKS_MAX_BYTES: '4096' });
+  assert.notEqual(res.status, 0, 'the write is refused: ' + res.stdout);
+  assert.equal(fs.readFileSync(path.join(res.dir, 'reads.txt'), 'utf8'), '0',
+    'the oversize ledger was never read, only statted');
+});
+
 test('#5/K2 the helper keeps last-good current, so it cannot age into an older board', () => {
   const { root } = hiveWithHelper();
   const lg = path.join(root, 'tasks.json.last-good');
