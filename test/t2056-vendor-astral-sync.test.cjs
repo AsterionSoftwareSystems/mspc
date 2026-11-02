@@ -384,9 +384,13 @@ test('t-2104: the build runs in a private copy, never in the ASTRAL checkout; ig
     const pkg = JSON.parse(fs.readFileSync(path.join(src, 'package.json'), 'utf8'));
     // the build records where it ran and whether an IGNORED directory was copied there (npm pack would drop it
     // from the tarball anyway, so only the build directory itself can show it)
-    pkg.scripts.build = 'node -e "const fs = require(\'fs\'); fs.writeFileSync(\'BUILT_HERE\', JSON.stringify({ cwd: process.cwd(), scratch: fs.existsSync(\'scratch\') }))"';
+    // Kelly KT6: it also needs a module that exists ONLY in the checkout's node_modules, so a copy built without
+    // that link fails here instead of passing by luck
+    pkg.scripts.build = 'node -e "require(\'kt6-probe\'); const fs = require(\'fs\'); fs.writeFileSync(\'BUILT_HERE\', JSON.stringify({ cwd: process.cwd(), scratch: fs.existsSync(\'scratch\') }))"';
     fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify(pkg, null, 2));
-    fs.writeFileSync(path.join(src, '.gitignore'), 'scratch/\n');
+    fs.writeFileSync(path.join(src, '.gitignore'), 'scratch/\nnode_modules/\n');
+    fs.mkdirSync(path.join(src, 'node_modules', 'kt6-probe'), { recursive: true });
+    fs.writeFileSync(path.join(src, 'node_modules', 'kt6-probe', 'index.js'), 'module.exports = 1;\n');
     git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'add', '-A'], src);
     git(['-c', 'user.email=test@test.invalid', '-c', 'user.name=test', 'commit', '-q', '-m', 'build marks its cwd'], src);
     fs.mkdirSync(path.join(src, 'scratch'));
