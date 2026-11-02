@@ -337,10 +337,64 @@ test('t-2093 acquire writes the beat and touchHiveLock refreshes it — only eve
   assert.equal(after.heartbeatBootS, 160.5);
   assert.notEqual(after.heartbeatAt, before.heartbeatAt, 'both beats move together');
 
+  // P3-1 (Jim): an unanswerable uptime DROPS the beat. My first version kept the old one, which
+  // would have left an ever-older beat beside an advancing heartbeatAt — the monotonic branch then
+  // convicts the live holder that is writing the heartbeat. Absent is the honest state: it falls
+  // back to the ISO beat this same call just refreshed.
   L.touchHiveLock(hiveRoot, process.pid, T93_NOW + 120_000, () => null); // uptime unavailable
   const last = L.readHiveLock(hiveRoot);
-  assert.equal(last.heartbeatBootS, 160.5, 'an unanswerable uptime leaves the last real beat alone — it never writes null');
-  assert.notEqual(last.heartbeatAt, after.heartbeatAt);
+  assert.equal('heartbeatBootS' in last, false, 'the stale beat is removed, not kept');
+  assert.notEqual(last.heartbeatAt, after.heartbeatAt, 'and the ISO beat still advanced');
+  // The consequence, executed rather than argued: that lock is NOT stale, because the monotonic
+  // branch has nothing to subtract and the ISO beat is fresh. With the old beat left in place it
+  // would have been 'stale-heartbeat' and the holder would have lost its own hive.
+  const verdict = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, {
+    now: T93_NOW + 120_000, bootId: L.readHiveLock(hiveRoot).bootId ?? null, bootSecondsOf: () => 100_000
+  }));
+  assert.equal(verdict.ok, false, 'a live holder whose uptime went unreadable keeps its hive');
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+// ─── t-2093, after Jim's review: the production DEFAULTS, with no seam anywhere ──────────────
+//
+// Every test above injects `bootSecondsOf`, so none of them would notice if the DEFAULT stopped
+// being `bootSeconds` — and Jim's P3-1 is exactly that shape. `(opts.bootSecondsOf ?? bootSeconds)`
+// becoming `?? (() => null)`, or either `= bootSeconds` default becoming `= () => null`, would leave
+// all of them green while production never writes, never reads, or never refreshes the field. A seam
+// you always inject is a seam you never test.
+
+test('t-2093 NO SEAM AT ALL: the production default writes a real os.uptime() beat and reads it back', () => {
+  // Every other test on this card injects bootSecondsOf, so none of them would notice if the
+  // DEFAULT stopped being bootSeconds. This one passes no seam anywhere.
+  assert.ok(L.bootSeconds() !== null, 'this host answers os.uptime() — otherwise this test proves nothing');
+  assert.ok(L.bootId() !== null, 'and it has a boot id, which the monotonic branch requires');
+  const hiveRoot = path.join(tmpDir('t2093-nosem-'), 'hive');
+  const before = L.bootSeconds();
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
+  const beat = L.readHiveLock(hiveRoot).heartbeatBootS;
+  assert.equal(typeof beat, 'number');
+  assert.ok(beat >= before - 1 && beat <= L.bootSeconds() + 1, `the beat is this host's uptime (${beat} vs ${before})`);
+
+  // And the READER's default: a lock from this boot whose beat is 20 minutes behind our real uptime
+  // is stale, decided with no seam on either side of the subtraction.
+  const info = L.readHiveLock(hiveRoot);
+  fs.writeFileSync(L.lockFilePath(hiveRoot), JSON.stringify({
+    ...info, heartbeatBootS: L.bootSeconds() - (L.HIVE_LOCK_SAME_HOST_STALE_MS / 1000) - 60,
+    heartbeatAt: new Date().toISOString() // FRESH by the wall clock: only the monotonic beat can convict
+  }), 'utf8');
+  const r = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid));
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, 'stale-heartbeat', 'the default bootSecondsOf is wired into staleReason too');
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('t-2093 touchHiveLock with no seam advances the real beat', () => {
+  const hiveRoot = path.join(tmpDir('t2093-nosem2-'), 'hive');
+  L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, { bootSecondsOf: () => 1 })); // a beat we know is old
+  assert.equal(L.readHiveLock(hiveRoot).heartbeatBootS, 1);
+  L.touchHiveLock(hiveRoot, process.pid); // no seam: the production path
+  const beat = L.readHiveLock(hiveRoot).heartbeatBootS;
+  assert.ok(beat > 1 && Math.abs(beat - L.bootSeconds()) < 2, `touch wrote the real uptime (${beat})`);
   fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
 });
 

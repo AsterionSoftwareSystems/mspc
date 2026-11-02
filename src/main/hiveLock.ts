@@ -216,19 +216,24 @@ function staleReason(
   // returns FRACTIONAL seconds, and 0 is a legitimate value (a lock taken in the first second after
   // boot). P2's lesson is "parse the field once with the right predicate FOR THAT FIELD", not "reuse
   // the predicate" — copying it here would have rejected every real beat.
+  // SCOPE (Jim): this branch needs a bootId on both sides, and `bootId()` reads /proc — so the
+  // monotonic rule is LINUX-ONLY. Windows and macOS keep the wall-clock rule, which is not a gap on
+  // macOS: there `os.uptime()` is computed as now - boottime, so it MOVES WITH THE CLOCK and would
+  // have given a "monotonic" beat that is nothing of the kind. A rule that silently degrades to
+  // wall clock would be worse than one that says it does not apply.
   const lockBeatS = Number.isFinite(info.heartbeatBootS) && (info.heartbeatBootS as number) >= 0
     ? (info.heartbeatBootS as number) : null;
   const myBeatS = bootSecondsOf();
   if (lockBeatS !== null && myBeatS !== null
       && thisBoot !== null && lockBoot !== null && lockBoot === thisBoot) {
     const elapsedMs = (myBeatS - lockBeatS) * 1000;
-    // A beat AHEAD of ours is not evidence of abandonment (a restored snapshot can do it): the lock
-    // declines to say, and a live pid on this host keeps its hive. Same fail-closed choice as P3.
-    // Honest about what this line is: a negative (or NaN) elapsed never reaches the threshold on the
-    // next line either, so removing it changes no verdict — mutant m32 is EQUIVALENT by construction
-    // and survives on purpose. It stays because it states the intent at the point where a later
-    // reader might otherwise reach for Math.abs(), not because a test can turn it red.
-    if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+    // A beat AHEAD of ours is not evidence of abandonment (a restored snapshot can do it), and
+    // neither is a NaN: both fail the `>=` below, so both KEEP the lock — the same fail-closed
+    // choice as P3, made by the comparison itself rather than by a guard above it.
+    // There was an explicit `if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;` here.
+    // Mutant m32 proved no input could tell the two versions apart (46/46 green with it deleted),
+    // Jim agreed it was truly equivalent, and it is gone: a line no test can redden is not a check,
+    // and leaving it would invite the next reader to trust a guard that was only decoration.
     return elapsedMs >= HIVE_LOCK_SAME_HOST_STALE_MS ? 'stale-heartbeat' : null;
   }
   const hb = Date.parse(info.heartbeatAt);
@@ -317,12 +322,18 @@ export function touchHiveLock(hiveRoot: string, pid: number, now = Date.now(),
   // t-2093: the monotonic beat is written HERE, inside the same-pid guard above, and nowhere else.
   // Outside it we would refresh a lock somebody else now owns — the precise thing that guard was
   // added to prevent — and we would do it with a beat that looks authoritative.
+  // t-2093 P3-1 (Jim, executed): when os.uptime() will not answer, the OLD beat must GO, not stay.
+  // Keeping it while heartbeatAt advances means the monotonic branch subtracts an ever-older beat
+  // from a live reader's uptime and convicts a RUNNING holder — the exact steal this card exists to
+  // prevent, committed by the heartbeat itself. Dropping the field falls the decision back to the
+  // ISO beat that this same call just refreshed. Jim measured that Node's os.uptime() does not even
+  // throw under EMFILE on Linux (libuv falls back to sysinfo()), so this is close to unreachable —
+  // and the fix is one line, which is the wrong argument to have about a self-eviction.
   const s = bootSecondsOf();
-  overwrite(lockFilePath(hiveRoot), {
-    ...existing,
-    heartbeatAt: new Date(now).toISOString(),
-    ...(s !== null ? { heartbeatBootS: s } : {})
-  });
+  const next: HiveLockInfo = { ...existing, heartbeatAt: new Date(now).toISOString() };
+  if (s !== null) next.heartbeatBootS = s;
+  else delete next.heartbeatBootS;
+  overwrite(lockFilePath(hiveRoot), next);
 }
 
 /** Same ownership check as `touchHiveLock`, then delete. Never touches a lock another
