@@ -167,7 +167,13 @@ function staleReason(
   hostname: string,
   startedTicksOf: (pid: number) => number | null,
   thisBoot: string | null,
-  bootSecondsOf: () => number | null = bootSeconds
+  // No default here, deliberately. m35 mutated `= bootSeconds` to `= () => null` and SURVIVED with
+  // 48/48 green, where I had predicted a kill — so I went looking for the missing test and found
+  // instead that the default was UNREACHABLE: there is exactly one call site and it always passes
+  // this explicitly. A default nothing can reach is not a safety net, it is a second definition of
+  // the production behaviour that no test can hold to account. Required now, so the compiler is
+  // what guarantees the one call site keeps passing it.
+  bootSecondsOf: () => number | null
 ): 'dead' | 'pid-reused' | 'stale-heartbeat' | null {
   if (info.hostname !== hostname) {
     const age = now - Date.parse(info.heartbeatAt);
