@@ -65,6 +65,21 @@ test('t-2089 the buffer is derived from the ledger cap, and never smaller than 6
   withEnv('CTH_TASKS_MAX_BYTES', String(1024), () => {
     assert.equal(HIVE.gitSyncMaxBuffer(), 64 * 1024 * 1024, 'a small cap does not shrink it');
   });
+  // Kelly P3-1 (KG4): her mutant replaced `Math.min(test, real)` with `return test` and SURVIVED —
+  // the N1 fix she asked for was not pinned by anything. The seam may only LOWER the buffer, which
+  // is what the comment claims and now what a test enforces: a seam that could RAISE it would let a
+  // green run hide a real ENOBUFS, the exact silence this card exists to end.
+  withEnv('CTH_TEST_GIT_MAX_BUFFER', '1e12', () => {
+    assert.equal(HIVE.gitSyncMaxBuffer(), 64 * 1024 * 1024, 'the seam cannot raise the buffer above the derived value');
+  });
+  withEnv('CTH_TEST_GIT_MAX_BUFFER', '64', () => {
+    assert.equal(HIVE.gitSyncMaxBuffer(), 64, 'and it can still lower it, which is what the tests need it for');
+  });
+  for (const junk of ['0', '-1', 'abc', '', 'Infinity', 'NaN']) {
+    withEnv('CTH_TEST_GIT_MAX_BUFFER', junk, () => {
+      assert.equal(HIVE.gitSyncMaxBuffer(), 64 * 1024 * 1024, `junk seam ${JSON.stringify(junk)} is ignored, not obeyed`);
+    });
+  }
 });
 
 test('t-2089 NEGATIVE CONTROL: the default buffer really is the bug — same command, two buffers', () => {
@@ -113,6 +128,12 @@ test('t-2089 a git call that fails for a reason that is not git’s answer says 
     assert.ok(failed.length >= 1, 'the failure is in the log');
     assert.equal(failed[0].code, 'ENOBUFS');
     assert.match(failed[0].op, /show/, 'and it names which call');
+    // Kelly P3-2 (KG6): her mutant returned an EMPTY err on a spawn error and survived — the log
+    // was pinned but the value handed back to the CALLER was not. An empty err is exactly what the
+    // old code did, and it is what every caller reads as "git said no".
+    const direct = mgr.git(['show', 'HEAD:tasks.json'], root);
+    assert.equal(direct.ok, false);
+    assert.match(direct.err, /ENOBUFS/, 'the caller is told the failure class by name, not handed an empty string');
   });
   // Without the seam the same state restores fine: the log line above was about the buffer, not
   // about the ledger or the repo.
