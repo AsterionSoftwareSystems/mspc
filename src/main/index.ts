@@ -9479,11 +9479,17 @@ async function astralDefaultPreflight(): Promise<void> {
   // 'auto' has its own logged fallback.
   const reason = mode !== 'astral'
     ? null
-    // LANDING-REBASE MERGE (Oscar): this line is S9's original and is correct again. My first
-    // resolution reordered loadAstral's parameters and broke it (TS2345, caught by typecheck and by
-    // Jim); the fix was not to patch the call site but to choose the order that leaves it — and ten
-    // call sites in S9's own tests — untouched.
-    : (await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.log))
+    // Jim's P3 on the S9 landing: the preflight now passes `opts.coreBinaryDir` too, so its handle
+    // is built exactly like a spawn's. The preflight exists to answer "can this build run the
+    // default backend?", and a handle that resolves a DIFFERENT native core than a spawn would is
+    // answering a slightly different question. Harmless while the packaged default is the same core
+    // in both, and latent the day a deployment sets `coreBinaryDir` — which is the case t-2096 added
+    // the option for.
+    //
+    // The parameter order here is the one the landing rebase settled on (`log` 4th, `coreBinaryDir`
+    // 5th): it keeps S9's twenty-six test call sites and this line correct, and my first attempt at
+    // the opposite order is what reddened six tests with a message about lock leases.
+    : (await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.log, opts.coreBinaryDir))
       ? null
       : await astralUnavailableReason(astralModule);
 
