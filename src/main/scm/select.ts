@@ -336,12 +336,18 @@ export async function loadAstral(
   modulePath: string,
   storeDir: string | undefined,
   watchBinaryDir?: string,
-  // LANDING-REBASE MERGE (Oscar, 2026-11-02): main added `coreBinaryDir` (t-2096, the native core
-  // prebuilds) and S9 added `log` to this same signature. Both are kept: the two changes are
-  // independent and neither is a substitute for the other. `log` keeps its default, so no existing
-  // caller changes, and `coreBinaryDir` stays positional exactly as main has it.
-  coreBinaryDir?: string,
-  log: (event: Record<string, unknown>) => void = () => { /* no-op */ }
+  // LANDING-REBASE MERGE (Oscar, 2026-11-03): main added `coreBinaryDir` (t-2096, the native core
+  // prebuilds) and S9 added `log` to this same signature; both are kept, and the ORDER is the whole
+  // lesson. My first resolution put `coreBinaryDir` 4th "exactly as main has it", which silently
+  // repositioned `log` for every caller that already passed it: index.ts's preflight (TS2345, found
+  // by typecheck and by Jim independently) AND TEN call sites in S9's own test file, which then got
+  // the no-op logger and asserted on events nobody emitted — six red tests whose message was about
+  // lock leases and whose cause was a comma.
+  // `log` stays 4th, where S9 and its tests already pass it, and `coreBinaryDir` goes 5th. Only ONE
+  // call site in the whole tree then changes (the one below, in this file), instead of eleven in
+  // reviewed code. Choose the parameter order that keeps the most reviewed call sites correct.
+  log: (event: Record<string, unknown>) => void = () => { /* no-op */ },
+  coreBinaryDir?: string
 ): Promise<SourceControlBackend | null> {
   let mod: unknown;
   try {
@@ -436,7 +442,7 @@ export async function selectBackend(
   // 'astral' or 'auto': resolve + health-check astral exactly once, before the
   // caller does anything with the result — the backend is then fixed for the
   // whole workspace (§4.2: "never changes mid-flight").
-  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.coreBinaryDir, log);
+  const astral = await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, log, opts.coreBinaryDir);
   if (!astral) {
     const reason = await astralUnavailableReason(astralModule);
     if (mode === 'astral') {

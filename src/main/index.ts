@@ -9479,14 +9479,11 @@ async function astralDefaultPreflight(): Promise<void> {
   // 'auto' has its own logged fallback.
   const reason = mode !== 'astral'
     ? null
-    // LANDING-REBASE MERGE (Oscar): this call site never conflicted — only S9 had touched it — so
-    // git merged it cleanly while my resolution in select.ts changed the parameter ORDER around it,
-    // and `opts.log` was landing in main's `coreBinaryDir` slot. `typecheck:node` caught it
-    // (TS2345 on this line): a cleanly merged call site is not a correct one, and the type checker
-    // is the only reviewer that reads every one of them. Five positional parameters is how this
-    // happened; an options object would make the next such merge impossible, which is worth
-    // proposing on its own card rather than smuggling into a landing rebase.
-    : (await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.coreBinaryDir, opts.log))
+    // LANDING-REBASE MERGE (Oscar): this line is S9's original and is correct again. My first
+    // resolution reordered loadAstral's parameters and broke it (TS2345, caught by typecheck and by
+    // Jim); the fix was not to patch the call site but to choose the order that leaves it — and ten
+    // call sites in S9's own tests — untouched.
+    : (await loadAstral(astralModule, opts.astralStoreDir, opts.watchBinaryDir, opts.log))
       ? null
       : await astralUnavailableReason(astralModule);
 

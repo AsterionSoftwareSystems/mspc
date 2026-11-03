@@ -928,7 +928,15 @@ test('index.ts drives that sequence, and no longer records by hand', () => {
   // Kelly's K1: the sequence is given a way to drop the OTHER handles on a store it just
   // cleared, and the handle it acted THROUGH is kept.
   assert.match(run, /closeOtherHandles: \(storeDir, keep\) => \{/);
-  assert.match(run, /closeAstralStoreHandles\(storeDir, \(e\) => hive\.appendLog\(e\), keep as AstralHandle\['astral'\]\)/);
+  // Oscar, landing rebase 2026-11-03: this pin still named the CAST that Kelly's nit removed
+  // ("keep as AstralHandle['astral']" -> "keep", folded into the tip on god's order because K3 made
+  // the cast redundant). The source changed, the pin that quotes the source did not, and this test
+  // has been red since that fold — verified at the reviewed tip 3d076329, so it predates my rebase.
+  // The cast removal was checked with `typecheck:node`, which is exactly the check a pinned STRING
+  // is invisible to. Pinning the call as it now reads keeps the assertion's point (index.ts drives
+  // the sequence and passes the logger, rather than recording by hand) without re-asserting a cast
+  // that is deliberately gone.
+  assert.match(run, /closeAstralStoreHandles\(storeDir, \(e\) => hive\.appendLog\(e\), keep\)/);
   // Kelly's K2: every handle goes in, not one per store.
   assert.match(run, /const handles = openAstralBackends\(\)\.map/);
   assert.ok(!/openAstralStores\(\)/.test(run.replace(/\/\/[^\n]*/g, '')), 'the first-per-store accessor is gone from the hatch');

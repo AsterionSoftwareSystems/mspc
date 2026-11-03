@@ -428,10 +428,17 @@ test("t-2096: select('astral', …) forwards coreBinaryDir (with watchBinaryDir,
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2096-fixture-core-'));
   try {
     const url = astralFixturePath(dir);
+    // t-2062 S9 (Oscar, landing rebase): on Linux every store is now opened with `lockLease: true`,
+    // so the exhaustive comparison this test makes has one more key — on Linux only, because that
+    // is where pid namespaces make the lease meaningful. The "nothing else" intent is KEPT, which is
+    // the reason this is a deepEqual and not a subset check: anything unexpected still fails. S9's
+    // own tests cover the lease itself; this one still says what t-2096 wrote it to say, which is
+    // that select forwards the core dir and nothing arbitrary.
+    const lease = process.platform === 'linux' ? { lockLease: true } : {};
     const both = await selectBackend('astral', repo, { astralModule: url, watchBinaryDir: '/w', coreBinaryDir: '/c' });
-    assert.deepEqual(both.backend.constructorOpts, { watchBinaryDir: '/w', coreBinaryDir: '/c' });
+    assert.deepEqual(both.backend.constructorOpts, { watchBinaryDir: '/w', coreBinaryDir: '/c', ...lease });
     const alone = await selectBackend('auto', repo, { astralModule: url, coreBinaryDir: '/c' });
-    assert.deepEqual(alone.backend.constructorOpts, { coreBinaryDir: '/c' });
+    assert.deepEqual(alone.backend.constructorOpts, { coreBinaryDir: '/c', ...lease });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
 
