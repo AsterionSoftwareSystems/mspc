@@ -26,6 +26,9 @@ const loadTs = require('./load-ts.cjs');
 // process, so this env change stays in this file).
 const XDG_DECOY = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-xdg-decoy-'));
 process.env.XDG_DATA_HOME = XDG_DECOY;
+// Kelly P3: ASTRAL's default store prefers $ASTRAL_HOME over XDG_DATA_HOME, so an inherited ASTRAL_HOME would
+// bypass the decoy above. Point it into the decoy as well.
+process.env.ASTRAL_HOME = path.join(XDG_DECOY, 'astral-home');
 process.on('exit', () => { try { fs.rmSync(XDG_DECOY, { recursive: true, force: true }); } catch { /* exiting */ } });
 
 const { listQuarantine, confirmDeleteQuarantine, loadQuarantineHandle } = loadTs('src/main/scm/astralQuarantine.ts');
@@ -176,7 +179,7 @@ test('loadQuarantineHandle (default module): null when astral-scm is the stub or
     try { backend?.astral?.close?.(); } catch { /* closing a test store */ }
     fs.rmSync(storeDir, { recursive: true, force: true });
   }
-  assert.deepEqual(fs.readdirSync(XDG_DECOY), [], 'the default ASTRAL store (XDG_DATA_HOME) must never be opened');
+  assert.deepEqual(fs.readdirSync(XDG_DECOY), [], 'the default ASTRAL store (ASTRAL_HOME / XDG_DATA_HOME) must never be opened');
 });
 
 test('t-2045: against the SHIPPED (vendored) astral-scm, the methods exist, a fresh store lists nothing, and an unknown id in a real repo is NOT_FOUND — never "not supported"', { skip: SHIPPED_SKIP }, async () => {
