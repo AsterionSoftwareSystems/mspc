@@ -6,10 +6,11 @@
  * Agreed with Stanley (2026-10-19) as astral-specific plumbing living on
  * `AstralBackend`/`Astral`, NOT the shared `SourceControlBackend` v1 contract.
  *
- * Reached by duck-typing, because the real `astral-scm` build installed on this
- * machine does not carry these methods yet (Stanley's half is still in flight,
- * timing pending with god) — every assertion here about "not supported yet" is
- * the REAL, current behavior against the genuine package, not a guess.
+ * Reached by duck-typing. Stanley's half is on ASTRAL main now; the "not
+ * supported yet" assertions below pin a build WITHOUT the methods (fakes), and
+ * the real-build tests at the bottom measure the ASTRAL that MSPC SHIPS: the
+ * vendored copy (tools/sync-astral-scm.cjs, stamped by VENDORED.json), never
+ * another team's working tree (t-2107, god's decision).
  */
 
 const test = require('node:test');
@@ -105,40 +106,79 @@ test('confirmDeleteQuarantine: a real per-entry refusal (deleted:false + reason)
   assert.deepEqual(await confirmDeleteQuarantine(backend, '/repo', 'q1', ctx('human')), { deleted: false, reason: 'in use by a process' });
 });
 
-// ---- loadQuarantineHandle: against THIS machine's real environment — astral-scm
-// is not linked into msp-company's node_modules, so the default module name
-// genuinely doesn't resolve. Same real-unavailability this repo's other scm
-// tests rely on (t2033-scm-adapter.test.cjs). ----
+// ---- t-2107 (god's decision): every real-build test below measures the ASTRAL
+// MSPC SHIPS — the vendored copy that tools/sync-astral-scm.cjs puts at
+// node_modules/astral-scm with its VENDORED.json stamp (built from a COMMITTED
+// ASTRAL sha) — not ~/Escritorio/ASTRAL/dist, another team's working tree whose
+// build date decides nothing about what MSPC ships. Source resolution:
+//   MSPC_TEST_ASTRAL_VENDORED_DIR set -> that directory, and it MUST be a
+//     vendored copy: missing or unstamped FAILS, never skips (an explicit
+//     request that degrades to "not tested" is the failure this exists to close);
+//   otherwise -> what `astral-scm` resolves to from this repo, as select.ts's
+//     import('astral-scm') does at run time.
+// A repo whose astral-scm is the committed stub (or absent) has nothing shipped
+// to measure: those tests SKIP, naming why and how to vendor. ----
 
-test('loadQuarantineHandle: astral-scm not installed in THIS repo -> null, never throws', async () => {
+const REPO_ROOT = path.join(__dirname, '..');
+const VENDORED_ENV = process.env.MSPC_TEST_ASTRAL_VENDORED_DIR;
+
+function naturalAstralDir() {
+  try { return path.dirname(require.resolve('astral-scm/package.json', { paths: [REPO_ROOT] })); } catch { return null; }
+}
+
+function probeAstral(dir) {
+  const stampPath = dir ? path.join(dir, 'VENDORED.json') : null;
+  if (!stampPath || !fs.existsSync(stampPath)) return { dir, stamp: null, entry: null };
+  const stamp = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  return { dir, stamp, entry: path.join(dir, pkg.main || 'index.js') };
+}
+
+const NATURAL = probeAstral(naturalAstralDir()); // what import('astral-scm') finds from this repo
+const SHIPPED = VENDORED_ENV ? probeAstral(path.resolve(VENDORED_ENV)) : NATURAL;
+const SHIPPED_SKIP = SHIPPED.stamp || VENDORED_ENV
+  ? false // vendored -> run; explicit env -> run and fail loudly below if it is not vendored
+  : `astral-scm here is ${SHIPPED.dir ? `not a vendored build (${SHIPPED.dir} has no VENDORED.json — the committed stub)` : 'not installed'}; nothing shipped to measure. Run \`npm run vendor:astral\`, or set MSPC_TEST_ASTRAL_VENDORED_DIR to a vendored copy (that makes a bad path FAIL, not skip)`;
+
+function requireShipped() {
+  assert.ok(SHIPPED.stamp, `MSPC_TEST_ASTRAL_VENDORED_DIR=${VENDORED_ENV} is not a vendored astral-scm (no VENDORED.json)`);
+  assert.equal(SHIPPED.stamp.dirty, false, `the vendored copy was built from a DIRTY ASTRAL tree (${JSON.stringify(SHIPPED.stamp)}) — it measures uncommitted code, not a sha`);
+  assert.match(SHIPPED.stamp.astralSha, /^[0-9a-f]{40}$/, 'VENDORED.json must name the ASTRAL commit it was built from');
+  return SHIPPED.entry;
+}
+
+// ---- loadQuarantineHandle with NO options: the default module name, as the
+// IPC handler calls it. Its answer is decided by what this repo's astral-scm
+// IS: the stub (or nothing) loads as "ASTRAL unavailable" -> null; a vendored
+// build loads for real. Pinned both ways, so neither state needs a skip. ----
+
+test('loadQuarantineHandle (default module): null when astral-scm is the stub or absent, a real astral backend when it is vendored — never throws', async () => {
   const backend = await loadQuarantineHandle();
-  assert.equal(backend, null);
+  if (NATURAL.stamp) {
+    assert.ok(backend, `astral-scm is vendored here (ASTRAL ${NATURAL.stamp.astralSha}) — the default load must find it`);
+    assert.equal(backend.id, 'astral');
+  } else {
+    assert.equal(backend, null, `astral-scm here is ${NATURAL.dir ?? 'absent'}, not a vendored build — the default load must answer null`);
+  }
 });
 
-// ---- Against the REAL local ASTRAL package (skipped if not built). Stanley's
-// half of t-2045 is on ASTRAL main now, so the real build CARRIES the methods:
-// this pins what a fresh store answers for real (no entries; an id that is not
-// one of this repo's is NOT_FOUND, thrown — the IPC handler in src/main/index.ts
-// turns that throw into deleted:false). The "build without the methods" path
-// stays pinned by the fakes above (t-2107: this used to expect NOT_SUPPORTED). ----
-
-const ASTRAL_DIST = path.join(os.homedir(), 'Escritorio', 'ASTRAL', 'dist', 'index.js');
-const HAS_ASTRAL = fs.existsSync(ASTRAL_DIST);
-const SKIP_REASON = HAS_ASTRAL ? false : '~/Escritorio/ASTRAL/dist/index.js not found — build it first (cd ~/Escritorio/ASTRAL && npm run build)';
-
-test('t-2045: against the REAL local astral-scm build (quarantine on ASTRAL main), a fresh store lists nothing and an unknown id is NOT_FOUND, never a silent "not supported"', { skip: SKIP_REASON }, async () => {
+test('t-2045: against the SHIPPED (vendored) astral-scm, the methods exist, a fresh store lists nothing, and an unknown id in a real repo is NOT_FOUND — never "not supported"', { skip: SHIPPED_SKIP }, async () => {
+  const entry = requireShipped();
   const { loadAsEsm } = require('./load-ts-esm.cjs');
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-astral-store-'));
   const repo = makeRepo();
   const esm = loadAsEsm('src/main/scm/astralQuarantine.ts');
   try {
     const real = await import(esm.path);
-    const backend = await real.loadQuarantineHandle({ astralModule: ASTRAL_DIST, astralStoreDir: storeDir });
-    assert.ok(backend, 'the real package must still load and construct fine');
+    const backend = await real.loadQuarantineHandle({ astralModule: entry, astralStoreDir: storeDir });
+    assert.ok(backend, `the shipped package (ASTRAL ${SHIPPED.stamp.astralSha}) must load and construct`);
     assert.equal(backend.id, 'astral');
-    assert.equal(typeof backend.confirmDeleteQuarantine, 'function', 'the real build carries confirmDeleteQuarantine');
-    assert.equal(typeof backend.astral.listQuarantine, 'function', 'the real build carries listQuarantine');
+    assert.equal(typeof backend.confirmDeleteQuarantine, 'function', 'the shipped build carries confirmDeleteQuarantine');
+    assert.equal(typeof backend.astral.listQuarantine, 'function', 'the shipped build carries listQuarantine');
     assert.deepEqual(await real.listQuarantine(backend), [], 'a fresh store has no quarantine entries');
+    // Thrown, not deleted:false: the IPC handler (src/main/index.ts,
+    // scm:quarantineConfirmDelete) wraps this call and turns the throw into
+    // deleted:false, so the renderer never sees a rejection.
     await assert.rejects(
       real.confirmDeleteQuarantine(backend, repo, 'whatever-id', ctx('human')),
       (e) => /NOT_FOUND: quarantine whatever-id is not one of/.test(String(e && e.message)),
@@ -151,29 +191,14 @@ test('t-2045: against the REAL local astral-scm build (quarantine on ASTRAL main
   }
 });
 
-// ---- End to end against Stanley's REAL committed quarantine methods (Jim's F2,
-// as he and Stanley both asked for): d829b23 on stanley/2045-quarantine, a
-// worktree at /tmp/claude/wt-astral-q at the time; that half is on ASTRAL main
-// now, so the default target is the local ASTRAL main build (t-2107: the old
-// worktree default was gone, so this skipped silently). Proves
-// MSPC's wrapper genuinely lists and deletes a real quarantine entry, not just
-// that it degrades gracefully when the methods don't exist. ----
+// ---- End to end against the SHIPPED quarantine methods (Jim's F2, as he and
+// Stanley both asked for). Originally aimed at Stanley's WIP worktree
+// (d829b23, /tmp/claude/wt-astral-q), which is gone, so it had been skipping;
+// that half is on ASTRAL main and in the vendored copy now. Proves MSPC's
+// wrapper genuinely lists and deletes a real quarantine entry, not just that it
+// degrades gracefully when the methods don't exist. ----
 
 const { execFileSync } = require('node:child_process');
-// Jim's gate note: a bare default path means this test silently SKIPS on any
-// machine without Stanley's exact local worktree — a gate could pass on nothing
-// but a skip without anyone noticing. `MSPC_TEST_ASTRAL_Q_DIST` lets a reviewer
-// (Kelly, CI, a different machine) point this at wherever they actually built
-// it; when they've set it explicitly, a missing path FAILS instead of skipping
-// — an explicit request that silently degrades to "not tested" is the exact
-// failure mode this exists to close.
-const ASTRAL_Q_DIST = process.env.MSPC_TEST_ASTRAL_Q_DIST || ASTRAL_DIST;
-const HAS_ASTRAL_Q = fs.existsSync(ASTRAL_Q_DIST);
-const SKIP_Q_REASON = HAS_ASTRAL_Q
-  ? false
-  : process.env.MSPC_TEST_ASTRAL_Q_DIST
-    ? false // forces the test to run (and fail loudly on a bad path) rather than skip an explicit request
-    : `${ASTRAL_Q_DIST} not found — ASTRAL is not built (cd ~/Escritorio/ASTRAL && npm run build, or set MSPC_TEST_ASTRAL_Q_DIST to point at a real astral-scm dist/index.js with these methods); see ASTRAL d829b23 (stanley/2045-quarantine)`;
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
@@ -186,7 +211,8 @@ function makeRepo() {
   return repo;
 }
 
-test("t-2045 F2: lists and human-confirms a REAL quarantine entry end to end against ASTRAL d829b23 — the exact path Jim/Stanley asked for", { skip: SKIP_Q_REASON }, async () => {
+test("t-2045 F2: lists and human-confirms a REAL quarantine entry end to end against the SHIPPED (vendored) astral-scm", { skip: SHIPPED_SKIP }, async () => {
+  const entryPath = requireShipped();
   const { loadAsEsm } = require('./load-ts-esm.cjs');
   const repo = makeRepo();
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-f2-store-'));
@@ -195,7 +221,7 @@ test("t-2045 F2: lists and human-confirms a REAL quarantine entry end to end aga
   try {
     const { selectBackend } = await import(selectEsm.path);
     const quarantine = await import(quarantineEsm.path);
-    const { backend } = await selectBackend('astral', repo, { astralModule: ASTRAL_Q_DIST, astralStoreDir: storeDir });
+    const { backend } = await selectBackend('astral', repo, { astralModule: entryPath, astralStoreDir: storeDir });
     assert.equal(backend.id, 'astral');
 
     const ws = await backend.allocateWorkspace({ repoPath: repo, isolate: true, slug: 'f2-e2e' }, { opId: 'op-alloc', agentId: 'agent-f2', actor: 'system' });
