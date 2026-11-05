@@ -265,12 +265,23 @@ export function terminalReadySettleMs(provider: AgentProvider): number {
  *
  * `undefined` is accepted for compatibility with a renderer hot-reloaded
  * against an older main process that does not yet expose `hasOutput`.
+ *
+ * t-2109: `runningShellScript` is checked FIRST, before every provider rule including
+ * antigravity's time-only one. A PTY running the missing-CLI install ladder has produced plenty
+ * of output and no engine: on a clean install (0.4.676, no node, no claude) it was downloading
+ * Node and asking for the sudo password, and god's onboarding prompt was pasted into that
+ * question — three attempts, install dead. "It printed something" cannot distinguish a TUI from
+ * an installer, so the answer has to come from WHAT WE STARTED, not from the screen. `undefined`
+ * means an older main that does not report it and keeps the previous behaviour; only an explicit
+ * `true` refuses, so a missing field never freezes a floor that works today.
  */
 export function terminalReadyToReceive(
   hasOutput: boolean | undefined,
   elapsedMs: number,
-  provider: AgentProvider
+  provider: AgentProvider,
+  runningShellScript?: boolean
 ): boolean {
+  if (runningShellScript === true) return false;
   if (provider === 'antigravity') {
     return elapsedMs >= terminalReadySettleMs(provider);
   }

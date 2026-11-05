@@ -750,6 +750,10 @@ const api = {
     hasOutput: boolean;
     /** t-593h: 0 for a first spawn; +1 each time the config-error restarter starts it again. */
     generation?: number;
+    /** t-2109: this PTY runs the missing-CLI install ladder, not the engine — never type into it.
+     *  Optional for the same reason as `generation`: a renderer hot-reloaded against an older
+     *  main process gets `undefined`, which must not be read as "it is an installer". */
+    shellScript?: boolean;
   }>> =>
     ipcRenderer.invoke('pty:list'),
   /** Resolve a Claude session id to the cwd it originally ran in (Add Agent

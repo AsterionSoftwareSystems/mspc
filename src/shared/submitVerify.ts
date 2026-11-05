@@ -86,8 +86,87 @@ export function scanInteractiveMenu(screen: string): MenuScan | null {
   for (let m: RegExpExecArray | null; (m = footerRe.exec(bottom)); ) footer = m;
   if (!footer) return null;
   const after = bottom.slice(footer.index + footer[0].length);
-  const inputBoxAfter = /❯/.test(after) || /─{10,}/.test(after) || /\?\s*for\s+shortcuts/i.test(after);
-  return { footer: footer[0], inputBoxAfter };
+  return { footer: footer[0], inputBoxAfter: drawsInputBox(after) };
+}
+
+/** The engine's own input box, as drawn: its `❯` prompt row, its full-width `─` rule, or its
+ *  "? for shortcuts" hint. Extracted from scanInteractiveMenu (unchanged) so t-2109's password
+ *  scan asks the SAME question with the same answer: both rules mean "this screen stopped
+ *  waiting for the thing we matched, the engine is waiting instead", and two copies of that
+ *  test would drift the first time a TUI changed its box. */
+export function drawsInputBox(s: string): boolean {
+  return /❯/.test(s) || /─{10,}/.test(s) || /\?\s*for\s+shortcuts/i.test(s);
+}
+
+/** t-2109: how many trailing lines count as "the prompt that is waiting RIGHT NOW". A password
+ *  prompt that scrolled away is not waiting for an answer, and matching one higher up would hold
+ *  every later delivery to that agent forever. */
+const PASSWORD_TAIL_LINES = 4;
+
+/** t-2109: the word a password prompt is built around, in the languages sudo ships translations
+ *  for. The vocabulary is the weak half of the rule on purpose — the LINE SHAPE (ends in a colon
+ *  with nothing after it) and sudo's own `[sudo]` prefix carry the weight, because `sudo` is
+ *  localized (`[sudo] contraseña para neindev8:`) while the bracket is part of its format string
+ *  and is not. */
+const PASSWORD_WORD = /(?:password|passwd|passphrase|contrase|senha|mot de passe|passwort|kennwort)/i;
+
+export interface PasswordScan {
+  /** The matched line, trimmed and bounded, for evidence. NEVER the typed secret: a password
+   *  prompt is what the program PRINTED, and sudo does not echo what is typed into it. */
+  prompt: string;
+  /** Whether the engine's input box was drawn AFTER it — then the prompt is answered or gone. */
+  inputBoxAfter: boolean;
+}
+
+/**
+ * t-2109: is a password / passphrase prompt sitting on this screen, waiting for an answer?
+ *
+ * The incident (0.4.676, a freshly installed ThinkCentre with no node and no claude): the engine
+ * CLI was missing, so spawnAgentCore ran the install ladder IN the agent's PTY — which downloaded
+ * Node and asked for the sudo password. The renderer called that PTY ready (it had produced
+ * output, which an installer does plenty of) and pasted god's onboarding prompt into it. sudo read
+ * "You're online as Michael…" as the password three times and the install died with "maximum 3
+ * incorrect authentication attempts". The text was never typed into an engine at all.
+ *
+ * Three rules, each on a single tail line:
+ *   1. `[sudo]` anywhere in it — sudo's prompt prefix, the one part of it that is not translated.
+ *   2. it ENDS with a colon and contains a password word — `Password:`, `[sudo] password for x:`,
+ *      `Enter passphrase for key '/home/u/.ssh/id_ed25519':`, `Contraseña:`.
+ *   3. it reports incorrect attempts — we have already spent some of a 3-strike budget, and the
+ *      only thing more typing can do is spend the rest.
+ */
+export function scanPasswordPrompt(screen: string): PasswordScan | null {
+  const lines = screen.split(/\r?\n/);
+  // A rendered grid pads everything below the cursor with blank rows, so the prompt is the last
+  // NON-EMPTY line, not the last line.
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  const tail = lines.slice(-PASSWORD_TAIL_LINES);
+  let hit = -1;
+  for (let i = 0; i < tail.length; i++) {
+    const line = tail[i];
+    const asks = /\[sudo\]/i.test(line)
+      || (/:\s*$/.test(line) && PASSWORD_WORD.test(line))
+      || /\d+\s+incorrect\s+(?:password|authentication)\s+attempts?/i.test(line);
+    if (asks) hit = i;
+  }
+  if (hit === -1) return null;
+  return {
+    prompt: tail[hit].trim().slice(0, 80),
+    inputBoxAfter: drawsInputBox(tail.slice(hit + 1).join('\n'))
+  };
+}
+
+/** t-2109: the `reason` when a password prompt is waiting. A FIXED string that carries no screen
+ *  text, unlike the menu footer: the matched line routinely names the machine's user
+ *  (`[sudo] password for neindev8:`), and this reason is written into log.jsonl. The line itself
+ *  stays available through scanPasswordPrompt for anyone who wants the evidence. */
+export const PASSWORD_PROMPT_REASON = 'a password prompt is waiting (an Enter would answer it)';
+
+/** t-2109: never type into, and never send an Enter to, a screen asking for a password. */
+export const PASSWORD_PROMPT_BLOCKER: SubmitBlocker = (screen) => {
+  const scan = scanPasswordPrompt(screen);
+  if (!scan || scan.inputBoxAfter) return null;
+  return PASSWORD_PROMPT_REASON;
 }
 
 export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
@@ -102,8 +181,13 @@ export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
  *  - t-593: Claude Code's "Configuration error" dialog (claudeConfigGuard.ts) — FIRST, so a
  *    screen that shows it fails as "config error" rather than as a generic menu; an Enter
  *    there picks "Exit", so nothing is typed onto it and no Enter is ever sent.
- *  - t-591c: any other interactive menu/dialog with an "Enter to … · Esc to …" footer. */
-export const SUBMIT_BLOCKERS: SubmitBlocker[] = [configErrorBlocker, INTERACTIVE_MENU_BLOCKER];
+ *  - t-591c: any other interactive menu/dialog with an "Enter to … · Esc to …" footer.
+ *  - t-2109: a sudo/password prompt — FIRST of all, because it is the only screen where a
+ *    refused delivery is not merely tidier: what we type becomes a password ATTEMPT, three of
+ *    them end the install, and the text itself goes into the authentication log. It is also the
+ *    only blocker that can fire on a PTY running no engine at all (the install ladder's shell),
+ *    which is exactly where the 0.4.676 clean-install failure happened. */
+export const SUBMIT_BLOCKERS: SubmitBlocker[] = [PASSWORD_PROMPT_BLOCKER, configErrorBlocker, INTERACTIVE_MENU_BLOCKER];
 
 /** How much recent pty output the writers without a terminal buffer keep as "the screen". */
 export const SCREEN_TAIL_CHARS = 8192;

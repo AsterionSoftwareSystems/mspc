@@ -135,7 +135,11 @@ async function waitForTerminalReady(
     const pty = live.find((entry) => entry.id === ptyId);
     if (!pty) throw new Error(`PTY exited before becoming ready: ${ptyId}`);
     if (readyPids.get(ptyId) === pty.pid) return;
-    if (terminalReadyToReceive(pty.hasOutput, Date.now() - started, provider)) {
+    // t-2109: pty.shellScript = the install ladder is running in this PTY and the engine has not
+    // started. Never ready, so nothing is typed and the caller's deadline decides what to do —
+    // for god's boot prompt that is the t-593b retry ladder, which keeps re-sending while the
+    // installer runs and delivers once the relaunch has the real CLI up.
+    if (terminalReadyToReceive(pty.hasOutput, Date.now() - started, provider, pty.shellScript)) {
       // t-593h: a claude the config-error restarter started AGAIN prints its first frame long
       // before it takes keystrokes, and an Enter sent then is absorbed (fork #58, t-593f). It
       // also waits for its input box to be READABLE — bounded, never past this wait's deadline.

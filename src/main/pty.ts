@@ -81,6 +81,12 @@ interface PtySession {
   /** t-593h: 0 for the first spawn; +1 each time the config-error restarter starts the
    *  process again. The renderer waits for a RESTARTED claude's input box, not its first frame. */
   generation: number;
+  /** t-2109: this PTY is running a `shellScript` — the missing-CLI install ladder — and NOT the
+   *  engine. There is no TUI here to type into: automation that treats its output as a ready
+   *  terminal pastes into whatever the script is doing, which on a clean install is sudo asking
+   *  for a password. Cleared by construction when the install's relaunch spawns the real engine
+   *  over the same id, because that builds a NEW session object. */
+  shellScript: boolean;
   /** t-591b: the most recent output (SCREEN_TAIL_CHARS), the "screen" the main-process
    *  submit checks read: this process keeps no rendered terminal. */
   tail: string;
@@ -786,6 +792,7 @@ export class PtyManager {
         lastOutputAt: Date.now(),
         hasOutput: false,
         generation: 0,
+        shellScript: typeof opts.shellScript === 'string', // t-2109
         tail: '',
         owner
       };
@@ -986,7 +993,7 @@ export class PtyManager {
     return this.sessions.get(id)?.owner ?? null;
   }
 
-  list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean; generation: number }> {
+  list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean; generation: number; shellScript: boolean }> {
     return Array.from(this.sessions.values()).map(s => ({
       id: s.id,
       cwd: s.cwd,
@@ -994,7 +1001,8 @@ export class PtyManager {
       pid: s.proc.pid,
       lastOutputAt: s.lastOutputAt,
       hasOutput: s.hasOutput,
-      generation: s.generation
+      generation: s.generation,
+      shellScript: s.shellScript // t-2109
     }));
   }
 
