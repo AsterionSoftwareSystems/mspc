@@ -54,6 +54,15 @@
  *    the invoking repo's realpath is refused. An explicit ASTRAL_VENDOR_DEST_DIR
  *    outside it (a scratch dir, the tests) needs ASTRAL_VENDOR_ALLOW_OUTSIDE=1
  *    as well: saying where is not the same as saying "outside is fine".
+ * t-2111 (god's decision, 2026-11-05): MSPC now carries a COMMITTED pin of the ASTRAL sha,
+ * `vendor/astral-scm.pin`. Before it, "which ASTRAL does this release ship?" could only be
+ * answered by asking the machine that built it: the vendored package is in node_modules
+ * (gitignored) and VENDORED.json is written here, at build time, so nothing in main recorded it —
+ * the previous pin, 8a4a5b1, appeared in ZERO tracked files. A release build now refuses to
+ * vendor anything but the pinned commit, so a release is reproducible by reading main. Outside
+ * MSPC_RELEASE_BUILD a mismatch is a loud WARNING and not a refusal, because vendoring an
+ * unmerged branch for local dev is exactly what this script's existing posture allows.
+ *
  *  - The build never runs inside the ASTRAL source checkout (someone else's
  *    working tree: `npm run build` there is `rm -rf dist && tsc`). The files the
  *    checkout holds (`git ls-files -co --exclude-standard`: tracked and
@@ -104,6 +113,75 @@ function astralGitState(srcDir) {
  *  — "already merged and gated," not merely "parses as a sha." A missing sha,
  *  an unknown ref, or `git` failing for any reason all read as "cannot prove
  *  it," which must never pass a release-build check. */
+/** t-2111: where the committed pin lives. A path, not a sha, so a test can point at a fixture. */
+const PIN_FILE = path.join(ROOT, 'vendor', 'astral-scm.pin');
+
+/**
+ * t-2111: read the committed pin. Returns `{ sha, problem }` — exactly one of them set.
+ *
+ * Strict on purpose, in the same fail-safe-on-ambiguity posture as astralGitState: a pin file this
+ * function cannot read UNAMBIGUOUSLY must never resolve to a best guess, because every reading of
+ * it decides what a release is allowed to ship.
+ *   * '#' comments and blank lines are dropped, so the file can carry its own explanation;
+ *   * EXACTLY ONE value may remain — two shas would make a careless merge ship the first one
+ *     silently;
+ *   * it must be a FULL 40-hex sha — a short sha names one commit only until it doesn't, and a
+ *     pin whose meaning can change is not a pin. A short one is refused BY NAME, because
+ *     "522614a" is what a human would naturally paste in.
+ */
+function readAstralPin(pinFile = PIN_FILE) {
+  let text;
+  try {
+    text = fs.readFileSync(pinFile, 'utf8');
+  } catch {
+    return { sha: null, problem: `no pin file at ${pinFile}` };
+  }
+  const values = text.split(/\r?\n/).map((l) => l.replace(/#.*$/, '').trim()).filter((l) => l.length > 0);
+  if (values.length === 0) return { sha: null, problem: `${pinFile} has no pin in it (only comments or blank lines)` };
+  if (values.length > 1) {
+    return { sha: null, problem: `${pinFile} has ${values.length} values in it (${values.join(', ')}) — a pin is exactly one commit` };
+  }
+  const value = values[0];
+  if (/^[0-9a-f]{7,39}$/i.test(value)) {
+    return { sha: null, problem: `${pinFile} holds the SHORT sha "${value}" — pin the full 40-character sha, which names one commit for good` };
+  }
+  if (!/^[0-9a-f]{40}$/i.test(value)) return { sha: null, problem: `${pinFile} holds "${value}", which is not a 40-character sha` };
+  return { sha: value.toLowerCase(), problem: null };
+}
+
+/**
+ * t-2111: may this vendor go ahead, given the pin and what is actually about to be vendored?
+ *
+ * Pure so the decision is testable without a build: `{ ok, reason }`, where `reason` is the
+ * message to throw (release) or to warn with (dev). A release build refuses BOTH a mismatch and an
+ * unreadable pin — "cannot prove it" has never been allowed to pass a release check here.
+ */
+function checkAstralPin({ pin, vendoredSha, releaseBuild }) {
+  if (pin.problem) {
+    return {
+      ok: !releaseBuild,
+      reason: `${pin.problem}. ` + (releaseBuild
+        ? 'MSPC_RELEASE_BUILD=1 refuses to vendor against a pin it cannot read: a release must be reproducible from main alone.'
+        : 'Vendoring anyway (not a release build), but main does not record what this produced.')
+    };
+  }
+  if (!vendoredSha) {
+    return {
+      ok: !releaseBuild,
+      reason: `the ASTRAL checkout's commit could not be read, so it cannot be compared with the pin ${pin.sha}.`
+    };
+  }
+  if (vendoredSha.toLowerCase() !== pin.sha) {
+    return {
+      ok: !releaseBuild,
+      reason: `vendor/astral-scm.pin pins ASTRAL ${pin.sha} but the checkout is at ${vendoredSha}. ` + (releaseBuild
+        ? 'MSPC_RELEASE_BUILD=1: refusing to ship an astral-scm main does not record. Bump the pin in the same commit as the vendor, or unset MSPC_RELEASE_BUILD for a dev vendor.'
+        : 'Vendoring the checkout anyway (not a release build) — this build does NOT match the pin.')
+    };
+  }
+  return { ok: true, reason: null };
+}
+
 function astralIsAncestorOfMain(srcDir, sha, mainRef) {
   if (!sha) return false;
   try {
@@ -230,6 +308,14 @@ function main() {
     );
   }
 
+  // t-2111: the committed pin decides what a release may ship. Checked here, next to the other
+  // provenance gates, so all three refusals read the same way and in the same place.
+  const pin = readAstralPin();
+  const pinCheck = checkAstralPin({ pin, vendoredSha: astralSha, releaseBuild: RELEASE_BUILD });
+  if (!pinCheck.ok) throw new Error(`MSPC_RELEASE_BUILD=1: ${pinCheck.reason}`);
+  if (pinCheck.reason) log(`WARNING: ${pinCheck.reason}`);
+  else log(`pin: ASTRAL ${pin.sha} (vendor/astral-scm.pin) matches the checkout`);
+
   if (RELEASE_BUILD && !astralIsAncestorOfMain(SRC, astralSha, MAIN_REF)) {
     throw new Error(
       `MSPC_RELEASE_BUILD=1: ASTRAL commit ${astralSha} is not an ancestor of "${MAIN_REF}" — refusing to vendor ` +
@@ -260,6 +346,16 @@ function main() {
     // VENDORED.json must never record a sha/dirty state that does not match
     // what was actually packed.
     const after = astralGitState(SRC);
+    // t-2111, by N-V1a's own argument one file over: the pin is read before a build and a pack
+    // that both take real time, and it is an ordinary file an operator can edit in between. If it
+    // moved, what we are about to extract is no longer what the pin was checked against.
+    const pinAfter = readAstralPin();
+    if (pinAfter.sha !== pin.sha || pinAfter.problem !== pin.problem) {
+      throw new Error(
+        `vendor/astral-scm.pin changed during the build/pack (${pin.sha ?? pin.problem} -> ` +
+        `${pinAfter.sha ?? pinAfter.problem}) — refusing to vendor; the pin this build was checked against is gone. Re-run.`
+      );
+    }
     if (after.astralSha !== astralSha || after.dirty !== dirty) {
       throw new Error(
         `ASTRAL checkout at ${SRC} changed during the build/pack (sha ${astralSha} -> ${after.astralSha}, ` +
@@ -293,7 +389,10 @@ function main() {
     throw new Error('vendored astral-scm has no native/watch/prebuilds/<target> directories — the watcher would silently be unavailable in every packaged build');
   }
 
-  const vendoredMeta = { astralSha, dirty, releaseBuild: RELEASE_BUILD, builtAt: new Date().toISOString() };
+  // t-2111: `pinned` travels with the artifact, so a packaged build can be compared against main
+  // without re-deriving anything. null when the pin was unreadable (dev builds only — a release
+  // threw above).
+  const vendoredMeta = { astralSha, dirty, releaseBuild: RELEASE_BUILD, pinned: pin.sha, builtAt: new Date().toISOString() };
   fs.writeFileSync(path.join(dest, 'VENDORED.json'), `${JSON.stringify(vendoredMeta, null, 2)}\n`);
   log(`wrote VENDORED.json: ${JSON.stringify(vendoredMeta)}`);
 
@@ -303,5 +402,5 @@ function main() {
 if (require.main === module) {
   main();
 } else {
-  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, checkDestContents, copySource, main };
+  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, checkDestContents, copySource, main, readAstralPin, checkAstralPin, PIN_FILE };
 }

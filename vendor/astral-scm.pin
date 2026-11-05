@@ -1,0 +1,22 @@
+# MSPC's pinned ASTRAL commit — the one astral-scm this repo is allowed to ship.
+#
+# t-2111 (god's decision, 2026-11-05): before this file, "which ASTRAL are we on?" could only be
+# answered by asking a machine. The vendored package lives in node_modules/astral-scm (gitignored)
+# and its VENDORED.json is written at build time, so a release's astral-scm was whatever the build
+# host happened to have. Nothing in main recorded it: the previous pin, 8a4a5b1, appeared in zero
+# tracked files. Now main answers, and a release build REFUSES to vendor anything else
+# (tools/sync-astral-scm.cjs, MSPC_RELEASE_BUILD=1).
+#
+# Rules this file is parsed by, all of them deliberate:
+#   * exactly ONE pin: a file with two shas is ambiguous, and picking the first would make a
+#     careless merge ship the wrong commit silently;
+#   * the FULL 40-character sha: a short sha identifies a commit only until the day it doesn't,
+#     and a pin whose meaning can change is not a pin;
+#   * '#' comments and blank lines are ignored, so this explanation can live beside the value;
+#   * anything else is a REFUSAL, not a best guess. A pin file that accepts junk is not a pin.
+#
+# To bump it: run the vendor with MSPC_RELEASE_BUILD=1 against the new ASTRAL main, confirm
+# VENDORED.json reports that sha with dirty:false, and change the line below in the same commit.
+#
+# 522614a = t-2102 (rolling-slice verify), and with it ASTRAL's whole 677 set: t-2097, t-2099, t-2102.
+522614a053c2714cfa8d780f96c86e32c959901f
