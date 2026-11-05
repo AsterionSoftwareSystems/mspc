@@ -58,9 +58,12 @@ test('t593h: pty.ts counts generations — 0 at spawn, +1 per restart — and li
   const a = pty.indexOf('restart: () => {');
   assert.ok(a !== -1);
   assert.match(pty.slice(a, pty.indexOf('\n      },', a)), /session\.hasOutput = false;[\s\S]*session\.generation\+\+;/);
-  assert.match(pty, /hasOutput: boolean; generation: number \}> \{/);
-  assert.match(pty, /hasOutput: s\.hasOutput,\n\s+generation: s\.generation\n/);
-  assert.match(src('src/preload/index.ts'), /hasOutput: boolean;\n[^\n]*\n\s+generation\?: number;\n\s+\}>> =>\n\s+ipcRenderer\.invoke\('pty:list'\)/);
+  // t-2109 appended `shellScript` to the same row and the same literal; generation keeps its place.
+  assert.match(pty, /hasOutput: boolean; generation: number; shellScript: boolean \}> \{/);
+  assert.match(pty, /hasOutput: s\.hasOutput,\n\s+generation: s\.generation,\n\s+shellScript: s\.shellScript/);
+  // t-2109 added `shellScript?: boolean` after it, so generation is no longer the LAST field —
+  // it is still typed, still optional, still inside the listPtys signature, which is what this pins.
+  assert.match(src('src/preload/index.ts'), /hasOutput: boolean;\n[^\n]*\n\s+generation\?: number;\n[\s\S]{0,400}?\}>> =>\n\s+ipcRenderer\.invoke\('pty:list'\)/);
 });
 
 test("t593h: waitForTerminalReady consults the gate with the screen's input box, after the first-frame rule", () => {
@@ -68,7 +71,8 @@ test("t593h: waitForTerminalReady consults the gate with the screen's input box,
   assert.match(u, /\n  restartedPromptGate,\n/);
   const a = u.indexOf('async function waitForTerminalReady(');
   const body = u.slice(a, u.indexOf('\n}\n', a));
-  assert.match(body, /if \(terminalReadyToReceive\(pty\.hasOutput, Date\.now\(\) - started, provider\)\) \{[\s\S]*restartedPromptGate\(\{/);
+  // t-2109 added the 4th argument (pty.shellScript); the first-frame rule still gates the gate.
+  assert.match(body, /if \(terminalReadyToReceive\(pty\.hasOutput, Date\.now\(\) - started, provider, pty\.shellScript\)\) \{[\s\S]*restartedPromptGate\(\{/);
   assert.match(body, /provider, generation: pty\.generation, boxReadable: terminalPromptBlock\(ptyId\) !== null,\n\s+frameReadyAt, now, deadline: started \+ timeoutMs/);
   assert.match(body, /if \(gate === 'go'\) \{\n\s+readyPids\.set\(ptyId, pty\.pid\);\n\s+return;/);
 });

@@ -334,7 +334,10 @@ test('blocked before a RETRY: after an absorbed Enter a dialog appears, and no f
 test('the shared SUBMIT_BLOCKERS slot ships t-593\'s config-error blocker FIRST, then the menu blocker, and a blocker added there applies without touching the logic', async () => {
   // t-593 stage 2 put the config-error blocker ahead of t-591c's menu blocker (first
   // match wins, so a config-error screen fails as "config error", god's requirement).
-  assert.deepEqual(SV.SUBMIT_BLOCKERS.map((b) => b.name), ['configErrorBlocker', 'INTERACTIVE_MENU_BLOCKER']);
+  // t-2109 inserted the password-prompt blocker BETWEEN them: above the menu rule (a sudo screen
+  // can carry a stale "Enter to …" footer, and the refusal must be attributed to the password),
+  // and deliberately NOT above the config-error one, which keeps the top slot it was given.
+  assert.deepEqual(SV.SUBMIT_BLOCKERS.map((b) => b.name), ['configErrorBlocker', 'PASSWORD_PROMPT_BLOCKER', 'INTERACTIVE_MENU_BLOCKER']);
   const shipped = [...SV.SUBMIT_BLOCKERS];
   SV.SUBMIT_BLOCKERS.push(cfgBlocker);
   try {

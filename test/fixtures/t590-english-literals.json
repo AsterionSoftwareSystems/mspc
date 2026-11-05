@@ -897,6 +897,11 @@
    "reason": "Message body queued to Michael (attachment convention)"
   },
   {
+   "pair": "src/shared/submitVerify.ts | a password prompt is waiting (an Enter would answer it)",
+   "class": "model",
+   "reason": "Submit-verify block reason, only logged (deliver-blocked). t-2109: a FIXED string on purpose - the matched screen line names the machine user (\"[sudo] password for <user>:\") and must never reach log.jsonl"
+  },
+  {
    "pair": "src/shared/submitVerify.ts | a slash command is already on the prompt",
    "class": "model",
    "reason": "Submit-verify block reason, only logged (deliver-blocked)"

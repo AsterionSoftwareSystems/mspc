@@ -309,7 +309,8 @@ test('t593e: a claude that meets the screen AGAIN after a restart does not resta
 
 test('t593 s2: the wiring — the blocker ships in SUBMIT_BLOCKERS; pty.ts watches the start, owns the killed exit and clears the tail; index.ts arms every claude spawn', () => {
   // configErrorBlocker ships FIRST (first match wins), ahead of t-591c's menu blocker.
-  assert.match(read('src/shared/submitVerify.ts'), /export const SUBMIT_BLOCKERS: SubmitBlocker\[\] = \[configErrorBlocker, INTERACTIVE_MENU_BLOCKER\];/);
+  // t-2109's password blocker sits between the two and must never displace this one from slot 0.
+  assert.match(read('src/shared/submitVerify.ts'), /export const SUBMIT_BLOCKERS: SubmitBlocker\[\] = \[configErrorBlocker, PASSWORD_PROMPT_BLOCKER, INTERACTIVE_MENU_BLOCKER\];/);
   const pty = read('src/main/pty.ts');
   assert.match(pty, /session\.restarter\?\.onData\(data\); \/\/ t-593/);
   assert.match(pty, /if \(session\.restarter\?\.ownsExit\(\)\) return;/);

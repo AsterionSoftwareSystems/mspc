@@ -182,12 +182,16 @@ export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
  *    screen that shows it fails as "config error" rather than as a generic menu; an Enter
  *    there picks "Exit", so nothing is typed onto it and no Enter is ever sent.
  *  - t-591c: any other interactive menu/dialog with an "Enter to … · Esc to …" footer.
- *  - t-2109: a sudo/password prompt — FIRST of all, because it is the only screen where a
- *    refused delivery is not merely tidier: what we type becomes a password ATTEMPT, three of
- *    them end the install, and the text itself goes into the authentication log. It is also the
- *    only blocker that can fire on a PTY running no engine at all (the install ladder's shell),
- *    which is exactly where the 0.4.676 clean-install failure happened. */
-export const SUBMIT_BLOCKERS: SubmitBlocker[] = [PASSWORD_PROMPT_BLOCKER, configErrorBlocker, INTERACTIVE_MENU_BLOCKER];
+ *  - t-2109: a sudo/password prompt — SECOND, ahead of the menu blocker. It belongs above the
+ *    menu rule because a real sudo screen can carry an "Enter to …" footer from whatever drew
+ *    last, and a password refusal logged as "a menu is open" sends the next reader of log.jsonl
+ *    to the wrong failure entirely. It is NOT put above the config-error blocker: that one is
+ *    first by god's requirement (t-593 stage 2) and the two cannot both match — claude's own
+ *    dialog and the install ladder's sudo prompt are different programs on different screens —
+ *    so taking the top slot would overrule a reviewed decision for no behaviour at all. What
+ *    matters is that this is the only blocker that can fire on a PTY running no engine (the
+ *    install ladder's shell), which is where the 0.4.676 clean-install failure happened. */
+export const SUBMIT_BLOCKERS: SubmitBlocker[] = [configErrorBlocker, PASSWORD_PROMPT_BLOCKER, INTERACTIVE_MENU_BLOCKER];
 
 /** How much recent pty output the writers without a terminal buffer keep as "the screen". */
 export const SCREEN_TAIL_CHARS = 8192;

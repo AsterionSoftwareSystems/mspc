@@ -124,6 +124,20 @@ test('t-2109 (b): an engine waiting for input is NOT blocked, even with the word
   assert.equal(PASSWORD_PROMPT_BLOCKER(answered), null, 'four lines of progress later it no longer blocks');
 });
 
+test('t-2109 (b): a prompt with the engine\'s box BELOW it is answered — deliveries resume', () => {
+  // The install→relaunch handoff: the ladder exits, main respawns the real CLI over the SAME pty
+  // id, and the engine draws its box while sudo's row is still a line or two up in the rendered
+  // buffer. Whether that row survives depends on whether the engine clears the screen, so this
+  // pins the RULE rather than a claim about every engine: a password prompt with an input box
+  // drawn after it has been answered, and holding deliveries on it would strand the agent that
+  // just came up. Without the inputBoxAfter check (mutant n6) this blocks forever.
+  const handoff = ['[sudo] password for neindev8:', '\u25cf Welcome back', '\u276f '].join('\n');
+  const scan = scanPasswordPrompt(handoff);
+  assert.ok(scan, 'the row is still found in the tail');
+  assert.equal(scan.inputBoxAfter, true, 'and the engine is what is waiting now');
+  assert.equal(PASSWORD_PROMPT_BLOCKER(handoff), null);
+});
+
 test('t-2109 (b): a rendered grid pads below the cursor with blank rows; the prompt is still found', () => {
   assert.equal(PASSWORD_PROMPT_BLOCKER(SUDO_SCREEN + '\n\n   \n\n'), PASSWORD_PROMPT_REASON);
 });
@@ -136,10 +150,14 @@ test('t-2109 (b): a sudo prompt in a language the word list does not carry still
   assert.match(String(scanPasswordPrompt(ru).prompt), /^\[sudo\]/);
 });
 
-test('t-2109 (b): it is FIRST in the one shared list every automated submit consults', () => {
-  assert.equal(SUBMIT_BLOCKERS[0], PASSWORD_PROMPT_BLOCKER);
-  assert.equal(SUBMIT_BLOCKERS.length, 3, 'the two older blockers are still there');
-  assert.ok(SUBMIT_BLOCKERS.includes(INTERACTIVE_MENU_BLOCKER));
+test('t-2109 (b): in the shared list, ahead of the menu blocker — and NOT ahead of t-593\'s', () => {
+  const names = SUBMIT_BLOCKERS.map((b) => b.name);
+  assert.deepEqual(names, ['configErrorBlocker', 'PASSWORD_PROMPT_BLOCKER', 'INTERACTIVE_MENU_BLOCKER']);
+  // The property, not the position: ahead of the menu rule, because first match wins and a sudo
+  // screen can carry a stale "Enter to …" footer. Slot 0 stays t-593's by god's requirement; the
+  // two can never both match, so taking it would overrule a reviewed decision for no behaviour.
+  assert.ok(names.indexOf('PASSWORD_PROMPT_BLOCKER') < names.indexOf('INTERACTIVE_MENU_BLOCKER'));
+  assert.equal(names[0], 'configErrorBlocker', 't-593 stage 2 keeps the top slot');
 });
 
 test('t-2109 (b): with a menu footer AND a password prompt on screen, the reason is the PASSWORD one', () => {
