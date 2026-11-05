@@ -298,3 +298,32 @@ test('t-2111: ASTRAL_PIN_FILE really does redirect the pin — the mechanism t20
   // And with the env clear again, the committed pin is what answers.
   assert.equal(require('../tools/sync-astral-scm.cjs').readAstralPin().sha, PINNED);
 });
+
+// ---------------------------------------------- P2-2, landed on a34c9951d: the gate's own copy
+
+test('t-2111 P2-2: requireRelease splits the two questions — which commit, vs was it a release vendor', () => {
+  // A TEST measuring the shipped copy asks the narrow question: is this the commit main pins? A
+  // dev or gate vendor run without MSPC_RELEASE_BUILD=1 is still the right copy to measure, and
+  // demanding releaseBuild there would fail the gate for a reason unrelated to what it measures.
+  const devVendor = { astralSha: PINNED, dirty: false, releaseBuild: false };
+  assert.deepEqual(checkVendoredStamp({ pin: PIN, stamp: devVendor, problem: null, requireRelease: false }),
+    { ok: true, reason: null }, 'the gate may measure a non-release vendor of the pinned commit');
+  assert.equal(checkVendoredStamp({ pin: PIN, stamp: devVendor, problem: null }).ok, false,
+    'packaging keeps the strict answer: releaseBuild:true is the only proof the gates ran on this copy');
+  // What requireRelease:false must NOT relax: the pin itself, and a dirty provenance.
+  assert.equal(checkVendoredStamp({ pin: PIN, stamp: { ...devVendor, astralSha: 'f'.repeat(40) }, problem: null, requireRelease: false }).ok, false);
+  assert.equal(checkVendoredStamp({ pin: PIN, stamp: { ...devVendor, dirty: true }, problem: null, requireRelease: false }).ok, false);
+});
+
+test('t-2111 [source check]: t2045 requireShipped() compares the copy under test with the pin', () => {
+  const t = src('test/t2045-quarantine.test.cjs');
+  assert.match(t, /const \{ readAstralPin \} = require\('\.\.\/tools\/sync-astral-scm\.cjs'\);/);
+  assert.match(t, /const \{ checkVendoredStamp \} = require\('\.\.\/tools\/check-astral-pin\.cjs'\);/);
+  const a = t.indexOf('function requireShipped()');
+  const body = t.slice(a, t.indexOf('\n}', a));
+  assert.match(body, /checkVendoredStamp\(\{ pin: readAstralPin\(\), stamp: SHIPPED\.stamp, problem: null, requireRelease: false \}\)/);
+  assert.match(body, /is not the one main pins/);
+  // It must come AFTER the shape checks: a missing stamp should fail as "not a vendored copy",
+  // not as a pin mismatch against undefined.
+  assert.ok(body.indexOf('assert.ok(SHIPPED.stamp') < body.indexOf('checkVendoredStamp'));
+});

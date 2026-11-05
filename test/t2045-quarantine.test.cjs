@@ -19,6 +19,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+// t-2111: the pin, and the ONE comparison both the packaging check and this gate use.
+const { readAstralPin } = require('../tools/sync-astral-scm.cjs');
+const { checkVendoredStamp } = require('../tools/check-astral-pin.cjs');
 
 // t-2107 Jim P1: no test here may open ASTRAL's REAL default store ($XDG_DATA_HOME/astral, i.e.
 // ~/.local/share/astral): opening one migrates its schema and arms its lease. Every load below names a temp
@@ -155,6 +158,15 @@ function requireShipped() {
   assert.ok(SHIPPED.stamp, `MSPC_TEST_ASTRAL_VENDORED_DIR=${VENDORED_ENV} is not a vendored astral-scm (no VENDORED.json)`);
   assert.equal(SHIPPED.stamp.dirty, false, `the vendored copy was built from a DIRTY ASTRAL tree (${JSON.stringify(SHIPPED.stamp)}) — it measures uncommitted code, not a sha`);
   assert.match(SHIPPED.stamp.astralSha, /^[0-9a-f]{40}$/, 'VENDORED.json must name the ASTRAL commit it was built from');
+  // t-2111 (Jim's P2-2, god's decision): naming a sha is not the same as naming the RIGHT sha.
+  // Everything above passes for a copy vendored from any commit, so this gate could "pass" while
+  // measuring something the repo does not ship. vendor/astral-scm.pin says what it ships, and the
+  // comparison lives in tools/check-astral-pin.cjs so the packaging check and this gate cannot
+  // drift into two slightly different rules. requireRelease:false because what this measures is
+  // WHICH COMMIT the copy is — a gate vendor run without MSPC_RELEASE_BUILD=1 is still the right
+  // copy to measure, and that stricter question belongs to packaging.
+  const pinned = checkVendoredStamp({ pin: readAstralPin(), stamp: SHIPPED.stamp, problem: null, requireRelease: false });
+  assert.ok(pinned.ok, `the vendored astral-scm under test is not the one main pins: ${pinned.reason}`);
   return SHIPPED.entry;
 }
 

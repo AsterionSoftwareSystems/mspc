@@ -60,7 +60,15 @@ function readVendoredStamp(dest = DEST) {
  * The whole decision, pure, so every release path gets the same answer and a test can ask for any
  * combination without a build. `{ ok, reason }`.
  */
-function checkVendoredStamp({ pin, stamp, problem, allowNoAstral = false }) {
+/**
+ * `requireRelease` (default true) is the packaging half. A gate measuring the SHIPPED copy asks a
+ * narrower question — "is this the commit main pins?" — and a dev or gate vendor run without
+ * MSPC_RELEASE_BUILD=1 is still the right copy to measure. Demanding releaseBuild there would make
+ * the gate fail for a reason that has nothing to do with what it measures, so t2045 passes false.
+ * Packaging keeps the strict answer: there, releaseBuild:true is the only thing that proves the
+ * ancestor-of-main gate and the pin were ever enforced on that copy.
+ */
+function checkVendoredStamp({ pin, stamp, problem, allowNoAstral = false, requireRelease = true }) {
   if (pin.problem) {
     return { ok: false, reason: `${pin.problem}. A release cannot be packaged against a pin that cannot be read.` };
   }
@@ -72,7 +80,7 @@ function checkVendoredStamp({ pin, stamp, problem, allowNoAstral = false }) {
         : `${problem}. Run \`MSPC_RELEASE_BUILD=1 npm run vendor:astral\` before packaging, or set MSPC_ALLOW_NO_ASTRAL=1 to ship deliberately without the ASTRAL backend.`
     };
   }
-  if (stamp.releaseBuild !== true) {
+  if (requireRelease && stamp.releaseBuild !== true) {
     return { ok: false, reason: `the vendored astral-scm was NOT produced by a release build (releaseBuild: ${JSON.stringify(stamp.releaseBuild)}) — only MSPC_RELEASE_BUILD=1 enforces the ancestor-of-main gate and the pin, so this copy was never checked against either.` };
   }
   if (stamp.dirty !== false) {
