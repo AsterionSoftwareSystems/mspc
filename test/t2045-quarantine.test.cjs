@@ -115,39 +115,47 @@ test('loadQuarantineHandle: astral-scm not installed in THIS repo -> null, never
   assert.equal(backend, null);
 });
 
-// ---- Against the REAL local ASTRAL package (skipped if not built) — proves the
-// exact "not supported yet" behavior holds against the genuine current build,
-// not just a hand-built fake. Once Stanley's half of t-2045 lands, THIS test
-// needs updating to expect real data — that's the point of it. ----
+// ---- Against the REAL local ASTRAL package (skipped if not built). Stanley's
+// half of t-2045 is on ASTRAL main now, so the real build CARRIES the methods:
+// this pins what a fresh store answers for real (no entries; an id that is not
+// one of this repo's is NOT_FOUND, thrown — the IPC handler in src/main/index.ts
+// turns that throw into deleted:false). The "build without the methods" path
+// stays pinned by the fakes above (t-2107: this used to expect NOT_SUPPORTED). ----
 
 const ASTRAL_DIST = path.join(os.homedir(), 'Escritorio', 'ASTRAL', 'dist', 'index.js');
 const HAS_ASTRAL = fs.existsSync(ASTRAL_DIST);
 const SKIP_REASON = HAS_ASTRAL ? false : '~/Escritorio/ASTRAL/dist/index.js not found — build it first (cd ~/Escritorio/ASTRAL && npm run build)';
 
-test('t-2045: against the REAL local astral-scm build, listQuarantine/confirmDeleteQuarantine both gracefully report "not supported yet" (today\'s real state)', { skip: SKIP_REASON }, async () => {
+test('t-2045: against the REAL local astral-scm build (quarantine on ASTRAL main), a fresh store lists nothing and an unknown id is NOT_FOUND, never a silent "not supported"', { skip: SKIP_REASON }, async () => {
   const { loadAsEsm } = require('./load-ts-esm.cjs');
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-astral-store-'));
+  const repo = makeRepo();
   const esm = loadAsEsm('src/main/scm/astralQuarantine.ts');
   try {
     const real = await import(esm.path);
     const backend = await real.loadQuarantineHandle({ astralModule: ASTRAL_DIST, astralStoreDir: storeDir });
     assert.ok(backend, 'the real package must still load and construct fine');
     assert.equal(backend.id, 'astral');
-    assert.deepEqual(await real.listQuarantine(backend), [], 'the real build does not carry listQuarantine yet');
-    const result = await real.confirmDeleteQuarantine(backend, '/some/repo', 'whatever-id', ctx('human'));
-    assert.deepEqual(result, { deleted: false, reason: NOT_SUPPORTED });
+    assert.equal(typeof backend.confirmDeleteQuarantine, 'function', 'the real build carries confirmDeleteQuarantine');
+    assert.equal(typeof backend.astral.listQuarantine, 'function', 'the real build carries listQuarantine');
+    assert.deepEqual(await real.listQuarantine(backend), [], 'a fresh store has no quarantine entries');
+    await assert.rejects(
+      real.confirmDeleteQuarantine(backend, repo, 'whatever-id', ctx('human')),
+      (e) => /NOT_FOUND: quarantine whatever-id is not one of/.test(String(e && e.message)),
+      'an id that is not one of this repo\'s entries is refused for real, not reported as unsupported'
+    );
   } finally {
     esm.cleanup();
     fs.rmSync(storeDir, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 });
 
 // ---- End to end against Stanley's REAL committed quarantine methods (Jim's F2,
 // as he and Stanley both asked for): d829b23 on stanley/2045-quarantine, a
-// worktree at /tmp/claude/wt-astral-q — NOT yet merged to ASTRAL main
-// (~/Escritorio/ASTRAL, still ab5b208), so this is a SEPARATE, narrower target
-// than the "not supported yet" test above and skips independently once that
-// worktree is gone (it is Stanley's own WIP, not a permanent fixture). Proves
+// worktree at /tmp/claude/wt-astral-q at the time; that half is on ASTRAL main
+// now, so the default target is the local ASTRAL main build (t-2107: the old
+// worktree default was gone, so this skipped silently). Proves
 // MSPC's wrapper genuinely lists and deletes a real quarantine entry, not just
 // that it degrades gracefully when the methods don't exist. ----
 
@@ -159,13 +167,13 @@ const { execFileSync } = require('node:child_process');
 // it; when they've set it explicitly, a missing path FAILS instead of skipping
 // — an explicit request that silently degrades to "not tested" is the exact
 // failure mode this exists to close.
-const ASTRAL_Q_DIST = process.env.MSPC_TEST_ASTRAL_Q_DIST || '/tmp/claude/wt-astral-q/dist/index.js';
+const ASTRAL_Q_DIST = process.env.MSPC_TEST_ASTRAL_Q_DIST || ASTRAL_DIST;
 const HAS_ASTRAL_Q = fs.existsSync(ASTRAL_Q_DIST);
 const SKIP_Q_REASON = HAS_ASTRAL_Q
   ? false
   : process.env.MSPC_TEST_ASTRAL_Q_DIST
     ? false // forces the test to run (and fail loudly on a bad path) rather than skip an explicit request
-    : `${ASTRAL_Q_DIST} not found — Stanley's quarantine worktree is gone or not built (set MSPC_TEST_ASTRAL_Q_DIST to point at a real astral-scm dist/index.js with these methods); see ASTRAL d829b23 (stanley/2045-quarantine)`;
+    : `${ASTRAL_Q_DIST} not found — ASTRAL is not built (cd ~/Escritorio/ASTRAL && npm run build, or set MSPC_TEST_ASTRAL_Q_DIST to point at a real astral-scm dist/index.js with these methods); see ASTRAL d829b23 (stanley/2045-quarantine)`;
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
