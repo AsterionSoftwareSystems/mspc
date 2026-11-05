@@ -20,6 +20,14 @@ const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
+// t-2107 Jim P1: no test here may open ASTRAL's REAL default store ($XDG_DATA_HOME/astral, i.e.
+// ~/.local/share/astral): opening one migrates its schema and arms its lease. Every load below names a temp
+// store, and this file-wide decoy catches any load that forgets to (node --test runs each file in its own
+// process, so this env change stays in this file).
+const XDG_DECOY = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-xdg-decoy-'));
+process.env.XDG_DATA_HOME = XDG_DECOY;
+process.on('exit', () => { try { fs.rmSync(XDG_DECOY, { recursive: true, force: true }); } catch { /* exiting */ } });
+
 const { listQuarantine, confirmDeleteQuarantine, loadQuarantineHandle } = loadTs('src/main/scm/astralQuarantine.ts');
 
 const NOT_SUPPORTED = 'this ASTRAL build does not support quarantine management yet';
@@ -147,19 +155,28 @@ function requireShipped() {
   return SHIPPED.entry;
 }
 
-// ---- loadQuarantineHandle with NO options: the default module name, as the
-// IPC handler calls it. Its answer is decided by what this repo's astral-scm
-// IS: the stub (or nothing) loads as "ASTRAL unavailable" -> null; a vendored
-// build loads for real. Pinned both ways, so neither state needs a skip. ----
+// ---- loadQuarantineHandle with the DEFAULT MODULE name and an explicit temp
+// store, as the IPC handler calls it (index.ts passes userData/astral, never
+// the default store — Jim's P1). Its answer is decided by what this repo's
+// astral-scm IS: the stub (or nothing) loads as "ASTRAL unavailable" -> null;
+// a vendored build loads for real. Pinned both ways, so neither needs a skip. ----
 
-test('loadQuarantineHandle (default module): null when astral-scm is the stub or absent, a real astral backend when it is vendored — never throws', async () => {
-  const backend = await loadQuarantineHandle();
-  if (NATURAL.stamp) {
-    assert.ok(backend, `astral-scm is vendored here (ASTRAL ${NATURAL.stamp.astralSha}) — the default load must find it`);
-    assert.equal(backend.id, 'astral');
-  } else {
-    assert.equal(backend, null, `astral-scm here is ${NATURAL.dir ?? 'absent'}, not a vendored build — the default load must answer null`);
+test('loadQuarantineHandle (default module): null when astral-scm is the stub or absent, a real astral backend when it is vendored — never throws, never the default store', async () => {
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2045-default-store-'));
+  let backend = null;
+  try {
+    backend = await loadQuarantineHandle({ astralStoreDir: storeDir });
+    if (NATURAL.stamp) {
+      assert.ok(backend, `astral-scm is vendored here (ASTRAL ${NATURAL.stamp.astralSha}) — the default load must find it`);
+      assert.equal(backend.id, 'astral');
+    } else {
+      assert.equal(backend, null, `astral-scm here is ${NATURAL.dir ?? 'absent'}, not a vendored build — the default load must answer null`);
+    }
+  } finally {
+    try { backend?.astral?.close?.(); } catch { /* closing a test store */ }
+    fs.rmSync(storeDir, { recursive: true, force: true });
   }
+  assert.deepEqual(fs.readdirSync(XDG_DECOY), [], 'the default ASTRAL store (XDG_DATA_HOME) must never be opened');
 });
 
 test('t-2045: against the SHIPPED (vendored) astral-scm, the methods exist, a fresh store lists nothing, and an unknown id in a real repo is NOT_FOUND — never "not supported"', { skip: SHIPPED_SKIP }, async () => {
