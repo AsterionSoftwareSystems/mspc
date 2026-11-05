@@ -230,9 +230,13 @@ test('t-2056 V1-release: MSPC_RELEASE_BUILD=1 on an unmerged (but clean) commit 
   const dest = makeDest();
   try {
     addUnmergedCommit(src);
-    const err = runSyncExpectFailure(src, dest, { MSPC_RELEASE_BUILD: '1' });
+    // t-2111: pin THIS fixture's own commit, so the pin gate is satisfied and the ANCESTOR gate is
+    // what refuses. Without it the pin mismatch threw first and this test still passed — its
+    // /release/i alternative matches a pin refusal too — while no longer testing an ancestor at all.
+    const err = runSyncExpectFailure(src, dest, { MSPC_RELEASE_BUILD: '1', ASTRAL_PIN_FILE: writeFixturePin(src) });
     assert.ok(err, 'clean + committed is not the same as gated — an unmerged branch must still be refused in release mode');
-    assert.match(String(err.message) + String(err.stderr), /not an ancestor|release/i);
+    assert.match(String(err.message) + String(err.stderr), /not an ancestor/i,
+      'the ANCESTOR refusal specifically: a looser pattern let a different gate answer for this one');
     assert.equal(fs.existsSync(path.join(dest, 'VENDORED.json')), false);
   } finally {
     fs.rmSync(src, { recursive: true, force: true });
@@ -244,10 +248,14 @@ test('t-2056 V1-release: MSPC_RELEASE_BUILD=1 on a commit that IS on main → ve
   const src = makeFixtureAstral();
   const dest = makeDest();
   try {
-    runSync(src, dest, { MSPC_RELEASE_BUILD: '1' });
+    const pinFile = writeFixturePin(src);                                  // t-2111
+    runSync(src, dest, { MSPC_RELEASE_BUILD: '1', ASTRAL_PIN_FILE: pinFile });
     const meta = JSON.parse(fs.readFileSync(path.join(dest, 'VENDORED.json'), 'utf8'));
     assert.equal(meta.dirty, false);
     assert.equal(meta.releaseBuild, true);
+    // t-2111: the stamp records which pin it was checked against, and in a release build that
+    // field and the vendored sha must be the same commit.
+    assert.equal(meta.pinned, meta.astralSha);
   } finally {
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(dest, { recursive: true, force: true });
@@ -337,6 +345,15 @@ function makeFakeRepo(base, { sharedNodeModules }) {
     fs.symlinkSync(shared, path.join(root, 'node_modules'));
   } else fs.mkdirSync(path.join(root, 'node_modules'));
   return root;
+}
+
+/** t-2111: a pin file holding THIS fixture checkout's HEAD, next to the fixture itself. A test
+ *  that vendors a fixture cannot use the repo's real pin, and must not skip the gate either. */
+function writeFixturePin(srcDir) {
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: srcDir, encoding: 'utf8' }).trim();
+  const file = path.join(srcDir, '..', `fixture-${path.basename(srcDir)}.pin`);
+  fs.writeFileSync(file, `# fixture pin for ${path.basename(srcDir)}\n${sha}\n`);
+  return file;
 }
 
 function runFake(root, srcDir) {

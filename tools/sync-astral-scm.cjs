@@ -113,8 +113,14 @@ function astralGitState(srcDir) {
  *  — "already merged and gated," not merely "parses as a sha." A missing sha,
  *  an unknown ref, or `git` failing for any reason all read as "cannot prove
  *  it," which must never pass a release-build check. */
-/** t-2111: where the committed pin lives. A path, not a sha, so a test can point at a fixture. */
-const PIN_FILE = path.join(ROOT, 'vendor', 'astral-scm.pin');
+/** t-2111: where the committed pin lives. `ASTRAL_PIN_FILE` overrides it, for the same reason
+ *  ASTRAL_SRC_DIR and ASTRAL_VENDOR_DEST_DIR already do: t2056 vendors FIXTURE repos, whose shas
+ *  can never equal the repo's real pin, and a test that had to bypass the gate to run would leave
+ *  the gate untested. It does not weaken anything — the comparison still happens, against whichever
+ *  pin is named, and anyone able to set this variable can already run the vendor however they like. */
+const PIN_FILE = process.env.ASTRAL_PIN_FILE
+  ? path.resolve(process.env.ASTRAL_PIN_FILE)
+  : path.join(ROOT, 'vendor', 'astral-scm.pin');
 
 /**
  * t-2111: read the committed pin. Returns `{ sha, problem }` — exactly one of them set.

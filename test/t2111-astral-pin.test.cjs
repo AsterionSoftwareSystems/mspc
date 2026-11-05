@@ -272,3 +272,29 @@ test('t-2111 [source check]: the pin header tells you to bump it in the order th
   assert.match(pin, /change the line below FIRST, then run the vendor/);
   assert.match(pin, /a release vendor reads this file and refuses the mismatch/, 'and why the other order cannot work');
 });
+
+test('t-2111: ASTRAL_PIN_FILE really does redirect the pin — the mechanism t2056 now depends on', () => {
+  // Executed rather than assumed, because t2056's release-mode tests cannot run without it: they
+  // vendor FIXTURE repos, whose shas can never equal this repo's real pin. The module reads the
+  // variable once, at load, so this re-requires it with the env set.
+  const other = '0123456789abcdef0123456789abcdef01234567';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2111-envpin-'));
+  const file = path.join(dir, 'fixture.pin');
+  fs.writeFileSync(file, `# fixture\n${other}\n`);
+  const key = require.resolve('../tools/sync-astral-scm.cjs');
+  const saved = process.env.ASTRAL_PIN_FILE;
+  try {
+    process.env.ASTRAL_PIN_FILE = file;
+    delete require.cache[key];
+    const reloaded = require('../tools/sync-astral-scm.cjs');
+    assert.equal(reloaded.PIN_FILE, file);
+    assert.equal(reloaded.readAstralPin().sha, other, 'the override is read, not the committed pin');
+  } finally {
+    if (saved === undefined) delete process.env.ASTRAL_PIN_FILE; else process.env.ASTRAL_PIN_FILE = saved;
+    delete require.cache[key];
+    require('../tools/sync-astral-scm.cjs');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // And with the env clear again, the committed pin is what answers.
+  assert.equal(require('../tools/sync-astral-scm.cjs').readAstralPin().sha, PINNED);
+});
