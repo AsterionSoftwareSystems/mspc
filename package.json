@@ -22,10 +22,11 @@
     "test:focused": "node --test test/*.test.cjs",
     "check:links": "node tools/check-release-links.cjs",
     "vendor:astral": "node tools/sync-astral-scm.cjs",
-    "dist": "npm run build && electron-builder",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win",
-    "dist:linux": "npm run build && electron-builder --linux",
+    "check:astral-pin": "node tools/check-astral-pin.cjs",
+    "dist": "npm run check:astral-pin && npm run build && electron-builder",
+    "dist:mac": "npm run check:astral-pin && npm run build && electron-builder --mac",
+    "dist:win": "npm run check:astral-pin && npm run build && electron-builder --win",
+    "dist:linux": "npm run check:astral-pin && npm run build && electron-builder --linux",
     "dist:publish": "bash tools/publish-build.sh"
   },
   "dependencies": {

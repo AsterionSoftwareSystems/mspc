@@ -15,8 +15,9 @@
 #   * '#' comments and blank lines are ignored, so this explanation can live beside the value;
 #   * anything else is a REFUSAL, not a best guess. A pin file that accepts junk is not a pin.
 #
-# To bump it: run the vendor with MSPC_RELEASE_BUILD=1 against the new ASTRAL main, confirm
-# VENDORED.json reports that sha with dirty:false, and change the line below in the same commit.
+# To bump it, IN THIS ORDER (Jim, t-2111 P3): change the line below FIRST, then run the vendor with
+# MSPC_RELEASE_BUILD=1 against that commit, then commit the two together. The other order cannot
+# work: a release vendor reads this file and refuses the mismatch, which is the gate doing its job.
 #
 # 522614a = t-2102 (rolling-slice verify), and with it ASTRAL's whole 677 set: t-2097, t-2099, t-2102.
 522614a053c2714cfa8d780f96c86e32c959901f

@@ -56,6 +56,16 @@ jobs:
           POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
           POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
 
+      # t-2111 (Jim P2-1): the committed ASTRAL pin binds HERE, where the installers are made.
+      # This workflow has no vendor step, so before this check it packaged whatever
+      # node_modules/astral-scm held — on a fresh runner, the checked-in stub — and said nothing.
+      # The check reads two files and compares strings: no ASTRAL checkout, no git, no network.
+      # It FAILS this job until a release vendor has run, which is the point: a pin nothing checks
+      # is a comment. To ship deliberately without the ASTRAL backend, set MSPC_ALLOW_NO_ASTRAL=1
+      # here — it covers a MISSING vendor only, never a wrong one.
+      - name: Check the vendored astral-scm against vendor/astral-scm.pin
+        run: npm run check:astral-pin
+
       - name: Package installers
         # GH_TOKEN lets electron-builder skip its own publish; we upload via the
         # release step below for full control over the asset set.

@@ -146,3 +146,129 @@ test('t-2111 [source check]: the pin cannot move under the build, and VENDORED.j
   assert.match(t, /const pinAfter = readAstralPin\(\);\n\s+if \(pinAfter\.sha !== pin\.sha \|\| pinAfter\.problem !== pin\.problem\) \{/);
   assert.match(t, /pinned: pin\.sha, builtAt/);
 });
+
+// ============================================================ P2-1 (Jim): the pin must BIND
+//
+// Jim's finding: the pin + sync-astral-scm's gate decide only what a VENDOR may produce, and NO
+// release path runs the vendor — release.yml has no vendor step, dist/dist:* are build +
+// electron-builder, publish-build.sh calls neither. So a release honoured the pin only if a human
+// remembered to vendor first; otherwise it packaged whatever node_modules/astral-scm held (the
+// checked-in stub on a fresh runner, or a vendor from another sha) and nothing objected. A pin
+// nothing checks is a comment. tools/check-astral-pin.cjs is the other half, and it is the cheap
+// half on purpose: two files and string compares, so it can run on a CI runner that has never
+// heard of ASTRAL — which is exactly where the silent stub release happened.
+
+const pinCheck = require('../tools/check-astral-pin.cjs');
+const { readVendoredStamp, checkVendoredStamp } = pinCheck;
+const GOOD = { astralSha: PINNED, dirty: false, releaseBuild: true, pinned: PINNED, builtAt: '2026-11-05T06:00:00.000Z' };
+const PIN = { sha: PINNED, problem: null };
+const withStamp = (body, fn) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2111-stamp-'));
+  try {
+    if (body !== null) fs.writeFileSync(path.join(dir, 'VENDORED.json'), body);
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('t-2111 P2-1: a stamp that cannot be read is never a stamp that passes', () => {
+  withStamp(null, (d) => assert.match(readVendoredStamp(d).problem, /no vendored astral-scm at .*no VENDORED\.json/));
+  withStamp('{not json', (d) => assert.match(readVendoredStamp(d).problem, /not readable JSON/));
+  withStamp('null', (d) => assert.match(readVendoredStamp(d).problem, /not a JSON object/));
+  withStamp(JSON.stringify(GOOD), (d) => assert.deepEqual(readVendoredStamp(d).stamp, GOOD));
+});
+
+test('t-2111 P2-1: the packaged copy matching the pin, from a clean release vendor, is the only pass', () => {
+  assert.deepEqual(checkVendoredStamp({ pin: PIN, stamp: GOOD, problem: null }), { ok: true, reason: null });
+  // Case never decides it, on either field.
+  assert.equal(checkVendoredStamp({ pin: PIN, stamp: { ...GOOD, astralSha: PINNED.toUpperCase(), pinned: PINNED.toUpperCase() }, problem: null }).ok, true);
+});
+
+test('t-2111 P2-1: no vendor at all — refused by default, allowed only by SAYING so', () => {
+  const problem = 'no vendored astral-scm at /x (no VENDORED.json)';
+  const refused = checkVendoredStamp({ pin: PIN, stamp: null, problem });
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /MSPC_RELEASE_BUILD=1 npm run vendor:astral/, 'it names the command, not just the problem');
+  const allowed = checkVendoredStamp({ pin: PIN, stamp: null, problem, allowNoAstral: true });
+  assert.equal(allowed.ok, true, "MSPC genuinely ships without astral-scm — mode:'git' is unaffected");
+  assert.match(allowed.reason, /SHIPPING WITHOUT astral-scm on purpose/, 'but never silently');
+});
+
+test('t-2111 P2-1: a WRONG vendor is refused whatever the flags say', () => {
+  // The escape hatch covers a MISSING vendor only. There is no combination of switches that means
+  // "ship an astral-scm main does not record" — the same posture as ASTRAL_ALLOW_DIRTY being
+  // disabled under MSPC_RELEASE_BUILD.
+  for (const stamp of [
+    { ...GOOD, releaseBuild: false },
+    { ...GOOD, releaseBuild: undefined },
+    { ...GOOD, dirty: true },
+    { ...GOOD, astralSha: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef' }
+  ]) {
+    assert.equal(checkVendoredStamp({ pin: PIN, stamp, problem: null, allowNoAstral: true }).ok, false,
+      `must refuse ${JSON.stringify(stamp).slice(0, 60)} even with MSPC_ALLOW_NO_ASTRAL=1`);
+  }
+});
+
+test('t-2111 P2-1: each refusal says which condition failed, not just "no"', () => {
+  assert.match(checkVendoredStamp({ pin: PIN, stamp: { ...GOOD, releaseBuild: false }, problem: null }).reason,
+    /NOT produced by a release build \(releaseBuild: false\)/);
+  assert.match(checkVendoredStamp({ pin: PIN, stamp: { ...GOOD, dirty: true }, problem: null }).reason,
+    /DIRTY ASTRAL checkout \(dirty: true\)/);
+  assert.match(checkVendoredStamp({ pin: PIN, stamp: { ...GOOD, astralSha: 'f'.repeat(40) }, problem: null }).reason,
+    /is ASTRAL f{40}, but vendor\/astral-scm\.pin pins 522614a/);
+  assert.match(checkVendoredStamp({ pin: { sha: null, problem: 'no pin file at /x' }, stamp: GOOD, problem: null }).reason,
+    /cannot be packaged against a pin that cannot be read/);
+});
+
+// ============================================================ P2-2 (Jim): stamp vs pin
+//
+// Jim asked that the gate tie the copy UNDER TEST to the pin, naming t2045's `requireShipped`.
+// That helper and MSPC_TEST_ASTRAL_VENDORED_DIR do not exist at 62357c94a — `git grep` finds
+// neither — so they are in Stanley's unlanded t-2107. The comparison he wants is therefore
+// implemented here, as one exported pure function, so that when t-2107 lands its helper calls THIS
+// rather than growing a second copy of the same rule. Reported to god and Jim as a stacking note.
+test('t-2111 P2-2: a copy vendored from ANOTHER sha cannot "pass" — the stamp is tied to the pin', () => {
+  const other = { ...GOOD, astralSha: '8a4a5b1'.padEnd(40, '0'), pinned: '8a4a5b1'.padEnd(40, '0') };
+  const r = checkVendoredStamp({ pin: PIN, stamp: other, problem: null });
+  assert.equal(r.ok, false, 'measuring a gate against an unpinned copy measures what does not ship');
+  assert.match(r.reason, /Re-vendor at the pinned commit/);
+});
+
+test('t-2111 P2-2: a stale copy with a fresh-looking stamp — `pinned` disagrees with the pin', () => {
+  // The vendor was clean, release-built and matched the pin OF ITS DAY; the pin then moved. Only
+  // the `pinned` field this card added can tell that apart from a current copy.
+  const stale = { ...GOOD, pinned: 'a'.repeat(40) };
+  const r = checkVendoredStamp({ pin: PIN, stamp: stale, problem: null });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /the pin moved after this vendor, so this is a stale copy with a fresh-looking stamp/);
+  // An OLDER artifact with no `pinned` field at all is judged on the other three rules, not refused
+  // for a field that did not exist when it was made.
+  const { pinned, ...noPinned } = GOOD;
+  assert.equal(checkVendoredStamp({ pin: PIN, stamp: noPinned, problem: null }).ok, true);
+});
+
+// ============================================================ the wiring (SOURCE CHECKS)
+
+test('t-2111 [source check]: EVERY release path runs the check — all four dist scripts, the workflow, the publisher', () => {
+  const pkg = JSON.parse(src('package.json'));
+  assert.equal(pkg.scripts['check:astral-pin'], 'node tools/check-astral-pin.cjs');
+  for (const s of ['dist', 'dist:mac', 'dist:win', 'dist:linux']) {
+    assert.ok(pkg.scripts[s].startsWith('npm run check:astral-pin && '), `${s} must check first: ${pkg.scripts[s]}`);
+  }
+  // Each script names it explicitly rather than relying on an npm `predist` lifecycle hook, which
+  // fires for `dist` but NOT for `dist:linux` — the one a release actually runs.
+  assert.ok(!Object.keys(pkg.scripts).includes('predist'), 'no lifecycle hook that would cover only `dist`');
+  const wf = src('.github/workflows/release.yml');
+  assert.match(wf, /- name: Check the vendored astral-scm against vendor\/astral-scm\.pin\n\s+run: npm run check:astral-pin/);
+  assert.ok(wf.indexOf('check:astral-pin') < wf.indexOf('run: npx electron-builder'), 'before anything is packaged');
+  const pb = src('tools/publish-build.sh');
+  assert.match(pb, /node "\$ROOT_DIR\/tools\/check-astral-pin\.cjs" \|\| die/);
+  assert.ok(pb.indexOf('check-astral-pin.cjs') < pb.indexOf('mkdir -p -- "$PUBLISH_DIR"'), 'refuse before staging');
+});
+
+test('t-2111 [source check]: the pin header tells you to bump it in the order that can actually work', () => {
+  const pin = src('vendor/astral-scm.pin');
+  assert.match(pin, /change the line below FIRST, then run the vendor/);
+  assert.match(pin, /a release vendor reads this file and refuses the mismatch/, 'and why the other order cannot work');
+});

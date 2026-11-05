@@ -19,6 +19,12 @@ for command in node sha256sum cp mv mktemp; do
   command -v "$command" >/dev/null 2>&1 || die "required command is unavailable: $command"
 done
 
+# t-2111 (Jim P2-1): this script publishes a release to the hive's durable shelf, so it is a
+# release path too — and the last one, where a wrong astral-scm stops being recoverable. Checked
+# before anything is staged, for the same reason the version-already-on-the-shelf check below runs
+# first: refuse before touching the shelf, never half-way through.
+node "$ROOT_DIR/tools/check-astral-pin.cjs" || die "the built release does not match vendor/astral-scm.pin (see above) — not publishing it"
+
 case "$DIST_DIR" in /*) ;; *) die "MSPC_DIST_DIR must be an absolute path: $DIST_DIR" ;; esac
 case "$PUBLISH_DIR" in /*) ;; *) die "MSPC_RELEASE_OUT must be an absolute path: $PUBLISH_DIR" ;; esac
 
