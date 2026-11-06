@@ -40,16 +40,40 @@ test('t-2131: losing the lock on Windows shows the dialog (Spanish text, "Cerrar
   assert.match(w, /cancelId: 1,/);
 });
 
-test('t-2131: "Cerrarla y abrir esta" force-kills every other copy (never this one), then relaunches; both choices end in app.exit', () => {
+test('t-2131: "Cerrarla y abrir esta" kills only the PIDs otherCopiesOfThisApp() lists (by PID, no /T, no /IM), then relaunches; both choices end in app.exit', () => {
   const { lose } = losing();
   const k = lose.indexOf('if (choice === 0) {');
   assert.ok(k > 0);
   const yes = lose.slice(k, lose.indexOf('app.exit(0);', k));
-  assert.ok(yes.includes("execFileSync('taskkill', ['/F', '/T', '/FI', `PID ne ${process.pid}`, '/IM', basename(process.execPath)]"));
+  assert.match(yes, /others = otherCopiesOfThisApp\(\);/);
+  assert.ok(yes.includes("execFileSync('taskkill', ['/F', '/PID', String(pid)]"));
+  assert.doesNotMatch(lose, /'\/IM'|'\/T'/, 'never by image name (it would kill this process), never the whole tree');
   assert.match(yes, /try \{[\s\S]*taskkill[\s\S]*\} catch/, 'a taskkill failure is ignored');
-  assert.ok(yes.indexOf('app.relaunch();') > yes.indexOf('taskkill'), 'relaunch after the kill');
+  assert.ok(yes.indexOf('app.relaunch(') > yes.indexOf('taskkill'), 'relaunch after the kill');
   assert.match(lose, /\}\n      app\.exit\(0\);\n    \}\);/, 'app.exit(0) runs for either choice, synchronously in the handler');
-  assert.doesNotMatch(lose, /app\.quit\(\);[\s\S]*process\.platform === 'win32'/, 'win32 no longer quits before the dialog');
+});
+
+test('t-2131 (Jim 1+3): otherCopiesOfThisApp lists only same-exe, same-session processes that are neither this one nor its children', () => {
+  const i = SRC.indexOf('function otherCopiesOfThisApp(): number[] {');
+  assert.ok(i > 0);
+  const f = SRC.slice(i, SRC.indexOf('\n}\n', i));
+  assert.ok(f.includes('($_.ExecutablePath -ieq $exe)'), 'same executable path');
+  assert.ok(f.includes('($_.ProcessId -ne $self)'), 'never this process');
+  assert.ok(f.includes('($_.ParentProcessId -ne $self)'), 'never one of this process\'s children');
+  assert.ok(f.includes('($_.SessionId -eq $sid)'), 'never another Windows session');
+  assert.match(f, /MSPC_SELF_PID: String\(process\.pid\), MSPC_SELF_EXE: process\.execPath/);
+  assert.match(f, /n !== process\.pid\)/, 'this pid is dropped again on the JS side');
+});
+
+test('t-2131 (Jim 2): the relaunch carries --mspc-relaunched once; a relaunched start that loses the lock reports it and quits (no loop)', () => {
+  const { lose } = losing();
+  assert.match(SRC, /const SINGLE_INSTANCE_RELAUNCHED_FLAG = '--mspc-relaunched';/);
+  const r = lose.indexOf('if (process.argv.includes(SINGLE_INSTANCE_RELAUNCHED_FLAG)) {');
+  assert.ok(r > 0 && r < lose.indexOf("'Cerrarla y abrir esta'"), 'checked before the kill-and-relaunch dialog');
+  const branch = lose.slice(r, lose.indexOf('return;', r));
+  assert.match(branch, /showMessageBoxSync\([\s\S]*app\.exit\(0\);\n\s*$/);
+  assert.doesNotMatch(branch, /relaunch|taskkill/);
+  assert.ok(lose.includes('app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG] });'));
 });
 
 test('t-2131: a non-Windows start that loses the lock still quits (today\'s behavior)', () => {

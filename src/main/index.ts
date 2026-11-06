@@ -2939,14 +2939,47 @@ if (process.defaultApp) {
 //
 // t-2131 (0.4.679): a leftover or hung copy holding the lock used to make every new start quit SILENTLY (no window,
 // no log), which reads as "the app does not open" on Windows. Now the losing start says so and, on Windows, offers to
-// kill the other copy and relaunch. The dialog runs inside whenReady (dialogs need a ready app) and ends in app.exit,
+// close the other copy and relaunch. The dialog runs inside whenReady (dialogs need a ready app) and ends in app.exit,
 // synchronously, so the app's own whenReady handler below never runs in the losing process.
+// Jim's review (t-2131): only OUR copies are closed (same executable path, same Windows session; never this process,
+// never one of its own children, and no /T so a tree that holds this process is not taken down); the relaunch happens
+// at most ONCE (SINGLE_INSTANCE_RELAUNCHED_FLAG): a relaunched start that still loses the lock says so and quits.
+const SINGLE_INSTANCE_RELAUNCHED_FLAG = '--mspc-relaunched';
+function otherCopiesOfThisApp(): number[] {
+  const ps = [
+    '$self = [int]$env:MSPC_SELF_PID; $exe = $env:MSPC_SELF_EXE;',
+    '$sid = (Get-Process -Id $self).SessionId;',
+    'Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) -and',
+    '($_.ProcessId -ne $self) -and ($_.ParentProcessId -ne $self) -and ($_.SessionId -eq $sid) } |',
+    'ForEach-Object { $_.ProcessId }'
+  ].join(' ');
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 20_000,
+    env: { ...process.env, MSPC_SELF_PID: String(process.pid), MSPC_SELF_EXE: process.execPath }
+  });
+  return out.split(/\r?\n/).map((l) => Number(l.trim())).filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid);
+}
 const gotInstanceLock = app.requestSingleInstanceLock();
 if (!gotInstanceLock) {
   allowQuit = true;
   if (process.platform === 'win32') {
     void app.whenReady().then(() => {
       const es = app.getLocale().toLowerCase().startsWith('es');
+      if (process.argv.includes(SINGLE_INSTANCE_RELAUNCHED_FLAG)) {
+        dialog.showMessageBoxSync({
+          type: 'error',
+          title: 'Michael Scott Paper Company',
+          message: es
+            ? 'No se pudo cerrar la otra copia de Michael Scott Paper Company. Cerrala desde el Administrador de tareas y volvé a abrir la app.'
+            : 'The other copy of Michael Scott Paper Company could not be closed. Close it from Task Manager and open the app again.',
+          buttons: es ? ['Salir'] : ['Quit'],
+          noLink: true
+        });
+        app.exit(0);
+        return;
+      }
       const choice = dialog.showMessageBoxSync({
         type: 'warning',
         title: 'Michael Scott Paper Company',
@@ -2959,10 +2992,14 @@ if (!gotInstanceLock) {
         noLink: true
       });
       if (choice === 0) {
-        try {
-          execFileSync('taskkill', ['/F', '/T', '/FI', `PID ne ${process.pid}`, '/IM', basename(process.execPath)], { stdio: 'ignore', windowsHide: true });
-        } catch { /* nothing to kill, or access denied: relaunch anyway */ }
-        app.relaunch();
+        let others: number[] = [];
+        try { others = otherCopiesOfThisApp(); } catch { /* no PowerShell/CIM: nothing is killed, the relaunch reports it */ }
+        for (const pid of others) {
+          try {
+            execFileSync('taskkill', ['/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+          } catch { /* already gone, or not ours to kill */ }
+        }
+        app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG] });
       }
       app.exit(0);
     });
