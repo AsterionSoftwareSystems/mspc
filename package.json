@@ -68,6 +68,7 @@
     "electron-updater": "^6.8.9",
     "electron-vite": "^2.3.0",
     "i18next": "^26.3.6",
+    "js-yaml": "^4.1.1",
     "localtunnel": "^2.0.2",
     "lucide-react": "1.45.0",
     "monaco-editor": "^0.52.2",
