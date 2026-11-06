@@ -194,4 +194,9 @@ test('the background poll effect depends on tRef, not t itself (review fix) -- t
   assert.match(block, /tRef\.current\('blockedBanner\.waitingSummary'\)/, 'the banner text goes through the ref');
   assert.doesNotMatch(block, /\bt\('blockedBanner/, 'never the bare `t` inside this effect');
   assert.match(block, /\}, \[config\?\.onboardingComplete\]\);/, 'the dep array names only onboardingComplete -- never `t`');
+  // KB5b (Kelly's review, P3): the call site itself must actually hand tick() the real
+  // agents list -- `tick(agents, ...)` -> `tick([], ...)` survived every existing test
+  // because nothing pinned this one line; KB5's own tests drive tick() directly and never
+  // notice the hook stopped feeding it anything.
+  assert.match(block, /tick\(agents, \(ptyId\) => peekTerminalTail\(ptyId, 40\)\.join\('\\n'\)\)/);
 });
