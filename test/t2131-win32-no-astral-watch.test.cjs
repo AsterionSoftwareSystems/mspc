@@ -31,13 +31,16 @@ function fnText(name) {
 }
 const transpile = (src) => ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 
-/** The module-load statements: the external capture and the win32 force, exactly as index.ts has them. */
+const FORCE = "if (process.platform === 'win32') {\n  process.env.ASTRAL_NATIVE = 'off';\n  process.env.ASTRAL_WATCH = 'off';\n}\n";
+/** The module-load statements, exactly as index.ts has them: the win32 force (right after the imports), then the capture. */
 function moduleLoadLines() {
-  const i = SOURCE.indexOf('const ASTRAL_WATCH_SET_EXTERNALLY = process.env.ASTRAL_WATCH !== undefined;');
-  assert.ok(i > 0);
-  const j = SOURCE.indexOf("if (process.platform === 'win32') process.env.ASTRAL_WATCH = 'off';", i);
-  assert.ok(j > i, 'the win32 force follows the external capture (so the capture still sees the real external value)');
-  return SOURCE.slice(i, SOURCE.indexOf('\n', j) + 1);
+  const i = SOURCE.indexOf(FORCE);
+  assert.ok(i > 0, 'the win32 force block');
+  assert.equal(SOURCE.slice(0, i).match(/^(?:import|const|let|function|if|export)\b/gm).filter((k) => k !== 'import').length, 0,
+    'nothing but imports runs before it');
+  const c = 'const ASTRAL_WATCH_SET_EXTERNALLY = process.env.ASTRAL_WATCH !== undefined;\n';
+  assert.ok(SOURCE.indexOf(c) > i);
+  return FORCE + c;
 }
 
 function load(platform, env) {
@@ -46,13 +49,13 @@ function load(platform, env) {
     app: { isPackaged: true, getAppPath: () => '/unused' },
     process: { platform, resourcesPath: '/res', env: { ...env } },
     join: path.join,
-    existsSync: (p) => p === vendored,
+    existsSync: (p) => p === vendored || p === vendored.replace(`${path.sep}watch${path.sep}`, `${path.sep}core${path.sep}`),
     __ref: {}
   });
   vm.runInContext(
     moduleLoadLines()
-    + transpile(fnText('astralWatchBinaryDir')) + transpile(fnText('applyAstralWatchKillSwitch'))
-    + '\n__ref.dir = astralWatchBinaryDir; __ref.kill = applyAstralWatchKillSwitch; __ref.env = process.env;',
+    + transpile(fnText('astralWatchBinaryDir')) + transpile(fnText('astralCoreBinaryDir')) + transpile(fnText('applyAstralWatchKillSwitch'))
+    + '\n__ref.dir = astralWatchBinaryDir; __ref.core = astralCoreBinaryDir; __ref.kill = applyAstralWatchKillSwitch; __ref.env = process.env;',
     context
   );
   return { ...context.__ref, vendored };
@@ -66,14 +69,29 @@ test('t-2131 control: linux with the prebuilds vendored still gets the directory
   const r = load('linux', {});
   assert.equal(r.dir(), r.vendored);
   assert.equal(r.env.ASTRAL_WATCH, undefined, 'nothing forced off outside Windows');
+  assert.equal(r.env.ASTRAL_NATIVE, undefined);
+  assert.ok(r.core(), 'linux keeps its native core dir');
 });
 
-test('t-2131: win32 — ASTRAL_WATCH=off at module load, before any applyAstralWatchKillSwitch call', () => {
-  assert.equal(load('win32', {}).env.ASTRAL_WATCH, 'off');
+test('t-2131: win32 — ASTRAL_NATIVE=off and ASTRAL_WATCH=off at module load (the crashing "watch.node" copy is core.node)', () => {
+  const r = load('win32', {});
+  assert.equal(r.env.ASTRAL_NATIVE, 'off');
+  assert.equal(r.env.ASTRAL_WATCH, 'off');
+  assert.equal(r.core(), undefined, 'no core dir either');
 });
 
-test('t-2131: win32 — an external ASTRAL_WATCH=on is overridden at load', () => {
-  assert.equal(load('win32', { ASTRAL_WATCH: 'on' }).env.ASTRAL_WATCH, 'off');
+test('t-2131: win32 — external ASTRAL_NATIVE=1 / ASTRAL_WATCH=on are overridden at load', () => {
+  const r = load('win32', { ASTRAL_NATIVE: '1', ASTRAL_WATCH: 'on' });
+  assert.equal(r.env.ASTRAL_NATIVE, 'off');
+  assert.equal(r.env.ASTRAL_WATCH, 'off');
+});
+
+test('t-2131: astral-scm reads exactly these values as off (its own NATIVE_OFF set and the watch check)', () => {
+  const core = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'astral-scm', 'dist', 'core.js'), 'utf8');
+  assert.match(core, /NATIVE_OFF = new Set\(\[[^\]]*'off'/);
+  assert.match(core, /if \(nativeMode\(\) === 'off'\)\s*return \{ \.\.\.jsCore/);
+  const watch = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'astral-scm', 'dist', 'watch.js'), 'utf8');
+  assert.match(watch, /process\.env\.ASTRAL_WATCH === 'off'/);
 });
 
 test('t-2131: win32 — applyAstralWatchKillSwitch(true / undefined) never clears or re-enables it', () => {

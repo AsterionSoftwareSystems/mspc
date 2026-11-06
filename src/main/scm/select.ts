@@ -349,6 +349,10 @@ export async function loadAstral(
   log: (event: Record<string, unknown>) => void = () => { /* no-op */ },
   coreBinaryDir?: string
 ): Promise<SourceControlBackend | null> {
+  // t-2131: which ASTRAL, which native dirs and switches, on every load (the 678 Windows crash needed this to be read).
+  const loadInfo = { module: modulePath, watchDir: watchBinaryDir ?? null, coreDir: coreBinaryDir ?? null, ASTRAL_NATIVE: process.env.ASTRAL_NATIVE ?? null, ASTRAL_WATCH: process.env.ASTRAL_WATCH ?? null };
+  console.log(`[scm] astral module=${modulePath} watchDir=${watchBinaryDir ?? '-'} coreDir=${coreBinaryDir ?? '-'} ASTRAL_NATIVE=${process.env.ASTRAL_NATIVE ?? '-'} ASTRAL_WATCH=${process.env.ASTRAL_WATCH ?? '-'}`);
+  try { log({ event: 'astral-load', ...loadInfo }); } catch { /* best-effort */ }
   let mod: unknown;
   try {
     mod = await import(modulePath);
