@@ -96,9 +96,36 @@ test('scenario (3): an agent with no lock and no ticket at all is unchanged (fal
   assert.equal(holdsSuiteSlot('kevin-mtwyqtsq', '/locks', readFirstLine, listTickets, () => true), false);
 });
 
-test('a lock/ticket naming a DIFFERENT agent is never claimed as this agent\'s slot, even if genuinely held', () => {
+test('a LOCK naming a DIFFERENT agent is never claimed as this agent\'s slot, even if genuinely held', () => {
   const readFirstLine = (p) => (p.endsWith('suite.lock') ? HELD_LINE('oscar-mtwysxdo') : undefined);
   assert.equal(holdsSuiteSlot('kevin-mtwyqtsq', '/locks', readFirstLine, () => [], () => true), false);
+});
+
+test('Kelly\'s review B3 (P1): a LIVE TICKET naming a DIFFERENT agent is never claimed either — not just the lock', () => {
+  // The mutant that survived: dropping `parseLockAgent(...) === agentId &&` from the ticket
+  // loop's condition (leaving only `isHeld(ticket)`) stayed green on every test above, because
+  // none of them ever put a GENUINELY ALIVE ticket for someone else in the queue — the lock
+  // test above always calls listTickets with an empty array. Without this check, any ONE
+  // agent's live ticket would read as EVERY agent "holding a slot": the no-progress exemption
+  // meant for the ticket's real owner silently covers a completely idle agent too — exactly
+  // the "weaken the breaker for another signal" direction god's boundary forbids.
+  const readFirstLine = (p) => (p.endsWith('/4') ? TICKET_LINE('oscar-mtwysxdo') : undefined);
+  const listTickets = () => ['/locks/suite.queue/4'];
+  const isHeld = () => true; // genuinely alive — oscar really is waiting on this ticket
+  assert.equal(holdsSuiteSlot('kevin-mtwyqtsq', '/locks', readFirstLine, listTickets, isHeld), false);
+});
+
+test('CONTROL: reproducing Kelly\'s B3 mutant by hand — proves the test above is not vacuous', () => {
+  const mutantHoldsSuiteSlot = (agentId, locksDir, readFirstLine, listTickets, isHeld) => {
+    const lockPath = locksDir + '/suite.lock';
+    if (parseLockAgent(readFirstLine(lockPath)) === agentId && isHeld(lockPath)) return true;
+    for (const ticket of listTickets(locksDir + '/suite.queue')) {
+      if (isHeld(ticket)) return true; // B3: the agentId check dropped from this loop only
+    }
+    return false;
+  };
+  const readFirstLine = (p) => (p.endsWith('/4') ? TICKET_LINE('oscar-mtwysxdo') : undefined);
+  assert.equal(mutantHoldsSuiteSlot('kevin-mtwyqtsq', '/locks', readFirstLine, () => ['/locks/suite.queue/4'], () => true), true);
 });
 
 test('a RELEASED lock line (correctly parsed as nobody) is never claimed, even if isHeld is stubbed true', () => {
@@ -131,6 +158,37 @@ test('INTEGRATION (real fs + real flock, no injected IO): a genuinely empty lock
     fs.writeFileSync(path.join(dir, 'suite.lock'), HELD_LINE('kevin-mtwyqtsq') + '\n');
     assert.equal(holdsSuiteSlot('kevin-mtwyqtsq', dir), false, 'the real flock check must see this as free, not held');
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Kelly\'s review B5 (P2) — INTEGRATION (real flock from a SEPARATE process): the real default IO reports a GENUINELY held lock as true', async () => {
+  // The mutant that survived: isFlockHeld's held branch (`return true`) flipped to `return
+  // false` stayed green, because the integration test above only ever drove isFlockHeld's
+  // FREE/missing paths — its one positive case (a lock or ticket really held right now) was
+  // never executed for real. A separate bash process opens the lock file read-write and takes
+  // a REAL, blocking flock, then signals readiness by creating a marker file only AFTER the
+  // flock is actually acquired (so polling for the marker can never observe a false positive).
+  const { spawn } = require('node:child_process');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kevin-t2126-real-'));
+  const lockPath = path.join(dir, 'suite.lock');
+  const readyPath = path.join(dir, 'ready');
+  fs.writeFileSync(lockPath, HELD_LINE('kevin-mtwyqtsq') + '\n');
+  const holder = spawn(
+    'bash',
+    ['-c', 'exec 9<"$1"; flock 9; : > "$2"; sleep 30', 'holder', lockPath, readyPath],
+    { stdio: 'ignore' }
+  );
+  try {
+    const deadline = Date.now() + 5000;
+    while (!fs.existsSync(readyPath)) {
+      if (Date.now() > deadline) throw new Error('the holder process never signalled that it acquired the flock');
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(holdsSuiteSlot('kevin-mtwyqtsq', dir), true, 'the real flock mechanism must see this as genuinely held');
+  } finally {
+    holder.kill('SIGKILL');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
