@@ -11,12 +11,12 @@
 // all, so a remove is always undoable by moving the folder back. auth.json
 // inside it is never opened, and ~/.codex (the default account) is refused by
 // sanitize before any fs call, so the global login can never be moved.
-import { mainT } from './i18n';
 // IPC and the spawn are injected (`registerCodexAccountIpc`) so this module
 // imports no Electron and the tests drive it directly, same pattern as
 // main/providerAccounts.ts. Split into its own file (rather than extending
 // providerAccounts.ts) to keep that file's existsSync-only static guard
 // untouched — the account list lives in shared/codexAccounts.ts.
+import { mainT } from './i18n';
 
 import type { IpcMain } from 'electron';
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
