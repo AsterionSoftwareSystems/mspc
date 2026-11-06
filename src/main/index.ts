@@ -22,7 +22,7 @@ import { resolveClaudeAccount, claudeConfigDirOverride, ACCOUNT_DEFAULT } from '
 import { configDirsFromListing, defaultClaudeDir, legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc, resolveResumeConfigDir } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
@@ -2936,14 +2936,49 @@ if (process.defaultApp) {
 // single-instance lock and forward them to the running instance. (macOS gets
 // the 'open-url' event instead.) The lock also rules out two harnesses fighting
 // over the same hive, which was previously possible but never useful.
+//
+// t-2131 (0.4.679): a leftover or hung copy holding the lock used to make every new start quit SILENTLY (no window,
+// no log), which reads as "the app does not open" on Windows. Now the losing start says so and, on Windows, offers to
+// kill the other copy and relaunch. The dialog runs inside whenReady (dialogs need a ready app) and ends in app.exit,
+// synchronously, so the app's own whenReady handler below never runs in the losing process.
 const gotInstanceLock = app.requestSingleInstanceLock();
 if (!gotInstanceLock) {
   allowQuit = true;
-  app.quit();
+  if (process.platform === 'win32') {
+    void app.whenReady().then(() => {
+      const es = app.getLocale().toLowerCase().startsWith('es');
+      const choice = dialog.showMessageBoxSync({
+        type: 'warning',
+        title: 'Michael Scott Paper Company',
+        message: es
+          ? 'Ya hay otra copia de Michael Scott Paper Company abierta (puede estar colgada).'
+          : 'Another copy of Michael Scott Paper Company is already open (it may be hung).',
+        buttons: es ? ['Cerrarla y abrir esta', 'Salir'] : ['Close it and open this one', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true
+      });
+      if (choice === 0) {
+        try {
+          execFileSync('taskkill', ['/F', '/T', '/FI', `PID ne ${process.pid}`, '/IM', basename(process.execPath)], { stdio: 'ignore', windowsHide: true });
+        } catch { /* nothing to kill, or access denied: relaunch anyway */ }
+        app.relaunch();
+      }
+      app.exit(0);
+    });
+  } else {
+    app.quit();
+  }
 } else {
   app.on('second-instance', (_evt, argv) => {
-    if (mainWindow) {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      // t-2131: the running copy has no window left (closed, or never created): a second start must show one, not
+      // vanish into a process the person cannot see.
+      createWindow();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
     const link = argv.find((a) => a.startsWith('munderdifflin://'));
