@@ -164,7 +164,10 @@ test('precedence at the spawn: per-agent env > the app\'s own env > the login-sh
 test('the wiring: every pty spawn captures the catalog names and passes them UNDER the app env; nothing logs them', () => {
   const pty = code('src/main/pty.ts');
   assert.match(pty, /const shellVars = userShellEnvVars\(mcpEnvNames\(\)\);/);
-  assert.match(pty, /env: buildPtyEnv\(\{ \.\.\.shellVars, \.\.\.process\.env \}, userPath, opts\.env\)/);
+  // t-2133 (round 3): buildPtyEnv grew a 5th `unsetEnv`-forwarding argument -- widened to
+  // match the new call while still pinning the shellVars-under-app-env ordering this test
+  // is actually about.
+  assert.match(pty, /env: buildPtyEnv\(\{ \.\.\.shellVars, \.\.\.process\.env \}, userPath, opts\.env, undefined, opts\.unsetEnv\)/);
   assert.equal(pty.split('shellVars').length - 1, 2, 'computed once, used once: never logged or stored');
   assert.doesNotMatch(code('src/main/shellEnv.ts'), /console\.[a-z]+\([^)]*(vars|values)/);
 });
