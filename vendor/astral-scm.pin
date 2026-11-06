@@ -19,5 +19,6 @@
 # MSPC_RELEASE_BUILD=1 against that commit, then commit the two together. The other order cannot
 # work: a release vendor reads this file and refuses the mismatch, which is the gate doing its job.
 #
-# 522614a = t-2102 (rolling-slice verify), and with it ASTRAL's whole 677 set: t-2097, t-2099, t-2102.
-522614a053c2714cfa8d780f96c86e32c959901f
+# 1bc181e = t-2132 (napi_* bound to the host PROCESS on win32, core + watch: the native core no longer
+# crashes MSPC on Windows), with t-2117 and t-2127 since 522614a (the 677-680 pin).
+1bc181e9f2b29b9f2f8d3a11962adfc9cd7a460c

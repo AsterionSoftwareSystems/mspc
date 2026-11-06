@@ -226,18 +226,9 @@ import {
   withCodexRemoteArgs
 } from '../shared/codexRemote';
 
-// t-2131 (0.4.679 P0): on Windows ASTRAL's NATIVE CORE crashes the main process (EXCEPTION_ACCESS_VIOLATION in
-// %TEMP%\astral-watch-verified-*\watch.node during the startup preflight, before the first window; the human's PC on
-// 0.4.678). That file is core.node, not the watcher: native/core/index.mjs reuses native/watch's readVerifyAndRequire,
-// which always names its private copy `watch.node`; that is why no watch switch stopped it. astral-scm's own process-wide
-// switches turn both addons off: ASTRAL_NATIVE=off (dist/core.js loadCore -> the JS core; note an absent coreBinaryDir is
-// NOT enough, loadCore falls back to its packaged prebuilds) and ASTRAL_WATCH=off (dist/watch.js loadWatch). Set here,
-// right after the static imports (none of which loads astral-scm), over any external value; workers and child processes
-// inherit them.
-if (process.platform === 'win32') {
-  process.env.ASTRAL_NATIVE = 'off';
-  process.env.ASTRAL_WATCH = 'off';
-}
+// t-2135: 0.4.679-0.4.680 forced ASTRAL_NATIVE=off / ASTRAL_WATCH=off on Windows here, because the native core crashed
+// the main process. ASTRAL 1bc181e (t-2132) binds napi_* to the host process on win32, so that block is gone: Windows
+// loads the native core and watcher like Linux, and a user-set ASTRAL_NATIVE / ASTRAL_WATCH is honoured as on every platform.
 
 // CONFIG ISOLATION (t-377) — must run before ready() and before any
 // app.getPath('userData') call. The shipped package.json carries no
@@ -2021,8 +2012,6 @@ function skillCatalogPath(): string {
  *  that as "no watcher" per its own OpenOptions doc, but checking here gives a
  *  clearer log line than a silent miss on every `changes()` call). */
 function astralWatchBinaryDir(): string | undefined {
-  // t-2131 (0.4.679 P0): no native ASTRAL addon on Windows (see the ASTRAL_NATIVE/ASTRAL_WATCH block after the imports).
-  if (process.platform === 'win32') return undefined;
   const base = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'astral-scm')
     : join(app.getAppPath(), 'node_modules', 'astral-scm');
@@ -2035,9 +2024,6 @@ function astralWatchBinaryDir(): string | undefined {
  *  its sha256 anchor stay inside app.asar; only the binaries are unpacked).
  *  `undefined` when nothing was vendored: ASTRAL then runs its JS core. */
 function astralCoreBinaryDir(): string | undefined {
-  // t-2131: no native core on Windows (ASTRAL_NATIVE=off after the imports is what actually stops it: loadCore falls back
-  // to its own packaged prebuilds when this is undefined).
-  if (process.platform === 'win32') return undefined;
   const base = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'astral-scm')
     : join(app.getAppPath(), 'node_modules', 'astral-scm');
@@ -2069,7 +2055,6 @@ const ASTRAL_WATCH_SET_EXTERNALLY = process.env.ASTRAL_WATCH !== undefined;
  *  restart, by setting or clearing the env var MSPC itself owns (never an
  *  externally-set one, per the guard above). */
 function applyAstralWatchKillSwitch(watchEnabled: boolean | undefined): void {
-  if (process.platform === 'win32') { process.env.ASTRAL_WATCH = 'off'; return; } // t-2131: never re-enabled on Windows
   if (ASTRAL_WATCH_SET_EXTERNALLY) return;
   if (watchEnabled === false) process.env.ASTRAL_WATCH = 'off';
   else delete process.env.ASTRAL_WATCH;

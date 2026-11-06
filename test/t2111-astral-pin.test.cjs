@@ -34,8 +34,8 @@ const { readAstralPin, checkAstralPin, PIN_FILE } = tool;
 const ROOT = path.join(__dirname, '..');
 const src = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-// The sha this card pins: ASTRAL 522614a = t-2102, carrying the whole 677 set (t-2097, t-2099).
-const PINNED = '522614a053c2714cfa8d780f96c86e32c959901f';
+// The sha main pins: ASTRAL 1bc181e = t-2132 (win32 napi host-bound), carrying t-2117 and t-2127 (t-2135 bump from 522614a).
+const PINNED = '1bc181e9f2b29b9f2f8d3a11962adfc9cd7a460c';
 
 const withPin = (body, fn) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2111-pin-'));
@@ -79,10 +79,10 @@ test('t-2111: a pin file it cannot read UNAMBIGUOUSLY never resolves to a best g
     assert.match(p.problem, /2 values in it/);
     assert.match(p.problem, /a pin is exactly one commit/);
   });
-  withPin('522614a\n', (f) => {
+  withPin('1bc181e\n', (f) => {
     const p = readAstralPin(f);
     assert.equal(p.sha, null);
-    assert.match(p.problem, /SHORT sha "522614a"/, 'refused BY NAME: this is what a human pastes');
+    assert.match(p.problem, /SHORT sha "1bc181e"/, 'refused BY NAME: this is what a human pastes');
     assert.match(p.problem, /full 40-character sha/);
   });
   withPin('main\n', (f) => assert.match(readAstralPin(f).problem, /not a 40-character sha/));
@@ -103,7 +103,7 @@ test('t-2111: a release build REFUSES a vendor that does not match the pin', () 
   const pin = { sha: PINNED, problem: null };
   const r = checkAstralPin({ pin, vendoredSha: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', releaseBuild: true });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /pins ASTRAL 522614a053c2714cfa8d780f96c86e32c959901f but the checkout is at deadbeef/);
+  assert.match(r.reason, /pins ASTRAL 1bc181e9f2b29b9f2f8d3a11962adfc9cd7a460c but the checkout is at deadbeef/);
   assert.match(r.reason, /Bump the pin in the same commit as the vendor/, 'it says how to fix it, not just that it is wrong');
 });
 
@@ -217,7 +217,7 @@ test('t-2111 P2-1: each refusal says which condition failed, not just "no"', () 
   assert.match(checkVendoredStamp({ pin: PIN, stamp: { ...GOOD, dirty: true }, problem: null }).reason,
     /DIRTY ASTRAL checkout \(dirty: true\)/);
   assert.match(checkVendoredStamp({ pin: PIN, stamp: { ...GOOD, astralSha: 'f'.repeat(40) }, problem: null }).reason,
-    /is ASTRAL f{40}, but vendor\/astral-scm\.pin pins 522614a/);
+    /is ASTRAL f{40}, but vendor\/astral-scm\.pin pins 1bc181e/);
   assert.match(checkVendoredStamp({ pin: { sha: null, problem: 'no pin file at /x' }, stamp: GOOD, problem: null }).reason,
     /cannot be packaged against a pin that cannot be read/);
 });
