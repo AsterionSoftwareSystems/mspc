@@ -13,8 +13,9 @@
  *   A. transcript: readAgentUsage honours the config dir it is given;
  *   B. collector: the fallback asks resolveConfigDir and reads that account's transcript;
  *   C. wiring: the REAL resolver lifted out of index.ts, run through the REAL resolveClaudeAccount,
- *      answers the profile spawn would use — recorded account, else the default profile, else the
- *      inherited env — and, fed into the real collector, closes the loop end to end.
+ *      answers the dir spawn would actually use — recorded account, else the default profile, else
+ *      the CLI's own default dir (t-2116 F4: NEVER an inherited CLAUDE_CONFIG_DIR any more) — and,
+ *      fed into the real collector, closes the loop end to end.
  *
  * HOME is sandboxed so projectDir() never touches a real ~/.claude.
  */
@@ -120,6 +121,9 @@ function realResolver({ account, config, configThrows = false, env }) {
     readConfig: () => { if (configThrows) throw new Error('config unreadable'); return config; },
     resolveClaudeAccount,
     legacyClaudeAltDir: () => path.join(FAKE_HOME, '.claude-alt'),
+    // t-2116 (F4, Jim's review): the real resolveConfigDir now falls back to defaultClaudeDir()
+    // instead of an inherited CLAUDE_CONFIG_DIR — same correction as t-835's resumeConfigDir.
+    defaultClaudeDir: () => path.join(FAKE_HOME, '.claude'),
     process: { env: env ?? {} }
   });
   vm.runInContext(js, context);
@@ -140,9 +144,13 @@ test('t-836 C: no recorded account → the DEFAULT profile, the same fallback sp
   assert.equal(resolve('worker-cuenta2'), altDir);
 });
 
-test('t-836 C: no profile at all → the inherited CLAUDE_CONFIG_DIR, else undefined (the default login)', () => {
-  assert.equal(realResolver({ account: undefined, config: {}, env: { CLAUDE_CONFIG_DIR: '/inherited' } })('worker-cuenta2'), '/inherited');
-  assert.equal(realResolver({ account: undefined, config: {} })('worker-cuenta2'), undefined);
+test('t-836 C (kev4 #1, hardened past t-836\'s original fix): no profile at all -> the CLI\'s own default dir, NEVER an inherited CLAUDE_CONFIG_DIR', () => {
+  // Before t-2116's F4 fix, this fell back to process.env.CLAUDE_CONFIG_DIR (the SAME inherited
+  // value F1 closed off at spawn time) -- the telemetry fallback would then read transcripts
+  // from wherever a stale Windows `setx` happened to point, not where the CLI actually writes.
+  const defaultDir = path.join(FAKE_HOME, '.claude');
+  assert.equal(realResolver({ account: undefined, config: {}, env: { CLAUDE_CONFIG_DIR: '/inherited' } })('worker-cuenta2'), defaultDir);
+  assert.equal(realResolver({ account: undefined, config: {} })('worker-cuenta2'), defaultDir);
 });
 
 // R1 (Angela's first pass): the ORDER is the property. Spawn applies the profile's config dir as the LAST
@@ -155,10 +163,10 @@ test('t-836 C: with a profile AND an inherited CLAUDE_CONFIG_DIR, the PROFILE wi
   assert.equal(resolve('worker-cuenta2'), altDir, 'the inherited dir must not outrank the profile spawn applies last');
 });
 
-test('t-836 C: an unreadable config degrades to the env/default instead of throwing into the usage poll', () => {
+test('t-836 C (kev4 #1): an unreadable config degrades to the CLI\'s own default instead of throwing into the usage poll, never the inherited env', () => {
   const resolve = realResolver({ account: 'cuenta-2', config: null, configThrows: true, env: { CLAUDE_CONFIG_DIR: '/inherited' } });
   assert.doesNotThrow(() => resolve('worker-cuenta2'));
-  assert.equal(resolve('worker-cuenta2'), '/inherited');
+  assert.equal(resolve('worker-cuenta2'), path.join(FAKE_HOME, '.claude'));
 });
 
 test('t-836 C END TO END: the real resolver, fed into the real collector, reports the second account\'s usage', () => {

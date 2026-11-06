@@ -220,29 +220,36 @@ export function resolveClaudeAccount(
 }
 
 /**
- * t-2116 (P2, hardened per kev4 #1): what CLAUDE_CONFIG_DIR EVERY claude spawn sets, given
- * its `resolveClaudeAccount` result and the CLI's own default dir (`defaultClaudeDir()`,
- * main/claudeProfiles.ts). ALWAYS a concrete dir — never `undefined` — so the caller always
- * writes `opts.env.CLAUDE_CONFIG_DIR` and ptyEnv.ts's layer-3 "always wins" rule always has
- * something to win with.
+ * t-2116 (P2, corrected per Jim's F1 review — 2026-11-06): what CLAUDE_CONFIG_DIR EVERY
+ * claude spawn sets, given its `resolveClaudeAccount` result. ALWAYS a defined string — never
+ * `undefined` — so the caller always writes `opts.env.CLAUDE_CONFIG_DIR` and ptyEnv.ts's
+ * layer-3 "always wins" rule always has something to win with, closing the Windows
+ * inherited-`setx` hole (kev4 #1) without exception.
  *
  * - A resolution WITH a profile: that profile's dir.
  * - Anything else (an EXPLICIT "default" choice, OR no profiles/no default/no account ever
- *   named at all): the default dir, named OUT LOUD. Earlier, "nothing configured" left the
- *   env untouched, on the reasoning that an operator's own unrelated exported
- *   CLAUDE_CONFIG_DIR (ptyEnv.ts's CLAUDE_CONFIG_KEEP keeps it on purpose, by design) should
- *   not be clobbered for an agent this feature was never asked to touch. The human's own
- *   2026-11-06 requirement overrides that: EVERY Claude spawn gets an explicit dir, never
- *   inherited and never resolved by an implicit fallback — this is exactly how a Windows
- *   `setx CLAUDE_CONFIG_DIR …` set once (when a second account was first configured by hand)
- *   kept silently winning over an agent that was never touched by the accounts feature at
- *   all. research/munder-difflin/t-2116-accounts-jim.md, P2; kev4 #1.
+ *   named at all): the EMPTY STRING, never `defaultClaudeDir()` — a real, measured
+ *   correction, not a style choice. An earlier version of this function named the CLI's own
+ *   default dir (`join(homedir(), '.claude')`) here, on the assumption that that dir IS "the
+ *   default login". It is not: the CLI keeps its profile record (`.claude.json`,
+ *   identity/MCP/trust state) as a SIBLING of that dir when CLAUDE_CONFIG_DIR is unset, and
+ *   MOVES it INSIDE whatever dir CLAUDE_CONFIG_DIR names the instant the var is set to
+ *   anything non-empty — including its own nominal "default" path. Jim verified this against
+ *   the real CLI (2.1.318, decoy HOME): `CLAUDE_CONFIG_DIR=<home>/.claude` reads/writes
+ *   `<home>/.claude/.claude.json`, a file that (on a floor with real history) does not exist,
+ *   while the REAL record lives at `<home>/.claude.json` — so naming the dir explicitly
+ *   un-onboarded, de-identified and logged-out every untouched agent on this floor, the exact
+ *   "zero change" guarantee this feature promises everyone else. An EMPTY STRING, by
+ *   contrast, measured the same way, resolves IDENTICALLY to the var being unset — it still
+ *   wins in ptyEnv.ts's layer 3 (a defined value always overrides whatever layer 1 inherited,
+ *   emptiness included), so the Windows `setx` case is still closed, but the CLI itself reads
+ *   its real default record instead of an empty one it has never seen.
+ *   research/munder-difflin/review-t2116-jim.md, F1.
  */
 export function claudeConfigDirOverride(
-  resolution: { profile?: Pick<ClaudeProfile, 'configDir'>; explicitDefault?: boolean },
-  defaultDir: string
+  resolution: { profile?: Pick<ClaudeProfile, 'configDir'>; explicitDefault?: boolean }
 ): string {
-  return resolution.profile ? resolution.profile.configDir : defaultDir;
+  return resolution.profile ? resolution.profile.configDir : '';
 }
 
 /** The account id a command implies — for seeding an Add/Edit form from a

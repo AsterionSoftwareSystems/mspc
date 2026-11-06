@@ -170,7 +170,7 @@ const CC_STUBS = Object.assign({}, COMMON, {
   './TeamsSidebarSection': { TeamsSidebarSection: () => null },
   // t-1048: god's own engine row gained an account picker (same CC map/FT map split as t-709 S2
   // above — FT_STUBS has its own copy at line ~307).
-  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false },
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false, ACCOUNT_DEFAULT: 'default' },
   '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
   // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
@@ -229,7 +229,9 @@ const OFFICE_PINS = {
   // t-1048: re-pinned. The only diff from a03ab989's render is god's new account <Select> in his
   // engine row (same row the provider/model selects already render in both skins, unconditionally
   // — the account picker follows that existing precedent, not a new skin rule).
-  officeFloor: '63ee008f4e273ff03c3054fadc04bfb69664726f7c4c74d114f3097242035eb5',
+  // t-2116 F2: re-pinned again — the default option's value changed from '' to the explicit
+  // ACCOUNT_DEFAULT sentinel ('default').
+  officeFloor: '45b57ff7a86197167379f583dd3e9bb983f13bd78e12dbb5d9bd1a896ea2e546',
   // t-566 S1: Pro Tasks now draws its own header row (TasksHeaderRow), re-taken with officeHashes() on that tree.
   proTasks: 'f4e3e0c4952c8ee7bea56b78e62a2188f3d5f9edf53ecc221a338b787a38db96'
 };

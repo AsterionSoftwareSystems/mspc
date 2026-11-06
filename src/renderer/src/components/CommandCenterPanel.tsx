@@ -66,7 +66,7 @@ import { osVariant } from '@/i18n/platformCopy';
 // duplicating it — one source of truth: composer, terminal and every zoom control scale together.
 import { TerminalZoomControl } from './TerminalZoomControl';
 // t-1048: god's engine-row account picker, same source list and label helper EditAgentModal uses.
-import { accountChangeStartsNewSession, type ClaudeAccountConfig, type ClaudeProfile } from '@shared/claudeProfiles';
+import { accountChangeStartsNewSession, ACCOUNT_DEFAULT, type ClaudeAccountConfig, type ClaudeProfile } from '@shared/claudeProfiles';
 import { shownAccountLabel } from '@/i18n/shownAccountLabel';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
@@ -737,6 +737,14 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       // t-1048: `c` already structurally satisfies ClaudeAccountConfig (claudeProfiles +
       // defaultClaudeProfileId) — the same object EditAgentModal keeps as its own `config` state.
       setAccountCfg(c);
+      // Seeded RAW, same as EditAgentModal's own `setAccount(agent.account)` — deliberately
+      // NOT normalized to ACCOUNT_DEFAULT here. accountChangeStartsNewSession resolves
+      // `undefined` (never touched) through fallback()/defaultClaudeProfileId and compares
+      // its configDir against ACCOUNT_DEFAULT's (none); if defaultClaudeProfileId names a
+      // real profile, those two differ even though the human touched nothing, which would
+      // show a bogus "this starts a new session" confirm on Apply for an unrelated change
+      // (a model switch, say). The Select below normalizes only for WHICH OPTION DISPLAYS as
+      // selected (`engineAccount ?? ACCOUNT_DEFAULT`), never for what gets compared or saved.
       setEngineAccount(agents.find((a) => a.isGod)?.account);
     }).catch(() => { /* noop */ });
   }, []);
@@ -1118,14 +1126,20 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
           EditAgentModal's own gate (god's spec: no Codex account picker here). */}
       {isClaudeProvider(engineProvider) && (
         <Select
-          value={engineAccount ?? ''}
+          value={engineAccount ?? ACCOUNT_DEFAULT}
           disabled={restarting === a.id}
-          onChange={(v) => setEngineAccount(v || undefined)}
+          onChange={(v) => setEngineAccount(v)}
         >
-          {[{ id: undefined as string | undefined, label: t('addAgent.accountDefault') },
+          {/* t-2116 F2 (Jim's review): the default option is the EXPLICIT ACCOUNT_DEFAULT
+              sentinel, the same one Edit/Add already save (EditAgentModal.tsx,
+              AddAgentModal.tsx) — never `undefined`. Picking "Default" here used to save
+              `undefined`, indistinguishable from an agent that never named an account at all,
+              so resolveClaudeAccount's fallback() kept re-applying defaultClaudeProfileId on
+              every restart (the human's exact bug). */}
+          {[{ id: ACCOUNT_DEFAULT, label: t('addAgent.accountDefault') },
             ...(accountCfg?.claudeProfiles ?? [])
           ].map((p) => (
-            <option key={p.id ?? ''} value={p.id ?? ''}>{shownAccountLabel(p, t)}</option>
+            <option key={p.id} value={p.id}>{shownAccountLabel(p, t)}</option>
           ))}
         </Select>
       )}

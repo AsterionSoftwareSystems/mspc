@@ -123,9 +123,12 @@ test('c5: the spawn hands the chooser all three sources, in that order (call sit
   // The pure function can only be right about a source the caller actually passes. This is the
   // one claim the behavioural cases above cannot make, so it stays text — but it now guards a
   // call, not an algorithm.
+  // t-2116 (F4, Jim's review): the first source now falls to the CLI's own default dir for a
+  // real claudeAccount resolution with no profile, never through opts.env/process.env (those
+  // two now matter only for a non-claude spawn, where claudeAccount is null).
   assert.match(
     indexSrc,
-    /resolveResumeConfigDir\(claudeAccount\?\.profile\?\.configDir, opts\.env, process\.env\)/
+    /resolveResumeConfigDir\(\s*claudeAccount\?\.profile\?\.configDir \?\? \(claudeAccount \? defaultClaudeDir\(\) : undefined\),\s*opts\.env,\s*process\.env\s*\)/
   );
 });
 

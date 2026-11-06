@@ -52,12 +52,20 @@ test('zero change: no profiles, no default, no account, plain command → nothin
   }
   assert.deepEqual(acc.resolveClaudeAccount({}, { command: 'claude --model claude-fable-5' }, LEGACY),
     { command: 'claude --model claude-fable-5' });
-  // t-2116 (kev4 #1, hardened past P2): `resolveClaudeAccount` itself is unchanged for this
-  // case (asserted above — the command string stays plain), but the SPAWN no longer leaves
-  // CLAUDE_CONFIG_DIR untouched here: claudeConfigDirOverride always names a dir now (the
-  // CLI's own default, when nothing else applies), so an inherited one (a Windows `setx`, set
-  // once, long forgotten) can never silently win for an agent this feature never touched.
-  assert.match(read('src/main/index.ts'), /opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\) \};/);
+  // t-2116 (kev4 #1, CORRECTED per Jim's F1 review): `resolveClaudeAccount` itself is
+  // unchanged for this case (asserted above — the command string stays plain), but the SPAWN
+  // no longer leaves CLAUDE_CONFIG_DIR untouched: claudeConfigDirOverride always answers a
+  // defined string now — the EMPTY STRING here (never defaultClaudeDir() itself: naming that
+  // dir moves the CLI's real profile record OUT of where it actually lives — see
+  // claudeConfigDirOverride's own doc comment) — so an inherited CLAUDE_CONFIG_DIR (a Windows
+  // `setx`, set once, long forgotten) can never silently win for an agent this feature never
+  // touched, while the CLI itself still reads its real, untouched default record.
+  // Kelly's KT2 (mutant review): the GUARD itself must be pinned too, not just the assignment
+  // inside it -- `if (claudeAccount) {` -> `if (claudeAccount && claudeAccount.profile) {`
+  // survived every behavioural test (it only ever SKIPS the write for a no-profile agent,
+  // leaving whatever CLAUDE_CONFIG_DIR was already there -- possibly inherited -- untouched),
+  // because nothing pinned the guard's own condition.
+  assert.match(read('src/main/index.ts'), /if \(claudeAccount\) \{\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount\) \};\s*\n\s*\}/);
 });
 
 test('kev4 #1: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR -- an inherited one cannot win (Windows setx)', () => {
@@ -66,10 +74,10 @@ test('kev4 #1: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR
   // for an agent this feature was never otherwise involved with (no profiles, no default, no
   // account ever named -- resolveClaudeAccount's "zero change" case, asserted above).
   const resolved = acc.resolveClaudeAccount({}, { command: 'claude' }, LEGACY);
-  const configDir = acc.claudeConfigDirOverride(resolved, mainAcc.defaultClaudeDir());
-  assert.equal(configDir, mainAcc.defaultClaudeDir(), 'always a concrete dir now, never undefined');
+  const configDir = acc.claudeConfigDirOverride(resolved);
+  assert.equal(configDir, '', 'a defined, empty string -- never undefined, and never defaultClaudeDir() (Jim F1: that moves the real record OUT of where the CLI actually keeps it)');
   const env = buildPtyEnv({ CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' }, '/bin', { CLAUDE_CONFIG_DIR: configDir }, 'linux');
-  assert.equal(env.CLAUDE_CONFIG_DIR, mainAcc.defaultClaudeDir(), 'layer 3 wins -- the inherited launcher dir cannot survive');
+  assert.equal(env.CLAUDE_CONFIG_DIR, '', 'layer 3 wins -- the inherited launcher dir cannot survive, even though the winning value is empty');
   assert.notEqual(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-other');
 });
 
@@ -110,8 +118,8 @@ test('a deleted or missing account degrades to the default WITH a warning, never
   const idx = read('src/main/index.ts');
   assert.match(idx, /hive\.appendLog\(\{ kind: 'account-fallback'/);
   assert.match(idx, /\.\.\.\(a\.warning \? \{ accountWarning: a\.warning \} : \{\}\)/);
-  assert.match(idx, /account: claudeAccount\.warning \? requestedAccount : claudeAccount\.profile\?\.id/,
-    'after a fallback the registry keeps the account ASKED for, so the warning repeats');
+  assert.match(idx, /account: claudeAccount\.warning \? requestedAccount : \(claudeAccount\.explicitDefault \? ACCOUNT_DEFAULT : claudeAccount\.profile\?\.id\)/,
+    'after a fallback the registry keeps the account ASKED for, so the warning repeats; an EXPLICIT default records the sentinel, not undefined (t-2116 F3)');
 });
 
 test('claude-alt: registered → folded into the account, args byte for byte; unregistered → left alone', () => {

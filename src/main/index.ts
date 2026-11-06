@@ -18,7 +18,7 @@ import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
-import { resolveClaudeAccount, claudeConfigDirOverride } from '../shared/claudeProfiles';
+import { resolveClaudeAccount, claudeConfigDirOverride, ACCOUNT_DEFAULT } from '../shared/claudeProfiles';
 import { configDirsFromListing, defaultClaudeDir, legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc, resolveResumeConfigDir } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
@@ -485,9 +485,13 @@ const telemetry = new TelemetryCollector({
     try {
       const account = hive.registeredAccount(agentId);
       const resolved = resolveClaudeAccount(readConfig(), { account, command: '' }, legacyClaudeAltDir());
-      return resolved.profile?.configDir || process.env.CLAUDE_CONFIG_DIR || undefined;
+      // t-2116 (F4, Jim's review): a profile wins; otherwise the CLI's own default dir, never
+      // whatever CLAUDE_CONFIG_DIR happens to be inherited — same correction as t-835's
+      // resolveResumeConfigDir call site above, same reason (claudeConfigDirOverride answers
+      // '' for the no-profile/explicit-default case now, on purpose; it carries no dir signal).
+      return resolved.profile?.configDir || defaultClaudeDir();
     } catch {
-      return process.env.CLAUDE_CONFIG_DIR || undefined;
+      return defaultClaudeDir();
     }
   }
 });
@@ -3443,7 +3447,13 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // The registry records the account in USE — except after a fallback, where it
     // keeps the one asked for, so the warning repeats on every spawn until someone
     // fixes the assignment instead of quietly becoming the new truth.
-    if (opts.hive) opts.hive = { ...opts.hive, account: claudeAccount.warning ? requestedAccount : claudeAccount.profile?.id };
+    // t-2116 (F3, Jim's review): an EXPLICIT "default" choice records the ACCOUNT_DEFAULT
+    // sentinel, not `profile?.id` (undefined for it, identical to "never named an account").
+    // Without this, the registry forgot the choice was ever explicit, and the NEXT spawn
+    // (useHive.ts seeds god's account from the registry; any agent's restore-on-restart does
+    // the same) read back `undefined`, fell through to fallback() again, and reverted —
+    // the human's exact complaint, surviving even after F1/F2.
+    if (opts.hive) opts.hive = { ...opts.hive, account: claudeAccount.warning ? requestedAccount : (claudeAccount.explicitDefault ? ACCOUNT_DEFAULT : claudeAccount.profile?.id) };
     if (claudeAccount.warning) {
       console.warn(`[account] ${opts.hive?.id ?? opts.id}: ${claudeAccount.warning}`);
       if (opts.hive?.id) hive.appendLog({ kind: 'account-fallback', agentId: opts.hive.id, requested: requestedAccount ?? null, warning: claudeAccount.warning });
@@ -3833,7 +3843,17 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // stands in when there is no profile. Before this, an agent on a non-default account
     // (CLAUDE_CONFIG_DIR=~/.claude-alt) had its transcript looked up in ~/.claude/projects,
     // found none, and started a FRESH session on every restart — silently (t-833).
-    const resumeConfigDir = resolveResumeConfigDir(claudeAccount?.profile?.configDir, opts.env, process.env);
+    // t-2116 (F4, Jim's review): a profile wins as before; with NO profile but a real
+    // claudeAccount resolution (the no-profile/explicit-default case F1 fixed), the dir is the
+    // CLI's own default, NEVER whatever CLAUDE_CONFIG_DIR happens to be inherited from —
+    // after F1, the env no longer carries that signal at all (claudeConfigDirOverride answers
+    // '' there on purpose). Non-claude spawns (claudeAccount is null) are unchanged: the
+    // original opts.env/process.env fallback chain still applies for them.
+    const resumeConfigDir = resolveResumeConfigDir(
+      claudeAccount?.profile?.configDir ?? (claudeAccount ? defaultClaudeDir() : undefined),
+      opts.env,
+      process.env
+    );
     if (sid && !args.includes('--resume')) {
       if (seedSessionTranscript(opts.cwd, sid, resumeConfigDir)) {
         args.push('--resume', sid);
@@ -4009,15 +4029,18 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
   // from the shell that launched the app (`buildPtyEnv`, ptyEnv.ts) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
-  // t-2116 (P2, hardened per kev4 #1): EVERY Claude spawn gets an explicit CLAUDE_CONFIG_DIR
-  // now — a real profile's dir, or the CLI's own default dir for anything else (an EXPLICIT
-  // "default" choice, or no account ever named at all). `claudeAccount` is set whenever
-  // `claudeProvider` is true (never null for a Claude spawn), so this covers every one of
-  // them; claudeConfigDirOverride never returns undefined any more, closing the exact hole
-  // an unset env var here used to leave: an inherited CLAUDE_CONFIG_DIR (a Windows `setx`,
-  // set once, long forgotten) silently winning for an agent this feature never touched.
+  // t-2116 (P2, hardened per kev4 #1, CORRECTED per Jim's F1 review): EVERY Claude spawn gets
+  // an explicit CLAUDE_CONFIG_DIR now — a real profile's dir, or the EMPTY STRING for anything
+  // else (an EXPLICIT "default" choice, or no account ever named at all) — never
+  // `defaultClaudeDir()` itself: naming that dir OUT LOUD moves the CLI's profile record
+  // (.claude.json) inside it, which is NOT where the real default record lives (a measured
+  // fact, not a style choice — see claudeConfigDirOverride's own doc comment). An empty
+  // string resolves IDENTICALLY to unset for the CLI, while still winning in ptyEnv.ts's
+  // layer 3 over an inherited CLAUDE_CONFIG_DIR (a Windows `setx`, set once, long forgotten) —
+  // `claudeAccount` is set whenever `claudeProvider` is true (never null for a Claude spawn),
+  // so this covers every one of them; claudeConfigDirOverride never returns undefined.
   if (claudeAccount) {
-    opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeConfigDirOverride(claudeAccount, defaultClaudeDir()) };
+    opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeConfigDirOverride(claudeAccount) };
   }
   // t-593: never start claude while its config file is a sandbox placeholder (it would stop at
   // "Configuration error" and our Enter picks Exit). READ ONLY. A claude that still meets the screen

@@ -227,7 +227,11 @@ test('c2: the spawn hands the chooser the three sources it has (call site, not e
   // What is left here is the only part a source pin can honestly make: the caller passes all
   // three sources. The order they are weighed in is pinned by behaviour in
   // t840-resume-config-dir.
-  assert.match(indexSrc, /resolveResumeConfigDir\(claudeAccount\?\.profile\?\.configDir, opts\.env, process\.env\)/);
+  // t-2116 (F4, Jim's review): the first source is no longer JUST the profile's dir -- for a
+  // real claudeAccount resolution with no profile (the no-profile/explicit-default case F1
+  // fixed), it falls to the CLI's own default dir directly, never through opts.env/process.env
+  // (those two are now reachable only for a non-claude spawn, where claudeAccount is null).
+  assert.match(indexSrc, /resolveResumeConfigDir\(\s*claudeAccount\?\.profile\?\.configDir \?\? \(claudeAccount \? defaultClaudeDir\(\) : undefined\),\s*opts\.env,\s*process\.env\s*\)/);
 });
 
 test('c4: session:resolveCwd hands over every known config dir (call site, not executed)', () => {

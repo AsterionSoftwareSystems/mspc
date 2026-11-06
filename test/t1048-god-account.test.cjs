@@ -117,7 +117,7 @@ const STUBS = {
   '@shared/agentProvider': { isGodEligible: () => true },
   // t-1048: a controllable stand-in close enough to the real resolveClaudeAccount-based
   // comparison for THIS harness's fixtures — two distinct ids never alias the same configDir here.
-  '@shared/claudeProfiles': { accountChangeStartsNewSession: (_cfg, from, to) => from !== to },
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: (_cfg, from, to) => from !== to, ACCOUNT_DEFAULT: 'default' },
   '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character },
   '@/store/config': {
@@ -225,7 +225,10 @@ test('the account Select appears behind god\'s Edit when the engine provider is 
   const found = accountSelect(row);
   assert.equal(found.length, 1, 'exactly one account Select');
   const opts = found[0].props.children.map((c) => c.props.value);
-  assert.deepEqual(opts, ['', 'cuenta-2', 'cuenta-3'], 'the default option (empty value) plus every claudeProfiles entry, in order');
+  // t-2116 F2 (Jim's review): the default option's value is the EXPLICIT ACCOUNT_DEFAULT
+  // sentinel now, never '' -- picking "Default" must save a value resolveClaudeAccount can
+  // tell apart from "never named an account at all" (which is what '' / undefined meant).
+  assert.deepEqual(opts, ['default', 'cuenta-2', 'cuenta-3'], 'the default option (ACCOUNT_DEFAULT) plus every claudeProfiles entry, in order');
 });
 
 test('CONTROL: switching the engine to a non-Claude provider removes the account Select (the picker really is Claude-only)', async () => {

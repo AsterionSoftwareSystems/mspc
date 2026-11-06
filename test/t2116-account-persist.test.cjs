@@ -36,6 +36,7 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const acc = loadTs('src/shared/claudeProfiles.ts');
+const { buildPtyEnv } = loadTs('src/main/ptyEnv.ts');
 
 const CUENTA2 = { id: 'cuenta-2', label: 'Cuenta 2', configDir: '/home/u/.claude-alt' };
 const DEFAULT_DIR = '/home/u/.claude';
@@ -92,15 +93,21 @@ test('accountChangeStartsNewSession: default -> ACCOUNT_DEFAULT is a no-op; a re
 // ----------------------------------------------------------- P2: claudeConfigDirOverride
 
 test('claudeConfigDirOverride: a profile always wins', () => {
-  assert.equal(acc.claudeConfigDirOverride({ profile: CUENTA2 }, DEFAULT_DIR), CUENTA2.configDir);
+  assert.equal(acc.claudeConfigDirOverride({ profile: CUENTA2 }), CUENTA2.configDir);
 });
 
-test('claudeConfigDirOverride: an explicit default names the dir OUT LOUD -- never left to inherit', () => {
-  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }, DEFAULT_DIR), DEFAULT_DIR);
+test('claudeConfigDirOverride: an explicit default is the EMPTY STRING, never defaultClaudeDir() (Jim F1 correction)', () => {
+  // Naming the CLI's own default dir OUT LOUD moves its real profile record (.claude.json)
+  // INSIDE that dir, which is NOT where the real record lives when the var is unset --
+  // Jim measured this against the real CLI (review-t2116-jim.md, F1). An empty string
+  // resolves IDENTICALLY to unset for the CLI, while still winning in ptyEnv.ts's layer 3
+  // over an inherited value (kev4 #1) -- never left to inherit, and never pointed at the
+  // wrong place either.
+  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }), '');
 });
 
-test('claudeConfigDirOverride: nothing configured at all -- STILL the default dir, kev4 #1 (never left to inherit)', () => {
-  assert.equal(acc.claudeConfigDirOverride({}, DEFAULT_DIR), DEFAULT_DIR);
+test('claudeConfigDirOverride: nothing configured at all -- STILL the empty string, kev4 #1 (never left to inherit)', () => {
+  assert.equal(acc.claudeConfigDirOverride({}), '');
 });
 
 // --------------------------------------------------------- call sites (SOURCE TEXT)
@@ -124,8 +131,60 @@ test('god keeps its registry account across the renderer rebuild and passes it a
 
 test('every claude spawn writes CLAUDE_CONFIG_DIR unconditionally from claudeConfigDirOverride (kev4 #1, hardened past P2)', () => {
   const src = read('src/main/index.ts');
+  // Kelly's KT2 (mutant review): the guard is pinned too (`if (claudeAccount) {`), not just
+  // the assignment -- `&& claudeAccount.profile` surviving would skip the write for a
+  // no-profile agent, leaving an inherited CLAUDE_CONFIG_DIR untouched.
   assert.match(
     src,
-    /opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\) \};/
+    /if \(claudeAccount\) \{\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount\) \};\s*\n\s*\}/
+  );
+});
+
+// ------------------------------ behavioral: the composed spawn-env pipeline (god's kev9) ---
+
+/** Mirrors spawnAgentCore's exact composition (index.ts, pinned above): resolveClaudeAccount
+ *  -> claudeConfigDirOverride -> the LAST env write, through the REAL buildPtyEnv (ptyEnv.ts)
+ *  -- not reimplemented, loaded the same way claude-accounts.test.cjs loads it -- so a
+ *  regression in any one of the three pieces, or in how they're wired together, shows up here
+ *  as a wrong final env. This is what god's kev9 asked for in place of the manual GUI repro
+ *  (no Xvfb / headless Electron segfaults on this floor, per Kelly) and what kills Kelly's
+ *  KT2/KT3 mutants (review, conv-37189d) under every one of these scenarios at once, not just
+ *  the one env each existing test happened to construct by hand. */
+function spawnEnv(cfg, requestedAccount, inheritedConfigDir) {
+  const resolved = acc.resolveClaudeAccount(cfg, { account: requestedAccount, command: 'claude' }, '/home/u/.claude-alt');
+  const configDir = acc.claudeConfigDirOverride(resolved);
+  const parentEnv = inheritedConfigDir !== undefined
+    ? { CLAUDE_CONFIG_DIR: inheritedConfigDir, PATH: '/usr/bin' }
+    : { PATH: '/usr/bin' };
+  return buildPtyEnv(parentEnv, '/usr/bin', { CLAUDE_CONFIG_DIR: configDir }, 'linux');
+}
+
+test('kev9: the composed spawn-env pipeline, behaviorally, across every scenario', () => {
+  // No profiles configured at all, no account requested — the untouched-agent case (also
+  // god's own case at app start, before any UI choice is ever made: resolveClaudeAccount
+  // takes no isGod parameter, so this pure pipeline treats god identically to any other
+  // claudeProvider agent. God's UI-SEEDING specifics — the picker's default option, the
+  // mount-effect seed — are covered separately in t1048-god-account.test.cjs; this test is
+  // about the env a spawn actually produces, not which UI control asked for it).
+  assert.equal(spawnEnv({}, undefined, undefined).CLAUDE_CONFIG_DIR, '');
+  // Same, but the launcher happens to have an inherited CLAUDE_CONFIG_DIR — the Windows
+  // `setx` case (kev4 #1) — it must NOT survive.
+  assert.equal(spawnEnv({}, undefined, '/launcher/.claude-other').CLAUDE_CONFIG_DIR, '');
+  // An EXPLICIT "default" choice (ACCOUNT_DEFAULT) — kev3/(e)'s exact repro — must land on
+  // the empty string too, NEVER on defaultClaudeProfileId, even when one is configured for
+  // the human's exact scenario (account 1 default, cuenta-2 near-exhausted).
+  assert.equal(
+    spawnEnv({ claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' }, acc.ACCOUNT_DEFAULT, undefined).CLAUDE_CONFIG_DIR,
+    ''
+  );
+  // A real profile (cuenta-2) — its own dir, every time.
+  assert.equal(spawnEnv({ claudeProfiles: [CUENTA2] }, 'cuenta-2', undefined).CLAUDE_CONFIG_DIR, CUENTA2.configDir);
+  // A real profile, with an inherited dir ALSO present — the profile still wins. This is
+  // KT3's old shape (claudeConfigDirOverride falling back to process.env.CLAUDE_CONFIG_DIR):
+  // the function no longer even takes an env parameter, so the mutant is structurally
+  // impossible to reintroduce here, not merely behaviorally unlikely.
+  assert.equal(
+    spawnEnv({ claudeProfiles: [CUENTA2] }, 'cuenta-2', '/launcher/.claude-other').CLAUDE_CONFIG_DIR,
+    CUENTA2.configDir
   );
 });
