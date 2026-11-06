@@ -109,6 +109,13 @@
       "note": "enumerates test/ (readdirSync(TEST_DIR), TEST_DIR = __dirname) for every .electron.test.cjs preflight caller — a new one anywhere in it is inside its subject (t-2122)"
     },
     {
+      "file": "test/t2135-win32-astral-native.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates src/main (readdirSync(main), main = <root>/src/main, recursive) to prove nothing in the main process assigns ASTRAL_NATIVE — a new main-process file anywhere in it is inside its subject (t-2135)"
+    },
+    {
       "file": "test/t499-knight-rider-theme.test.cjs",
       "bases": [
         "tree-scan"
