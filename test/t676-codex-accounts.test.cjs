@@ -95,7 +95,7 @@ test('resolve: a named account resolves to its dir under the accounts root', () 
   assert.deepEqual(shared.resolveCodexAccountDir('WORK', home), { ok: true, dir: path.join(home, '.codex-accounts', 'work') });
 });
 
-test('resolve: an invalid name is not ok, with the reason, and never a path', () => {
+test('resolve: an invalid name is not ok, with the code, and never a path', () => {
   const r = shared.resolveCodexAccountDir('../escape', '/fake/home');
   assert.equal(r.ok, false);
   assert.equal(r.code, 'invalid-name', 'the refusal is a machine-readable CODE, never an English sentence in shared — the human text is composed at the user-facing consumption point via mainT');
@@ -475,6 +475,18 @@ test('main/index.ts registers the codex account IPC next to the provider one, CO
   assert.match(src, /env: \{ CODEX_HOME: p\.dir \}/, 'the login PTY\'s only difference is CODEX_HOME');
   // the registry records the requested account for codex spawns (same rule as Claude)
   assert.match(src, /else if \(provider === 'codex' && opts\.hive\)/);
+});
+
+// t-689 (a): the refusal text for an invalid/duplicate/removed codex account is
+// composed via mainT on the mainUi.codexAccountInvalidName route (rename, add,
+// remove, login), and the claudeProfiles fallback label uses mainUi.accountN.
+// A hardcoded-English bypass here would ship an untranslated sentence, and
+// t-590's literal scan does not cover src/main — this static pin is the guard
+// (angela's t-676 hardening, god's card).
+test('t-689 (a): refusal/label text routes through the mainT routes (static pin; t-590 does not scan src/main)', () => {
+  const routes = read('src/main/codexAccounts.ts').match(/'mainUi\.codexAccountInvalidName'/g) || [];
+  assert.equal(routes.length, 4, 'rename, add, remove, login — every refusal composes its text via the mainT route');
+  assert.match(read('src/main/claudeProfiles.ts'), /mainT\('mainUi\.accountN'/, 'the claudeProfiles fallback label shares the same exposure');
 });
 
 test('preload exposes codexAccountsList + codexAccountsLogin, typed from shared/codexAccounts', () => {
