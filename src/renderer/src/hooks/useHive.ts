@@ -371,8 +371,15 @@ function stationForTool(tool: string): { station: StationKind; carry?: ToolKind 
  */
 export function useHive(config: HarnessConfig | null): void {
   // t-2113: the background status-resync effect's 'blocked' banner text (same i18n keys
-  // usePtyParser.ts uses for the identical banner, built from the mounted path).
+  // usePtyParser.ts uses for the identical banner, built from the mounted path). A ref, not
+  // a dep: usePtyParser.ts uses the SAME tRef pattern for the SAME reason (its own comment,
+  // :52-53) — `t`'s identity is not guaranteed stable across renders, and this effect sets
+  // up a setInterval, so putting `t` itself in the deps array below would tear the interval
+  // down and recreate it on every render that changes it, which could starve the poll of
+  // ever actually reaching QUIESCE_POLL_MS in a renderer that re-renders often.
   const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   // Per-agent dedup for the inbox-wake nudge: every inbox message id we have
   // already nudged this agent about. A SET, not a high-water mark.
   //
@@ -968,11 +975,11 @@ export function useHive(config: HarnessConfig | null): void {
             action: 'waiting on you',
             currentStation: 'mailbox',
             blockReason: {
-              summary: t('blockedBanner.waitingSummary'),
-              detail: t('blockedBanner.waitingDetail'),
+              summary: tRef.current('blockedBanner.waitingSummary'),
+              detail: tRef.current('blockedBanner.waitingDetail'),
               actions: [
-                { label: t('blockedBanner.approve'), kind: 'approve', send: 'y\r' },
-                { label: t('blockedBanner.deny'), kind: 'deny', send: 'n\r' }
+                { label: tRef.current('blockedBanner.approve'), kind: 'approve', send: 'y\r' },
+                { label: tRef.current('blockedBanner.deny'), kind: 'deny', send: 'n\r' }
               ]
             }
           });
@@ -987,7 +994,7 @@ export function useHive(config: HarnessConfig | null): void {
       }
     }, QUIESCE_POLL_MS);
     return () => clearInterval(iv);
-  }, [config?.onboardingComplete, t]);
+  }, [config?.onboardingComplete]);
 
   // 3) Wake agents holding unread inbox messages. The assistant is send-only
   //    (it never receives inbox mail), so it's excluded.

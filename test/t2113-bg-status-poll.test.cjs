@@ -112,3 +112,17 @@ test('no hold (0) -- the field is omitted entirely, not sent as a zero/null', ()
 test('a hold since a real timestamp -- the field carries it verbatim', () => {
   assert.deepEqual(W.deliveryPendingField(1_800_000_000_000), { deliveryPending: 1_800_000_000_000 });
 });
+
+// --------------------------------------------- the background poll effect's own dep array
+
+test('the background poll effect depends on tRef, not t itself (review fix) -- t in the deps would tear the interval down on every render that changes it', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/hooks/useHive.ts'), 'utf8');
+  const i = src.indexOf("// 2f) t-2113: BACKGROUND 'waiting'/'blocked' re-check");
+  assert.ok(i >= 0, 'the background poll effect must still exist, with its own anchor comment');
+  const block = src.slice(i, src.indexOf('}, [config?.onboardingComplete]);', i) + '}, [config?.onboardingComplete]);'.length);
+  assert.match(block, /tRef\.current\('blockedBanner\.waitingSummary'\)/, 'the banner text goes through the ref');
+  assert.doesNotMatch(block, /\bt\('blockedBanner/, 'never the bare `t` inside this effect');
+  assert.match(block, /\}, \[config\?\.onboardingComplete\]\);/, 'the dep array names only onboardingComplete -- never `t`');
+});
