@@ -149,3 +149,33 @@ test('t-2116 (D2, win32 only): a case-insensitive duplicate of an agentEnv key i
   const noOverride = buildPtyEnv({ Claude_Config_Dir: '/x' }, 'C:\\bin', undefined, 'win32');
   assert.equal(noOverride.Claude_Config_Dir, '/x');
 });
+
+test('t-2121 (Jim\'s review, same class as D2, win32 only): the inherited Windows PATH no longer survives beside the one this function sets itself', () => {
+  // The live bug D2 left open: D2's old dedup only matched agentEnv (layer 3) keys, so an
+  // inherited `Path` (Windows' own casing, from pty.ts spreading process.env into parentEnv)
+  // was never checked against `PATH` -- a key THIS function sets unconditionally (layer 2),
+  // with or without any agentEnv at all. Both landed in the one JS object as distinct keys;
+  // node-pty emits them in object order and Windows' env-block lookup takes the first match,
+  // so the agent likely ran on the stale inherited PATH, never `userPath`.
+  const win = buildPtyEnv({ Path: 'C:\\old\\stale' }, 'C:\\bin\\new', undefined, 'win32');
+  assert.equal(win.PATH, 'C:\\bin\\new', 'the function\'s own PATH is what the agent must see');
+  assert.ok(!('Path' in win), 'the differently-cased inherited duplicate must not survive alongside it');
+
+  // CONTROL: every other platform keeps env vars genuinely case-sensitive -- `Path` and `PATH`
+  // are two REAL, different variables there, and neither must be dropped.
+  const linux = buildPtyEnv({ Path: '/old/stale' }, '/bin/new', undefined, 'linux');
+  assert.equal(linux.PATH, '/bin/new');
+  assert.equal(linux.Path, '/old/stale', 'linux: a different case is a DIFFERENT variable');
+
+  // CONTROL: an exact-case inherited PATH is untouched by the dedup branch -- the normal
+  // "own spread last" rule already overwrites it; this proves the dedup loop is not what
+  // produces the right value in the ordinary case.
+  const exactCase = buildPtyEnv({ PATH: 'C:\\old\\stale' }, 'C:\\bin\\new', undefined, 'win32');
+  assert.equal(exactCase.PATH, 'C:\\bin\\new');
+
+  // The same collision on a key agentEnv ALSO happens to carry (TERM, say) is covered too --
+  // `own` is agentEnv's keys unioned with layer 2's, not layer 2 alone.
+  const viaAgentEnv = buildPtyEnv({ Term: 'stale-term' }, 'C:\\bin', { TERM: 'from-agent' }, 'win32');
+  assert.equal(viaAgentEnv.TERM, 'from-agent');
+  assert.ok(!('Term' in viaAgentEnv));
+});

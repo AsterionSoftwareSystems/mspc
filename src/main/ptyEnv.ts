@@ -59,21 +59,19 @@ export function buildPtyEnv(
     if (CLAUDE_MARKER_RE.test(k) && !CLAUDE_CONFIG_KEEP.has(k)) continue;
     inherited[k] = v;
   }
-  // t-2116 (D2, Jim's review, win32 only): the OS env block is case-INSENSITIVE on Windows,
-  // but this object's keys are not — an inherited `Claude_Config_Dir` (a Windows `setx`, cased
-  // however the operator typed it once) and our own `CLAUDE_CONFIG_DIR` would both survive
-  // into this SAME JS object as two distinct keys, and which one wins once Windows actually
-  // merges them into one process env block is undefined (CreateProcessW's own rules, not
-  // ours). Every OTHER platform keeps env vars genuinely case-sensitive, where a
-  // differently-cased key is a real, different variable — this must never run there.
-  if (platform === 'win32' && agentEnv) {
-    const overriding = new Set(Object.keys(agentEnv).map((k) => k.toLowerCase()));
-    for (const k of Object.keys(inherited)) {
-      if (!(k in agentEnv) && overriding.has(k.toLowerCase())) delete inherited[k];
-    }
-  }
-  return {
-    ...inherited,
+  // t-2121 (Jim's review, same class as D2 below, extended): layer 2 (PATH/TERM/COLORTERM/
+  // FORCE_COLOR/LANG/LC_CTYPE) and layer 3 (agentEnv) computed together, FIRST, as `own` — the
+  // single source of truth for both what this function actually sets and what the win32 dedup
+  // below must protect. D2 (just below) originally deduped `inherited` only against `agentEnv`
+  // (layer 3); it missed layer 2, which this function sets UNCONDITIONALLY regardless of
+  // agentEnv. The live bug that leaves open: pty.ts spreads `process.env` (Windows' own `Path`,
+  // cased however Windows wrote it) into `parentEnv`, so it survives into `inherited` as `Path`
+  // — a key D2's old dedup never looked at, since it only matched `agentEnv`'s keys — while this
+  // function separately sets `PATH: userPath` below. Two case-differing keys in the one JS
+  // object Windows cannot tell apart: node-pty emits them in object order and Windows' env-block
+  // lookup takes the first match, so the agent likely ran on the INHERITED Path, never
+  // `userPath`.
+  const own: Record<string, string> = {
     PATH: userPath,
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
@@ -100,4 +98,19 @@ export function buildPtyEnv(
     // Per-agent hive identity (AGENT_ID, HIVE_ROOT, …) when provided.
     ...(agentEnv ?? {})
   };
+  // t-2116 (D2, Jim's review, win32 only): the OS env block is case-INSENSITIVE on Windows,
+  // but this object's keys are not — an inherited `Claude_Config_Dir` (a Windows `setx`, cased
+  // however the operator typed it once) and our own `CLAUDE_CONFIG_DIR` would both survive
+  // into this SAME JS object as two distinct keys, and which one wins once Windows actually
+  // merges them into one process env block is undefined (CreateProcessW's own rules, not
+  // ours). Every OTHER platform keeps env vars genuinely case-sensitive, where a
+  // differently-cased key is a real, different variable — this must never run there.
+  // t-2121 extends this to EVERY key `own` holds (layer 2 included), not just agentEnv's.
+  if (platform === 'win32') {
+    const overriding = new Set(Object.keys(own).map((k) => k.toLowerCase()));
+    for (const k of Object.keys(inherited)) {
+      if (!(k in own) && overriding.has(k.toLowerCase())) delete inherited[k];
+    }
+  }
+  return { ...inherited, ...own };
 }
