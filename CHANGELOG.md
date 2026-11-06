@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.680] — 2026-11-06
+
+**Español.** 0.4.679 con un arreglo urgente para Windows. Cómo actualizar:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: `/login` vuelve a guardar en la cuenta «Por defecto».** Con la cuenta de Claude por
+  defecto, cada agente arrancaba con `CLAUDE_CONFIG_DIR` vacío y `/login` no podía guardar el inicio de
+  sesión. Ahora, en la cuenta por defecto, esa variable no llega al agente en ningún sistema: ni vacía,
+  ni con una carpeta, ni heredada del entorno (por ejemplo, un `setx` viejo); un perfil real no cambia
+  (t-2133, Kevin).
+- **Si usaste la cuenta «Por defecto» en 0.4.677 a 0.4.679:** revisá las carpetas de trabajo de tus
+  agentes. Puede haber carpetas sueltas `projects/`, `backups/`, `plugins/` o `sessions/`: son datos de
+  Claude que quedaron ahí por error, no parte de tu proyecto (t-2133).
+
+**English.** 0.4.679 with an urgent Windows fix. How to update: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: `/login` saves again on the "Default" account.** On the default Claude account every agent
+  started with an empty `CLAUDE_CONFIG_DIR`, and `/login` could not save the sign-in. Now, on the default
+  account, that variable never reaches the agent on any system: not empty, not a folder, not inherited
+  from the environment (an old `setx`, for example); a real profile is unchanged (t-2133, Kevin).
+- **If you used the "Default" account on 0.4.677 to 0.4.679:** check your agents' working folders. There
+  may be stray `projects/`, `backups/`, `plugins/` or `sessions/` folders: Claude data that landed there by
+  mistake, not part of your project (t-2133).
+
 ## [0.4.679] — 2026-11-06
 
 **Español.** 0.4.678 con un arreglo urgente para Windows, donde 0.4.678 no abría. Cómo actualizar:

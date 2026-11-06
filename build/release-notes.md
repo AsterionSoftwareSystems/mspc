@@ -1,3 +1,3 @@
-- **Windows: the app opens again** (ASTRAL's native core crashed it; it no longer loads there).
-- **No more silent exit** when another copy is already open: a prompt offers to close it.
-- **Everything else is 0.4.678.**
+- **Windows: /login saves again** on the "Default" Claude account.
+- **The default account never passes CLAUDE_CONFIG_DIR**, not even an inherited one.
+- **Everything else is 0.4.679.**
