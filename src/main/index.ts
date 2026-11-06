@@ -177,7 +177,7 @@ import { ControlRegistry, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, type Deliv
 import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_CARD_PREFIX, type AdoptableCard } from './wedgeAsk';
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
-import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, type WorkerWakeFacts } from './workerWake';
+import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
@@ -1817,6 +1817,16 @@ function writeFleetSnapshot(): void {
           lastSeen: a.lastSeen ?? null,
           inboxBacklog: hive.inboxBacklog(id),
           onHold: !!a.onHold,
+          // t-2113: fleet.json used to say nothing beyond plain "active" (this filter's
+          // absence) for an agent sitting on a long unverified/unsubmitted delivery hold —
+          // from the outside that is indistinguishable from an agent genuinely working,
+          // which is why the owner's report reads "fleet.json shows active + inbox backlog
+          // 2-3" as the symptom. `workerWake.unsubmittedSince` is the SAME deliveryHeldSince
+          // clock t-2077's stuckSignals already reads (armed by noteUnsubmitted from either
+          // delivery path — this handler above, or main's own nudgeWorker — disarmed by a
+          // genuine settle/submit); surfacing it here needs no new tracking, just a new
+          // reader (deliveryPendingField, workerWake.ts).
+          ...deliveryPendingField(workerWake.unsubmittedSince(id)),
           // t-620a: additive. `accepting:false` + the reason, from the availability book.
           ...availabilityFields(resolveAvailability(availability.marksFor(id), !!a.onHold)),
           ...availabilitySourceFields(resolveAvailability(availability.marksFor(id), !!a.onHold))

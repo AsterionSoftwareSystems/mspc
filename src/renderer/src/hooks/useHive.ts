@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useStore, type Agent, type QueuedMessage, type StationKind, type ToolKind } from '@/store/store';
 import {
   buildSpawnCommand,
@@ -44,6 +45,7 @@ import {
   lastAutomationTyped
 } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
+import { classifyPtyScreen, resyncBlockStatus } from './ptyScreenStatus';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 import { clearsDegraded, degradedFromPayload } from './degraded';
@@ -368,6 +370,9 @@ function stationForTool(tool: string): { station: StationKind; carry?: ToolKind 
  *      doesn't stall while an agent sits at its prompt.
  */
 export function useHive(config: HarnessConfig | null): void {
+  // t-2113: the background status-resync effect's 'blocked' banner text (same i18n keys
+  // usePtyParser.ts uses for the identical banner, built from the mounted path).
+  const { t } = useTranslation();
   // Per-agent dedup for the inbox-wake nudge: every inbox message id we have
   // already nudged this agent about. A SET, not a high-water mark.
   //
@@ -914,6 +919,75 @@ export function useHive(config: HarnessConfig | null): void {
     }, QUIESCE_POLL_MS);
     return () => clearInterval(iv);
   }, [config?.onboardingComplete]);
+
+  // 2f) t-2113: BACKGROUND 'waiting'/'blocked' re-check, mount-independent.
+  //
+  //     usePtyParser only classifies a screen into 'waiting'/'blocked' from bytes that
+  //     stream through a MOUNTED PtyTerminalView — PtyTerminalView.tsx wires
+  //     `entry.onData` on attach and clears it to `undefined` on detach. The pty keeps
+  //     running and its xterm buffer keeps filling while backgrounded (terminalPool.ts's
+  //     onPtyData subscription is taken once, for the pty's whole lifetime), but nothing
+  //     re-reads that buffer for status while no view is mounted for it. The QUIESCE
+  //     effect just above patches the 'working' -> 'idle' half of that gap from pty
+  //     SILENCE alone; it does nothing for 'waiting'/'blocked', which need POSITIVE
+  //     evidence from the screen.
+  //
+  //     Left alone, a backgrounded agent's status can be wrong in EITHER direction:
+  //     a stale 'waiting'/'blocked' whose real prompt is long gone wedges
+  //     canDeliverToAgent shut forever (looks exactly like "stopped typing, inbox
+  //     backlog climbing" — the owner's report); a MISSED 'waiting'/'blocked' (a real
+  //     approval prompt appears while backgrounded) lets canDeliverToAgent wave the
+  //     drain through, typing the next queued message's Enter into that prompt instead
+  //     of submitting it — no UserPromptSubmit hook fires, so the outcome is
+  //     'unverified' and the unsubmitted-retry backoff (t-2021) resends a bare Enter
+  //     into the same prompt every 10s/30s/60s/120s, forever, exactly the repeating
+  //     nudge -> deliver-unsubmitted(unverified) -> deliver(unverified,
+  //     draftConsumed:false, holdResolution:'released') shape measured in log.jsonl
+  //     (research/munder-difflin/t-2113-delivery-lag-kevin.md).
+  //
+  //     Re-runs the SAME classification usePtyParser uses (classifyPtyScreen,
+  //     ptyScreenStatus.ts) against a plain buffer-tail read (peekTerminalTail — not
+  //     gated on mount, see terminalPool.ts) on every agent with a live pty, on a
+  //     timer, so neither direction depends on the user happening to revisit the tab.
+  //     resyncBlockStatus only ever moves status into or out of 'waiting'/'blocked' —
+  //     it never touches 'working'/'idle' (the QUIESCE effect owns that) and never
+  //     fires while the screen reads 'working' (a turn in progress is not evidence an
+  //     earlier prompt was answered).
+  useEffect(() => {
+    if (!config?.onboardingComplete) return;
+    const iv = setInterval(() => {
+      const { agents, updateAgent } = useStore.getState();
+      for (const a of agents) {
+        if (!a.ptyId) continue;
+        const screen = peekTerminalTail(a.ptyId, 40).join('\n');
+        const decision = resyncBlockStatus(a.status, classifyPtyScreen(screen, !!a.isGod));
+        if (!decision) continue;
+        if (decision.status === 'blocked') {
+          updateAgent(a.id, {
+            status: 'blocked',
+            action: 'waiting on you',
+            currentStation: 'mailbox',
+            blockReason: {
+              summary: t('blockedBanner.waitingSummary'),
+              detail: t('blockedBanner.waitingDetail'),
+              actions: [
+                { label: t('blockedBanner.approve'), kind: 'approve', send: 'y\r' },
+                { label: t('blockedBanner.deny'), kind: 'deny', send: 'n\r' }
+              ]
+            }
+          });
+        } else if (decision.status === 'waiting') {
+          updateAgent(a.id, { status: 'waiting', action: 'waiting on god', currentStation: 'desk', blockReason: undefined });
+        } else {
+          // decision.status === 'idle' only ever arrives with clearBlockReason: true
+          // (resyncBlockStatus never returns 'idle' otherwise) — lift the banner along
+          // with status, same as usePtyParser's own scheduleIdle transition.
+          updateAgent(a.id, { status: 'idle', action: 'idle', carrying: undefined, blockReason: undefined });
+        }
+      }
+    }, QUIESCE_POLL_MS);
+    return () => clearInterval(iv);
+  }, [config?.onboardingComplete, t]);
 
   // 3) Wake agents holding unread inbox messages. The assistant is send-only
   //    (it never receives inbox mail), so it's excluded.

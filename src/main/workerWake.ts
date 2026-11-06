@@ -112,6 +112,18 @@ export interface WorkerWakeFacts {
   halted: boolean;
 }
 
+/** t-2113: fleet.json's per-agent `deliveryPending` field, from `unsubmittedSince`'s raw
+ *  0-or-timestamp — pulled out as its own pure function (rather than inlined at the
+ *  fleet-snapshot call site in main/index.ts) so the "0 ⇒ omit the field entirely" shape is
+ *  independently testable. Before this card fleet.json had no way to say anything about an
+ *  agent stuck on a long unverified/unsubmitted hold beyond the generic "active" every live
+ *  agent gets — indistinguishable, from the outside, from one genuinely working (the owner's
+ *  report: "fleet.json shows active + inbox backlog 2-3" while a delivery sat unconfirmed for
+ *  40-50 minutes). Spread the result into the snapshot object: `{}` adds nothing. */
+export function deliveryPendingField(unsubmittedSinceMs: number): { deliveryPending: number } | Record<string, never> {
+  return unsubmittedSinceMs > 0 ? { deliveryPending: unsubmittedSinceMs } : {};
+}
+
 export class WorkerWakeWatchdog {
   /** ptyId → spawn timestamp (boot grace). */
   private spawnedAt = new Map<string, number>();

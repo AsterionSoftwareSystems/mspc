@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore, type ToolKind, type StationKind } from '@/store/store';
 import { createAnsiStripper } from '@/components/ansiText';
+import { BLOCK_HINTS } from './ptyScreenStatus';
 
 // Tool call lines look like: `● Read SPEC.md`, `● Bash npm test`, `● Edit src/foo.ts`
 const TOOL_RE = /●\s+([A-Za-z][A-Za-z_]*)(?:\s+(.+))?/g;
@@ -22,18 +23,12 @@ const TOOLKIND_BY_NAME: Record<string, ToolKind> = {
   TodoWrite: 'TodoWrite'
 };
 
-// "Blocked" = Claude is genuinely waiting on the user. Match only real prompts
-// (the approval menu / a yes-no question). Do NOT match the bare word
-// "permission": the TUI footer always shows "bypass permissions on (shift+tab
-// to cycle)", which would otherwise flag a busy agent as blocked on every
-// repaint — making it flip-flop between working and blocked.
-const BLOCK_HINTS = [
-  /Do you want to proceed/i,
-  /❯\s*\d+\.\s*Yes/i,            // numbered approval menu, cursor on "1. Yes"
-  /Yes, and don't ask again/i,
-  /\(y\/n\)/i,
-  /\[y\/n\]/i,
-];
+// "Blocked" = Claude is genuinely waiting on the user. BLOCK_HINTS (ptyScreenStatus.ts,
+// t-2113) matches only real prompts (the approval menu / a yes-no question), never the bare
+// word "permission" (the TUI footer always shows "bypass permissions on (shift+tab to
+// cycle)", which would otherwise flag a busy agent as blocked on every repaint — making it
+// flip-flop between working and blocked). Shared with the background status poll (useHive.ts)
+// so both agree on what counts as "blocked".
 
 // The /context output prints "235.3k/1m tokens (24%)" — sniff the DENOMINATOR
 // to learn the session's true context-window size. This is the only reliable
