@@ -72,22 +72,36 @@ export function configAllowsStart(s: ClaudeConfigState): boolean {
  *  own env wins (its account's config dir), then the app's, then the default.
  *
  * t-2116 (D1, Jim's review): "the agent's own env wins" means winning on PRESENCE of the
- * key, not on its truthiness. Since F1 (claudeConfigDirOverride), a Claude spawn's own
- * CLAUDE_CONFIG_DIR can legitimately be the EMPTY STRING (the explicit-default/no-profile
- * case — '' behaves exactly like unset for the CLI, measured against the real binary). An
- * empty string is falsy, so the OLD `agentEnv?.CLAUDE_CONFIG_DIR || appEnv.CLAUDE_CONFIG_DIR`
- * fell straight through to appEnv's (the APP's own inherited CLAUDE_CONFIG_DIR — a Windows
- * `setx`, say) whenever the agent's own resolution was exactly this case: the guard would
- * then watch a DIFFERENT account's config file while the CLI itself runs on the default,
- * which can both block a good start and miss a genuinely broken default. Checking `in`
- * first means an agent that names the key AT ALL (even as '') keeps deciding for itself;
- * appEnv is reached only when the agent's own env never touched this at all (a non-Claude
- * spawn, or any caller from before this feature existed). */
-export function claudeConfigFilePath(agentEnv: Record<string, string | undefined> | undefined, appEnv: Record<string, string | undefined>, home: string): string {
+ * key, not on its truthiness. An agent that names CLAUDE_CONFIG_DIR at all (even as '', the
+ * shape this used to see before t-2133) keeps deciding for itself; appEnv is reached only
+ * when the agent's own env never touched this at all (a non-Claude spawn, or any caller from
+ * before this feature existed).
+ *
+ * t-2133 (P2, Kelly's review, same root as the fix that touched ptyEnv.ts/index.ts): since
+ * round 3, a Claude spawn choosing the explicit-default/no-profile case no longer carries
+ * CLAUDE_CONFIG_DIR in its env AT ALL — not even as '' — so the `'CLAUDE_CONFIG_DIR' in
+ * agentEnv` check above can no longer tell "this agent explicitly wants the default" apart
+ * from "this spawn never touched the question" (a non-Claude provider). Without `unset`, that
+ * made the guard fall through to appEnv (the APP's own inherited CLAUDE_CONFIG_DIR — a
+ * Windows `setx`, say) for exactly the spawn whose CHILD env was deliberately stripped of
+ * that inherited value (ptyEnv.ts's `unset`) — the guard would then watch a DIFFERENT
+ * account's config file than the one the CLI the child actually runs. `unset` names (mirrors
+ * buildPtyEnv's own parameter) are checked AFTER `agentEnv`'s own presence (a real profile's
+ * dir still wins, same as always) but BEFORE `appEnv` — forcing `defaultDir` for exactly the
+ * case the caller already knows resolves there, instead of falling through to whatever the
+ * app itself happens to have inherited. */
+export function claudeConfigFilePath(
+  agentEnv: Record<string, string | undefined> | undefined,
+  appEnv: Record<string, string | undefined>,
+  home: string,
+  unset?: string[]
+): string {
   const defaultDir = `${home.replace(/[\\/]+$/, '')}/.claude`;
   const dir = (agentEnv && 'CLAUDE_CONFIG_DIR' in agentEnv)
     ? (agentEnv.CLAUDE_CONFIG_DIR || defaultDir)
-    : (appEnv.CLAUDE_CONFIG_DIR || defaultDir);
+    : unset?.includes('CLAUDE_CONFIG_DIR')
+      ? defaultDir
+      : (appEnv.CLAUDE_CONFIG_DIR || defaultDir);
   return `${dir.replace(/[\\/]+$/, '')}/.config.json`;
 }
 

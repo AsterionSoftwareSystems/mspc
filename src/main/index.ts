@@ -4175,7 +4175,10 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // never gets an automated Enter (the submit blocker, t-593 stage 2) and is started again by
   // pty.ts's restarter once the file is gone or valid.
   if (provider === 'claude' && typeof opts.shellScript !== 'string') {
-    const configPath = claudeConfigFilePath(opts.env, process.env, homedir());
+    // t-2133 (P2, Kelly's review): opts.unsetEnv tells the guard the same thing it told
+    // buildPtyEnv -- CLAUDE_CONFIG_DIR resolves to the default dir, not whatever the app
+    // itself inherited (process.env here is the APP's own env, not the stripped child's).
+    const configPath = claudeConfigFilePath(opts.env, process.env, homedir(), opts.unsetEnv);
     const readConfig = (): Uint8Array | null => {
       try { return readFileSync(configPath); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
     };

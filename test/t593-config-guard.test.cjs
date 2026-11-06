@@ -74,6 +74,53 @@ test('t593: the file claude reads — the agent\'s CLAUDE_CONFIG_DIR, then the a
   assert.equal(G.claudeConfigFilePath(undefined, {}, '/home/u/'), '/home/u/.claude/.config.json');
 });
 
+// t-2133 (P2, Kelly's review): round 3's fix deletes CLAUDE_CONFIG_DIR from a default-account
+// spawn's own env entirely (no longer even '') and strips it from the CHILD's inherited layer
+// (ptyEnv.ts's `unset`) -- but this guard reads process.env (the APP's own env), never the
+// child's. Without `unset` here too, "the agent never touched this at all" (fall through to
+// appEnv) and "the agent explicitly wants the default" became indistinguishable again, so an
+// app launched with an inherited CLAUDE_CONFIG_DIR made the guard watch THAT dir's config file
+// while the CLI it is guarding runs with no CLAUDE_CONFIG_DIR at all.
+test('t-2133 (P2): `unset` forces the default dir, even when the app itself has an inherited CLAUDE_CONFIG_DIR and the agent\'s own env is silent', () => {
+  assert.equal(
+    G.claudeConfigFilePath({}, { CLAUDE_CONFIG_DIR: '/inherited/.claude-alt' }, '/h', ['CLAUDE_CONFIG_DIR']),
+    '/h/.claude/.config.json'
+  );
+  assert.equal(
+    G.claudeConfigFilePath(undefined, { CLAUDE_CONFIG_DIR: '/inherited/.claude-alt' }, '/h', ['CLAUDE_CONFIG_DIR']),
+    '/h/.claude/.config.json'
+  );
+});
+
+test('t-2133 (P2): `unset` naming a DIFFERENT key leaves this function\'s own precedence untouched', () => {
+  assert.equal(
+    G.claudeConfigFilePath({}, { CLAUDE_CONFIG_DIR: '/inherited/.claude-alt' }, '/h', ['SOME_OTHER_VAR']),
+    '/inherited/.claude-alt/.config.json'
+  );
+});
+
+test('t-2133 (P2): a real profile\'s CLAUDE_CONFIG_DIR in agentEnv still wins over `unset` (unset is never passed for a profile spawn, but if it somehow were, presence in agentEnv must win)', () => {
+  assert.equal(
+    G.claudeConfigFilePath({ CLAUDE_CONFIG_DIR: '/p/acct' }, { CLAUDE_CONFIG_DIR: '/app' }, '/h', ['CLAUDE_CONFIG_DIR']),
+    '/p/acct/.config.json'
+  );
+});
+
+test('CONTROL (t-2133 P2, the exact bug Kelly found): without `unset`, a default-account spawn with no CLAUDE_CONFIG_DIR in its own env falls through to the app\'s stale inherited one', () => {
+  assert.equal(
+    G.claudeConfigFilePath({}, { CLAUDE_CONFIG_DIR: '/inherited/.claude-alt' }, '/h'),
+    '/inherited/.claude-alt/.config.json',
+    'proves the tests above actually depend on `unset`, not on some other existing rule'
+  );
+});
+
+test('t-2133 (P2): the real call site passes opts.unsetEnv through to claudeConfigFilePath', () => {
+  assert.match(
+    read('src/main/index.ts'),
+    /const configPath = claudeConfigFilePath\(opts\.env, process\.env, homedir\(\), opts\.unsetEnv\);/
+  );
+});
+
 test('t-2116 (D1, Jim\'s review): the agent\'s own CLAUDE_CONFIG_DIR="" (F1\'s explicit-default/no-profile value) wins by PRESENCE, never falls through to the app\'s inherited one', () => {
   // The exact bug: an agent resolved to the explicit-default/no-profile case (F1) carries
   // CLAUDE_CONFIG_DIR: '' in its own env — falsy, so the OLD `||` chain fell through to
@@ -137,7 +184,7 @@ test('t593: past its cap the gate returns anyway and says so; an unreadable file
 test('t593: index.ts waits for the file before every claude spawn (not an installer PTY), logging to the hive', () => {
   const index = read('src/main/index.ts');
   assert.match(index, /import \{ gateClaudeConfig \} from '\.\/claudeConfigGate';/);
-  assert.match(index, /if \(provider === 'claude' && typeof opts\.shellScript !== 'string'\) \{\n\s*const configPath = claudeConfigFilePath\(opts\.env, process\.env, homedir\(\)\);/);
+  assert.match(index, /if \(provider === 'claude' && typeof opts\.shellScript !== 'string'\) \{\n(\s*\/\/.*\n)*\s*const configPath = claudeConfigFilePath\(opts\.env, process\.env, homedir\(\), opts\.unsetEnv\);/);
   assert.match(index, /await gateClaudeConfig\(configPath, \{ readConfig, log: \(e\) => \{ try \{ hive\.appendLog\(\{ \.\.\.e, ptyId: opts\.id \}\); \}/);
   const gateAt = index.indexOf('await gateClaudeConfig(configPath');
   const spawnAt = index.indexOf('const res = ptyManager.spawn(opts, owner);');
