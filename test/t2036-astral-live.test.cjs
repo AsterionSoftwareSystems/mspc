@@ -16,8 +16,13 @@
  * instead, which leaves `import()` completely untouched, so `select.ts`'s own
  * dynamic import of the astral module reaches Node's real loader unmodified.
  *
- * Skipped (not failed) when ~/Escritorio/ASTRAL hasn't been built on this machine
- * — this test is inherently about a sibling repo, not something CI can assume.
+ * t-2119: WHICH astral-scm is measured follows t-2045's rule (god's t-2107):
+ * the copy MSPC SHIPS (vendored, with a VENDORED.json stamp), resolved by
+ * `./helpers/astral-shipped.cjs`, no longer ~/Escritorio/ASTRAL/dist. That path
+ * hangs off HOME, so under a gate's decoy HOME all three tests used to SKIP silently.
+ * With MSPC_TEST_ASTRAL_VENDORED_DIR set they always RUN, and a missing or
+ * unstamped dir FAILS. Without it they skip only when this repo's astral-scm
+ * is the committed stub, and the skip says how to vendor.
  */
 
 const test = require('node:test');
@@ -28,9 +33,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { loadAsEsm } = require('./load-ts-esm.cjs');
 
-const ASTRAL_DIST = path.join(os.homedir(), 'Escritorio', 'ASTRAL', 'dist', 'index.js');
-const HAS_ASTRAL = fs.existsSync(ASTRAL_DIST);
-const SKIP_REASON = HAS_ASTRAL ? false : `~/Escritorio/ASTRAL/dist/index.js not found — build it first (cd ~/Escritorio/ASTRAL && npm run build)`;
+const { resolveShippedAstral, requireShipped } = require('./helpers/astral-shipped.cjs');
+
+const SHIPPED = resolveShippedAstral({ repoRoot: path.join(__dirname, '..') });
+const SKIP_REASON = SHIPPED.skip;
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
@@ -43,14 +49,15 @@ function makeRepo() {
   return repo;
 }
 
-test('t-2036: select(\'astral\', …) against the REAL local astral-scm package resolves to a real AstralBackend and allocates a REAL workspace in a temp repo', { skip: SKIP_REASON }, async () => {
+test('t-2036: select(\'astral\', …) against the SHIPPED (vendored) astral-scm resolves to a real AstralBackend and allocates a REAL workspace in a temp repo', { skip: SKIP_REASON }, async () => {
+  const ASTRAL_ENTRY = requireShipped(SHIPPED);
   const repo = makeRepo();
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2036-astral-store-'));
   const esm = loadAsEsm('src/main/scm/select.ts');
   try {
     const { selectBackend } = await import(esm.path);
     const { backend, mode, fallback } = await selectBackend('astral', repo, {
-      astralModule: ASTRAL_DIST,
+      astralModule: ASTRAL_ENTRY,
       astralStoreDir: storeDir
     });
     assert.equal(backend.id, 'astral', 'the REAL astral-scm package must be the one select() returns');
@@ -77,14 +84,15 @@ test('t-2036: select(\'astral\', …) against the REAL local astral-scm package 
   }
 });
 
-test('t-2036: select(\'auto\', …) against the REAL local astral-scm package picks astral too (it IS healthy — no fallback)', { skip: SKIP_REASON }, async () => {
+test('t-2036: select(\'auto\', …) against the SHIPPED (vendored) astral-scm picks astral too (it IS healthy — no fallback)', { skip: SKIP_REASON }, async () => {
+  const ASTRAL_ENTRY = requireShipped(SHIPPED);
   const repo = makeRepo();
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2036-astral-store2-'));
   const esm = loadAsEsm('src/main/scm/select.ts');
   try {
     const { selectBackend } = await import(esm.path);
     const { backend, fallback } = await selectBackend('auto', repo, {
-      astralModule: ASTRAL_DIST,
+      astralModule: ASTRAL_ENTRY,
       astralStoreDir: storeDir
     });
     assert.equal(backend.id, 'astral', '\'auto\' must prefer a genuinely healthy astral over git');
@@ -96,7 +104,8 @@ test('t-2036: select(\'auto\', …) against the REAL local astral-scm package pi
   }
 });
 
-test('t-2036: the REAL astral-scm package reports contractVersion 1, matching SCM_CONTRACT_VERSION — the two sides have not drifted', { skip: SKIP_REASON }, async () => {
+test('t-2036: the SHIPPED (vendored) astral-scm reports contractVersion 1, matching SCM_CONTRACT_VERSION — the two sides have not drifted', { skip: SKIP_REASON }, async () => {
+  const ASTRAL_ENTRY = requireShipped(SHIPPED);
   const repo = makeRepo();
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2036-astral-store3-'));
   const esm = loadAsEsm('src/main/scm/select.ts');
@@ -104,7 +113,7 @@ test('t-2036: the REAL astral-scm package reports contractVersion 1, matching SC
   try {
     const { selectBackend } = await import(esm.path);
     const { SCM_CONTRACT_VERSION } = await import(typesEsm.path);
-    const { backend } = await selectBackend('astral', repo, { astralModule: ASTRAL_DIST, astralStoreDir: storeDir });
+    const { backend } = await selectBackend('astral', repo, { astralModule: ASTRAL_ENTRY, astralStoreDir: storeDir });
     const h = await backend.health(repo);
     assert.equal(h.contractVersion, SCM_CONTRACT_VERSION);
     assert.equal(h.ok, true);
@@ -114,5 +123,76 @@ test('t-2036: the REAL astral-scm package reports contractVersion 1, matching SC
     typesEsm.cleanup();
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+// ---- t-2119: the resolver itself, executed against fake dirs (no ASTRAL needed). ----
+
+function fakeAstral(root, { stamp = true, dirty = false } = {}) {
+  fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'astral-scm', main: 'dist/index.js' }));
+  fs.writeFileSync(path.join(root, 'dist', 'index.js'), 'export {};\n');
+  if (stamp) fs.writeFileSync(path.join(root, 'VENDORED.json'), JSON.stringify({ astralSha: 'a'.repeat(40), dirty }));
+  return root;
+}
+
+test('t-2119: an explicit MSPC_TEST_ASTRAL_VENDORED_DIR never skips; a missing or unstamped dir FAILS requireShipped', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't2119-res-'));
+  try {
+    const missing = resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: path.join(tmp, 'nope') }, naturalDir: () => null });
+    assert.equal(missing.skip, false, 'an explicit env must RUN, not skip');
+    assert.throws(() => requireShipped(missing), /not a vendored astral-scm/);
+
+    const stub = fakeAstral(path.join(tmp, 'stub'), { stamp: false });
+    const unstamped = resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: stub }, naturalDir: () => null });
+    assert.equal(unstamped.skip, false);
+    assert.throws(() => requireShipped(unstamped), /not a vendored astral-scm/);
+
+    const dirty = resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: fakeAstral(path.join(tmp, 'dirty'), { dirty: true }) }, naturalDir: () => null });
+    assert.throws(() => requireShipped(dirty), /DIRTY/);
+
+    const noEntry = fakeAstral(path.join(tmp, 'noentry'));
+    fs.rmSync(path.join(noEntry, 'dist', 'index.js'));
+    assert.throws(() => requireShipped(resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: noEntry }, naturalDir: () => null })), /entry .* does not exist/);
+
+    const good = fakeAstral(path.join(tmp, 'good'));
+    const ok = resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: good }, naturalDir: () => fakeAstral(path.join(tmp, 'other')) });
+    assert.equal(ok.skip, false);
+    assert.equal(requireShipped(ok), path.join(good, 'dist', 'index.js'), 'the explicit dir wins over the natural one');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('t-2119: without the env, the natural astral-scm decides: vendored -> run, the stub or nothing -> skip with a how-to', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't2119-res-'));
+  try {
+    const vendored = fakeAstral(path.join(tmp, 'vendored'));
+    const run = resolveShippedAstral({ env: {}, naturalDir: () => vendored });
+    assert.equal(run.skip, false);
+    assert.equal(requireShipped(run), path.join(vendored, 'dist', 'index.js'));
+
+    const stub = resolveShippedAstral({ env: {}, naturalDir: () => fakeAstral(path.join(tmp, 'stub'), { stamp: false }) });
+    assert.match(stub.skip, /not a vendored build .*committed stub.*npm run vendor:astral/);
+
+    const none = resolveShippedAstral({ env: {}, naturalDir: () => null });
+    assert.match(none.skip, /not installed.*MSPC_TEST_ASTRAL_VENDORED_DIR/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('t-2119: nothing here resolves ASTRAL through HOME — a different HOME picks the same copy', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't2119-home-'));
+  const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  try {
+    const a = resolveShippedAstral({ repoRoot: path.join(__dirname, '..') });
+    process.env.HOME = tmp; process.env.USERPROFILE = tmp;
+    assert.equal(os.homedir(), tmp, 'the HOME redirect must take before comparing');
+    const b = resolveShippedAstral({ repoRoot: path.join(__dirname, '..') });
+    assert.deepEqual({ dir: b.dir, entry: b.entry, skip: b.skip }, { dir: a.dir, entry: a.entry, skip: a.skip });
+  } finally {
+    for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
