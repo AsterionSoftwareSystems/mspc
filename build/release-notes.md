@@ -1,4 +1,4 @@
-- **Closing time no longer waits for paused agents.**
-- **Cards record when they were finished.**
-- **Finished cards leave the ASK ME board.**
-- **Lighter packages (no SQLite addon source).**
+- **Claude accounts: god gets a picker; the default choice sticks.**
+- **ASTRAL is the default version control.**
+- **Back to 0.4.676: File → Prepare ASTRAL stores first.**
+- **Unsent nudges no longer hold deliveries.**
