@@ -13,8 +13,81 @@ permissions:
   contents: write
 
 jobs:
+  # t-2123: vendor astral-scm ONCE, at the commit vendor/astral-scm.pin names, in release mode, and
+  # hand that one copy to every build job. Before this job the build packaged npm's link to the
+  # checked-in stub (t-2111's check below then refused it, so CI failed closed but could not ship).
+  # One Linux job, not one per OS: the vendored package is platform-neutral (JS + the committed
+  # prebuilds for every target), and sync-astral-scm spawns `npm` without a shell, which Windows
+  # cannot resolve (npm.cmd). It needs two settings, and FAILS without them, never ships the stub:
+  #   vars.ASTRAL_REPO     owner/name of the ASTRAL repository on GitHub
+  #   secrets.ASTRAL_TOKEN a read-only token for it (only if it is private)
+  vendor-astral:
+    name: Vendor astral-scm at the pin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read vendor/astral-scm.pin
+        id: pin
+        shell: bash
+        run: |
+          sha=$(node -e "const r = require('./tools/sync-astral-scm.cjs').readAstralPin(); if (r.problem) { console.error(r.problem); process.exit(1); } console.log(r.sha)")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "ASTRAL pin: $sha"
+
+      - name: Require the ASTRAL repository setting
+        shell: bash
+        env:
+          ASTRAL_REPO: ${{ vars.ASTRAL_REPO }}
+        run: |
+          if [ -z "$ASTRAL_REPO" ]; then
+            echo "::error::vars.ASTRAL_REPO is not set: this release cannot vendor astral-scm, and it will not ship the stub."
+            exit 1
+          fi
+
+      - name: Check out ASTRAL at the pin
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.ASTRAL_REPO }}
+          token: ${{ secrets.ASTRAL_TOKEN || github.token }}
+          ref: ${{ steps.pin.outputs.sha }}
+          path: astral-src
+          # full history and origin/main: the release vendor refuses a pin that is not on ASTRAL main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install ASTRAL's build dependencies
+        working-directory: astral-src
+        # ASTRAL commits no lockfile yet, so this is `npm install`, not `npm ci`. --no-package-lock keeps
+        # the checkout clean (node_modules is ignored there); the vendor refuses a dirty checkout.
+        run: npm install --no-save --no-package-lock --ignore-scripts
+
+      - name: Vendor astral-scm (release mode)
+        run: npm run vendor:astral
+        env:
+          MSPC_RELEASE_BUILD: "1"
+          ASTRAL_SRC_DIR: ${{ github.workspace }}/astral-src
+          ASTRAL_MAIN_REF: origin/main
+
+      # K1: the copy handed on is the pinned commit, from a clean release vendor.
+      - name: Check the vendored astral-scm against vendor/astral-scm.pin
+        run: npm run check:astral-pin
+
+      - name: Hand the vendored astral-scm to the build jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: astral-scm-vendored
+          path: node_modules/astral-scm
+          if-no-files-found: error
+          retention-days: 1
+
   build:
     name: Build (${{ matrix.os }})
+    needs: vendor-astral
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -46,6 +119,18 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # t-2123: npm ci installs node_modules/astral-scm as a link (a junction on Windows) to the checked-in
+      # stub. Remove the LINK, never through it, then put the vendored copy in its place.
+      - name: Remove npm's link to the astral-scm stub
+        run: |
+          node -e "const fs = require('fs'); const p = 'node_modules/astral-scm'; let st = null; try { st = fs.lstatSync(p); } catch {} if (st && st.isSymbolicLink()) fs.unlinkSync(p); else if (st) fs.rmSync(p, { recursive: true });"
+
+      - name: Install the vendored astral-scm
+        uses: actions/download-artifact@v4
+        with:
+          name: astral-scm-vendored
+          path: node_modules/astral-scm
 
       - name: Compile (electron-vite → out/)
         run: npm run build
@@ -86,6 +171,10 @@ jobs:
           APPLE_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
+
+      # t-2123 (K3): nothing during packaging replaced the vendored copy.
+      - name: Re-check the vendored astral-scm after packaging
+        run: npm run check:astral-pin
 
       - name: Generate checksums
         shell: bash
