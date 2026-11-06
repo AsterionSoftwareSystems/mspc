@@ -151,6 +151,12 @@ test('t-2119: an explicit MSPC_TEST_ASTRAL_VENDORED_DIR never skips; a missing o
     const dirty = resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: fakeAstral(path.join(tmp, 'dirty'), { dirty: true }) }, naturalDir: () => null });
     assert.throws(() => requireShipped(dirty), /DIRTY/);
 
+    for (const astralSha of [undefined, 'a'.repeat(39), 'g'.repeat(40)]) { // missing, short, not hex (Kelly P3)
+      const badSha = fakeAstral(path.join(tmp, `sha-${String(astralSha).length}-${String(astralSha)[0]}`));
+      fs.writeFileSync(path.join(badSha, 'VENDORED.json'), JSON.stringify({ astralSha, dirty: false }));
+      assert.throws(() => requireShipped(resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: badSha }, naturalDir: () => null })), /must name the ASTRAL commit/, `astralSha=${astralSha}`);
+    }
+
     const noEntry = fakeAstral(path.join(tmp, 'noentry'));
     fs.rmSync(path.join(noEntry, 'dist', 'index.js'));
     assert.throws(() => requireShipped(resolveShippedAstral({ env: { MSPC_TEST_ASTRAL_VENDORED_DIR: noEntry }, naturalDir: () => null })), /entry .* does not exist/);
