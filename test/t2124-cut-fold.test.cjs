@@ -185,3 +185,8 @@ test('t-2124: a marker given twice, or @@DATE@@ without DATE, is refused', () =>
   withRepo({ section: SECTION.replace('<!-- UNRELEASED-EN -->', '<!-- UNRELEASED-ES -->') }, (root) => assertRefused(root, runCut(root), /each UNRELEASED marker exactly once/));
   withRepo({}, (root) => assertRefused(root, runCut(root, { DATE: '' }), /set DATE=YYYY-MM-DD/));
 });
+
+test('t-2124 (Kelly CN2): a stray HTML comment in the kit section is refused (only the two UNRELEASED markers may be comments)', () => {
+  const stray = SECTION.replace('**English.** New version.', '<!-- note: check the wording -->\n**English.** New version.');
+  withRepo({ section: stray }, (root) => assertRefused(root, runCut(root), /HTML comment/));
+});
