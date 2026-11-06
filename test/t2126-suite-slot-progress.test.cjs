@@ -232,6 +232,58 @@ test('E: an agent WAITING on a live ticket never trips no-progress either', () =
   assert.equal(d.state.level, 'healthy', `reason: ${d.state.reason}`);
 });
 
+test('H (god\'s objective, verbatim): agent A holding the lock is exempt WHILE agent B, with no ticket, is still flagged — in the SAME beat', () => {
+  // The exact shape of the B3 concern: does holdsSuiteSlot for ONE agent accidentally make
+  // EVERY agent read as progressing? Driven through the real holdsSuiteSlot for BOTH agents
+  // against the ONE shared lock dir (only 'a' is named in it), then both fed into the SAME
+  // breaker.tick() call across 3 beats, so any floor-wide leak would show up as B staying
+  // healthy too.
+  const readFirstLine = (p) => (p.endsWith('suite.lock') ? HELD_LINE('a') : undefined);
+  const holdsSlotA = holdsSuiteSlot('a', '/locks', readFirstLine, () => [], () => true);
+  const holdsSlotB = holdsSuiteSlot('b', '/locks', readFirstLine, () => [], () => true);
+  assert.equal(holdsSlotA, true, 'sanity: a really does hold the slot');
+  assert.equal(holdsSlotB, false, 'sanity: b has no ticket of its own at all');
+
+  const b = makeBreaker();
+  const beat = (ts, outA, outB) => b.tick([
+    { agentId: 'a', sample: sample('a', ts, outA), progressing: holdsSlotA },
+    { agentId: 'b', sample: sample('b', ts, outB), progressing: holdsSlotB }
+  ], ts);
+  beat(T0, 0, 0);
+  beat(T0 + BEAT, 500, 500);
+  const [dA, dB] = beat(T0 + 2 * BEAT, 1000, 1000);
+
+  assert.equal(dA.state.level, 'healthy', `a (holding the slot) must stay healthy — reason: ${dA.state.reason}`);
+  assert.equal(dB.state.level, 'steering', 'b (no slot of its own) must still be flagged, proving a\'s exemption does not leak floor-wide');
+  assert.match(dB.state.reason, /no-progress/);
+});
+
+test('CONTROL: reproducing Kelly\'s B3 mutant at the SAME two-agent composition — b would wrongly go healthy too', () => {
+  const mutantHoldsSuiteSlot = (agentId, locksDir, readFirstLine, listTickets, isHeld) => {
+    const lockPath = locksDir + '/suite.lock';
+    // B3 applied to the LOCK path too, for this control: once ANYONE'S lock is held, isHeld()
+    // alone (no agent match) marks every agent as progressing -- the floor-wide leak god's
+    // boundary forbids, shown directly on the breaker, not just on holdsSuiteSlot's return value.
+    if (isHeld(lockPath)) return true;
+    for (const ticket of listTickets(locksDir + '/suite.queue')) if (isHeld(ticket)) return true;
+    return false;
+  };
+  const readFirstLine = (p) => (p.endsWith('suite.lock') ? HELD_LINE('a') : undefined);
+  const holdsSlotA = mutantHoldsSuiteSlot('a', '/locks', readFirstLine, () => [], () => true);
+  const holdsSlotB = mutantHoldsSuiteSlot('b', '/locks', readFirstLine, () => [], () => true);
+  assert.equal(holdsSlotB, true, 'the mutant wrongly reports b as holding a slot too');
+
+  const b = makeBreaker();
+  const beat = (ts, outA, outB) => b.tick([
+    { agentId: 'a', sample: sample('a', ts, outA), progressing: holdsSlotA },
+    { agentId: 'b', sample: sample('b', ts, outB), progressing: holdsSlotB }
+  ], ts);
+  beat(T0, 0, 0);
+  beat(T0 + BEAT, 500, 500);
+  const [, dB] = beat(T0 + 2 * BEAT, 1000, 1000);
+  assert.equal(dB.state.level, 'healthy', 'under the mutant, b wrongly rides a\'s exemption and never gets flagged');
+});
+
 test('F: CONTROL — a DEAD ticket still trips no-progress (the fix never defeats the breaker for a real stall)', () => {
   const holdsSlot = holdsSuiteSlot(
     'a', '/locks',
