@@ -41,6 +41,22 @@ const { buildPtyEnv } = loadTs('src/main/ptyEnv.ts');
 const CUENTA2 = { id: 'cuenta-2', label: 'Cuenta 2', configDir: '/home/u/.claude-alt' };
 const DEFAULT_DIR = '/home/u/.claude';
 
+/** Kelly's review (KT3): claudeConfigDirOverride no longer takes an env PARAMETER, but
+ *  nothing stops a mutant from reaching the ambient `process.env.CLAUDE_CONFIG_DIR` global
+ *  directly instead -- in a CLEAN runner env (unset), `?? ''` coincidentally lands on the
+ *  same expected value, so the mutant survives unless the test deliberately poisons
+ *  process.env first. Runs `fn` with it set to a value the function must NEVER echo back,
+ *  then restores whatever was there (or deletes it, if it was never set). */
+function withPoisonedConfigDirEnv(fn) {
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = '/runner-inherited/.claude-should-never-be-read';
+  try {
+    return fn();
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev;
+  }
+}
+
 // -------------------------------------------------------------- P1: the sentinel (pure)
 
 test('ACCOUNT_DEFAULT never collides with a generated profile id', () => {
@@ -103,11 +119,11 @@ test('claudeConfigDirOverride: an explicit default is the EMPTY STRING, never de
   // resolves IDENTICALLY to unset for the CLI, while still winning in ptyEnv.ts's layer 3
   // over an inherited value (kev4 #1) -- never left to inherit, and never pointed at the
   // wrong place either.
-  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }), '');
+  assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({ explicitDefault: true })), '');
 });
 
 test('claudeConfigDirOverride: nothing configured at all -- STILL the empty string, kev4 #1 (never left to inherit)', () => {
-  assert.equal(acc.claudeConfigDirOverride({}), '');
+  assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({})), '');
 });
 
 // --------------------------------------------------------- call sites (SOURCE TEXT)
@@ -152,7 +168,10 @@ test('every claude spawn writes CLAUDE_CONFIG_DIR unconditionally from claudeCon
  *  the one env each existing test happened to construct by hand. */
 function spawnEnv(cfg, requestedAccount, inheritedConfigDir) {
   const resolved = acc.resolveClaudeAccount(cfg, { account: requestedAccount, command: 'claude' }, '/home/u/.claude-alt');
-  const configDir = acc.claudeConfigDirOverride(resolved);
+  // Kelly's review (KT3): `inheritedConfigDir` below only feeds buildPtyEnv's own `parentEnv`
+  // argument -- it does NOT touch the ambient process.env global a mutant could make
+  // claudeConfigDirOverride read directly, so this call is poisoned too.
+  const configDir = withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride(resolved));
   const parentEnv = inheritedConfigDir !== undefined
     ? { CLAUDE_CONFIG_DIR: inheritedConfigDir, PATH: '/usr/bin' }
     : { PATH: '/usr/bin' };

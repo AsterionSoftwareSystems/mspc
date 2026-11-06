@@ -74,8 +74,21 @@ test('kev4 #1: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR
   // for an agent this feature was never otherwise involved with (no profiles, no default, no
   // account ever named -- resolveClaudeAccount's "zero change" case, asserted above).
   const resolved = acc.resolveClaudeAccount({}, { command: 'claude' }, LEGACY);
-  const configDir = acc.claudeConfigDirOverride(resolved);
-  assert.equal(configDir, '', 'a defined, empty string -- never undefined, and never defaultClaudeDir() (Jim F1: that moves the real record OUT of where the CLI actually keeps it)');
+  // Kelly's review (KT3): a mutant can make claudeConfigDirOverride read process.env.
+  // CLAUDE_CONFIG_DIR directly (it no longer takes an env PARAMETER, but nothing stops a
+  // mutation from reaching the ambient global) and still pass in a CLEAN runner env, where
+  // process.env.CLAUDE_CONFIG_DIR is unset and `?? ''` coincidentally lands on the same
+  // expected value. Setting it here to something else makes that mutant's wrong answer
+  // actually visible.
+  const prevEnv = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = '/runner-inherited/.claude-should-never-be-read';
+  let configDir;
+  try {
+    configDir = acc.claudeConfigDirOverride(resolved);
+  } finally {
+    if (prevEnv === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prevEnv;
+  }
+  assert.equal(configDir, '', 'a defined, empty string -- never undefined, and never defaultClaudeDir() (Jim F1: that moves the real record OUT of where the CLI actually keeps it), and NEVER process.env regardless of what the test runner itself happens to have set');
   const env = buildPtyEnv({ CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' }, '/bin', { CLAUDE_CONFIG_DIR: configDir }, 'linux');
   assert.equal(env.CLAUDE_CONFIG_DIR, '', 'layer 3 wins -- the inherited launcher dir cannot survive, even though the winning value is empty');
   assert.notEqual(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-other');
