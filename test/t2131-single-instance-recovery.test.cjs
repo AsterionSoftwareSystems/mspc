@@ -77,7 +77,12 @@ test('t-2131 (Jim 2): the relaunch carries --mspc-relaunched once; a relaunched 
   assert.ok(branch.includes("'No se pudo cerrar la otra copia. Reiniciá Windows y volvé a abrir.'"));
   assert.ok(branch.includes("buttons: es ? ['Salir'] : ['Quit'],"), 'only Salir');
   assert.doesNotMatch(branch, /relaunch|taskkill/);
-  assert.ok(lose.includes('app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG] });'));
+  assert.ok(lose.includes('args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG]'));
+});
+
+test('t-2131 (Jim P2): the portable build relaunches its wrapper (PORTABLE_EXECUTABLE_FILE), not the inner exe in the temp folder', () => {
+  const { lose } = losing();
+  assert.match(lose, /app\.relaunch\(\{\n\s*execPath: process\.env\.PORTABLE_EXECUTABLE_FILE \|\| process\.execPath,/);
 });
 
 test('t-2131: a non-Windows start that loses the lock still quits (today\'s behavior)', () => {

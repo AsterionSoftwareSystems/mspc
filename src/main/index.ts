@@ -3003,7 +3003,12 @@ if (!gotInstanceLock) {
             execFileSync('taskkill', ['/F', '/FI', `USERNAME eq ${userInfo().username}`, '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
           } catch { /* already gone, or not ours to kill */ }
         }
-        app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG] });
+        // Jim P2: in the PORTABLE build process.execPath is the inner exe in the wrapper's temp folder, which the wrapper
+        // deletes once that process exits: relaunch the wrapper itself (electron-builder sets PORTABLE_EXECUTABLE_FILE).
+        app.relaunch({
+          execPath: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath,
+          args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG]
+        });
       }
       app.exit(0);
     }, SINGLE_INSTANCE_DIALOG_DELAY_MS));
