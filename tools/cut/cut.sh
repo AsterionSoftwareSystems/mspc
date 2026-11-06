@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Release cut (pattern from t-881/t-918/t-939/t-943), PARAMETERIZED at 0.4.676 from tools/cut675/cut675.sh (Kelly PASS):
+# Release cut (pattern from t-881/t-918/t-939/t-943), PARAMETERIZED at 0.4.676 (FOLD of [Unreleased] + DATE: 0.4.677) from tools/cut675/cut675.sh (Kelly PASS):
 # the version comes from NEW (OLD is read from package.json), the per-release text from KIT=tools/cut<NNN>/
 # (changelog-section.md, release-notes.md; its updating.py rolls docs/UPDATING.md first).
 # Run from the repo root: python3 tools/cut<NNN>/updating.py, then
-#   NEW=<x.y.z> KIT=tools/cut<NNN> CARD=t-NNNN EXPECT=<sha> [DROP="t-AAAA t-BBBB"] tools/cut/cut.sh
+#   NEW=<x.y.z> KIT=tools/cut<NNN> CARD=t-NNNN EXPECT=<sha> [DATE=YYYY-MM-DD] [DROP="t-AAAA t-BBBB"] tools/cut/cut.sh
 # Nine files, ten sites: package.json, package-lock.json (x2), RELEASE.md (x3), docs/index.html,
 # docs/llms.txt, src/shared/releaseDrop.ts DROP_VERSION + the SAME entry in
 # test/t590-release-drop-i18n.test.cjs (chain extended), CHANGELOG.md, build/release-notes.md;
@@ -31,6 +31,29 @@ python3 - "$OLD" "$NEW" "$NOTES" "$SECTION" <<'PY'
 import io, json, os, re, sys
 OLD, NEW, NOTES, SECTION = sys.argv[1:5]
 sec = io.open(SECTION, encoding='utf-8').read().rstrip() + '\n'
+# t-2027 (0.4.677): [Unreleased] can carry bullets that landed with their cards. The kit's section marks where they go
+# with <!-- UNRELEASED-ES --> / <!-- UNRELEASED-EN -->; each language's bullets (its own lead line dropped) replace
+# the marker and [Unreleased] is emptied. A non-empty [Unreleased] with NO markers is refused: it used to end up
+# glued under the new heading, with a second Español/English pair inside one release.
+cl = io.open('CHANGELOG.md', encoding='utf-8').read(); a = '## [Unreleased]\n'; assert cl.count(a) == 1
+ui = cl.index(a) + len(a); uj = cl.index('\n## [', ui)
+ubody = cl[ui:uj].strip('\n')
+MES, MEN = '<!-- UNRELEASED-ES -->', '<!-- UNRELEASED-EN -->'
+if MES in sec or MEN in sec:
+    assert sec.count(MES) == 1 and sec.count(MEN) == 1, 'the section must carry each UNRELEASED marker exactly once'
+    assert ubody.count('**Español.**') == 1 and ubody.count('**English.**') == 1, '[Unreleased] is not one Español + one English block'
+    ues, uen = ubody.split('\n**English.**', 1)
+    def ubullets(part):
+        part = part.strip('\n'); k = part.index('\n\n'); return part[k + 2:].strip('\n')
+    sec = sec.replace(MES, ubullets(ues)).replace(MEN, ubullets('**English.**' + uen))
+    print('cut: folded [Unreleased] into the new section')
+else:
+    assert ubody == '', '[Unreleased] is not empty and the section has no UNRELEASED markers: fold it'
+DATE = os.environ.get('DATE', '')
+if '@@DATE@@' in sec:
+    assert re.match(r'^\d{4}-\d{2}-\d{2}$', DATE), 'the section has @@DATE@@: set DATE=YYYY-MM-DD'
+    sec = sec.replace('@@DATE@@', DATE)
+assert '@@' not in sec and '<!--' not in sec, 'the section still has a placeholder'
 # Items that may not make the release. DROP="t-AAAA t-BBBB" removes each bullet that cites one of those cards
 # (a bullet = a '- ' line plus its indented continuation lines), in BOTH languages.
 drop = set(os.environ.get('DROP', '').split())
@@ -93,7 +116,6 @@ up = io.open('docs/UPDATING.md', encoding='utf-8').read()
 assert ('a %s ' % NEW) in up.split('\n')[0], 'docs/UPDATING.md still titled for another version (9th site)'
 assert ('sube el número a %s' % OLD) not in up and ('bumps the number to %s' % OLD) not in up
 assert '<hash>' not in up
-cl = io.open('CHANGELOG.md', encoding='utf-8').read(); a = '## [Unreleased]\n'; assert cl.count(a) == 1
 # writes
 d['version'] = NEW
 io.open('package.json', 'w', encoding='utf-8').write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
@@ -107,7 +129,7 @@ CARD = os.environ['CARD']
 ts = ts.replace("'%s'" % OLD, "'%s'" % NEW, 1)
 ts = pat.sub(lambda m: '(cover number %s, %s —\n%s%s for %s, ' % (NEW, CARD, m.group(2), OLD, m.group(1)), ts, count=1)
 io.open(t590, 'w', encoding='utf-8').write(ts)
-io.open('CHANGELOG.md', 'w', encoding='utf-8').write(cl.replace(a, a + '\n' + sec, 1))
+io.open('CHANGELOG.md', 'w', encoding='utf-8').write(cl[:ui] + '\n' + sec.rstrip('\n') + '\n' + cl[uj:])
 io.open('build/release-notes.md', 'w', encoding='utf-8').write(io.open(NOTES, encoding='utf-8').read())
 print('cut: all sites written (%s -> %s)' % (OLD, NEW))
 PY
