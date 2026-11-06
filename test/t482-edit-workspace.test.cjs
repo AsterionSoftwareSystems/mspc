@@ -32,7 +32,7 @@ const REACT = Object.assign({}, React, { useState: hook('useState'), useEffect: 
 REACT.default = REACT;
 
 const CONFIG = { defaultModel: 'fable', providerDefaultModels: {}, claudeProfiles: [{ id: 'acct2', label: 'Account 2' }] };
-global.window = { innerWidth: 1280, addEventListener() {}, removeEventListener() {}, confirm: () => true, cth: { getConfig: async () => CONFIG, codexAccountsList: async () => [{ name: "default", dir: "/tmp/.codex", login: "missing-dir" }] } };
+global.window = { innerWidth: 1280, addEventListener() {}, removeEventListener() {}, confirm: () => true, cth: { getConfig: async () => CONFIG, codexAccountsList: async () => [{ name: "default", dir: "/tmp/.codex", login: "missing-dir" }], hiveRegistry: async () => ({ godId: null, agents: {} }) } };
 
 let SKIN = 'office';
 const updates = [];
@@ -44,8 +44,11 @@ const passthrough = (tag) => (p) => React.createElement(tag, null, p.children ??
 const STUBS = {
   react: REACT,
   'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
-  '@shared/claudeProfiles': { keepLegacyWrapper: (_old, next) => next, accountChangeStartsNewSession: () => false },
+  '@shared/claudeProfiles': { keepLegacyWrapper: (_old, next) => next, accountChangeStartsNewSession: () => false, ACCOUNT_DEFAULT: 'default' },
   '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
+  // t-2116 (kev5): the restart-now path's new imports.
+  '@shared/agentRole': { roleForHiveSpawn: () => '' },
+  './terminalPool': { resetTerminal: () => {} },
   './PixelPanel': { PixelPanel: (p) => React.createElement('section', { 'data-title': p.title }, p.children) },
   './PixelButton': { PixelButton: (p) => React.createElement('button', { onClick: p.onClick, 'data-variant': p.variant }, p.children) },
   './SpritePortrait': { SpritePortrait: () => null },
@@ -64,7 +67,8 @@ const STUBS = {
     foldSummary: () => ({ hidden: 0, hasOlder: false }), // t-937: no legacy in this stub's lists
     inferAgentProvider: () => 'claude',
     providerPreset: () => ({ supportsModel: true }),
-    isClaudeProvider: (p) => p === 'claude'
+    isClaudeProvider: (p) => p === 'claude',
+    tokenizeCommand: (c) => c.split(' ')
   },
   '@/design/skin': { useAppSkin: () => SKIN }
 };

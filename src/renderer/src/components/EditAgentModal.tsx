@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { keepLegacyWrapper, accountChangeStartsNewSession, ACCOUNT_DEFAULT } from '@shared/claudeProfiles';
 import { shownAccountLabel } from '@/i18n/shownAccountLabel';
+import { roleForHiveSpawn } from '@shared/agentRole';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -19,10 +20,12 @@ import {
   visibleModels,
   inferAgentProvider,
   providerPreset,
-  isClaudeProvider
+  isClaudeProvider,
+  tokenizeCommand
 } from '@/store/config';
 import { useAppSkin } from '@/design/skin';
 import { OlderModelsToggle } from './OlderModelsToggle';
+import { resetTerminal } from './terminalPool';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
@@ -70,6 +73,13 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   }, []);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
+  // t-2116 (kev5): the account the live PROCESS was actually spawned with (registry.json,
+  // written at spawn time — hive.ts's registeredAccount), as distinct from `agent.account`
+  // (the roster's own record, which a save can change before any restart happens). Loaded
+  // once; good enough for a modal that is itself the point where a mismatch gets resolved.
+  const [runningAccount, setRunningAccount] = useState<string | undefined>(undefined);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
 
   useEffect(() => {
     void window.cth.getConfig().then(setConfig).catch(() => setConfig(null));
@@ -85,6 +95,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setAccount(agent.account);
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
+    setRestartError(null);
+    void window.cth.hiveRegistry().then((reg) => setRunningAccount(reg.agents[agent.id]?.account)).catch(() => { /* noop */ });
   }, [agent.id]);
 
   const pickProvider = (id: AgentProvider) => {
@@ -105,20 +117,41 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
   const preset = providerPreset(provider);
 
-  const save = () => {
-    // Claude-only (t-480): changing the account starts a NEW session —
-    // transcripts live inside the config dir, so --resume cannot cross
-    // accounts. Ask before committing anything — the same "this can't be
-    // undone" gate other engine-affecting changes get elsewhere
-    // (CommandCenterPanel's live restart), just at the point where THIS modal
-    // can still say no. Codex (t-676) needs no confirm: an account change
-    // takes effect at the NEXT SPAWN (the isolated CODEX_HOME's auth.json link
-    // is re-made per spawn), so the running session is untouched until it
-    // restarts.
-    if (config && isClaudeProvider(provider) && accountChangeStartsNewSession(config, agent.account, account)) {
-      if (!window.confirm(t('editAgent.confirmAccountChange', { name: agent.name }))) return;
+  // t-2116 (kev5): the actual restart, used only when `save` decides to run it (a live
+  // Claude agent whose account just changed and the human confirmed "restart now"). Mirrors
+  // CommandCenterPanel's restartWithModel for the account-change case specifically — no
+  // resume (an account change always starts a new session, same gate `save` already checked),
+  // no terminal-pool col/row refit (xterm re-fits on its own next render): kill the old pty,
+  // re-arm the terminal for new input, spawn fresh with the new account explicit.
+  const restartOnAccount = async (newCommand: string | undefined, newProvider: AgentProvider): Promise<{ ok: boolean; error?: string }> => {
+    if (!agent.ptyId || !newCommand) return { ok: true };
+    setRestarting(true);
+    setRestartError(null);
+    try {
+      const killed = await window.cth.killPty(agent.ptyId);
+      if (!killed.ok && !/^no pty:/.test(killed.error ?? '')) {
+        return { ok: false, error: killed.error };
+      }
+      resetTerminal(agent.ptyId);
+      const [exe, ...args] = tokenizeCommand(newCommand.trim());
+      const res = await window.cth.spawnPty({
+        id: agent.ptyId,
+        cwd: agent.cwd,
+        command: exe,
+        args,
+        provider: newProvider,
+        hive: { id: agent.id, name: agent.name, cwd: agent.cwd, provider: newProvider, isGod: agent.isGod, isAssistant: agent.isAssistant, role: roleForHiveSpawn(agent) },
+        resume: false,
+        requireResume: false,
+        account: account ?? null
+      });
+      return res.ok ? { ok: true } : { ok: false, error: res.error };
+    } finally {
+      setRestarting(false);
     }
+  };
 
+  const save = () => {
     const trimmedName = name.trim() || agent.name;
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
@@ -126,7 +159,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       ? keepLegacyWrapper(agent.command, buildSpawnCommand(config, model, provider))
       : agent.command;
 
-    updateAgent(agent.id, {
+    const patch = {
       name: trimmedName,
       character,
       accent,
@@ -136,7 +169,38 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       command,
       description: trimmedDescription,
       goal: trimmedGoal || undefined
-    });
+    };
+
+    // Claude-only (t-480): changing the account starts a NEW session — transcripts live
+    // inside the config dir, so --resume cannot cross accounts. Codex (t-676) needs no
+    // confirm: an account change takes effect at the NEXT SPAWN (the isolated CODEX_HOME's
+    // auth.json link is re-made per spawn), so the running session is untouched until it
+    // restarts on its own.
+    const crossesAccount = !!config && isClaudeProvider(provider) && accountChangeStartsNewSession(config, agent.account, account);
+    if (crossesAccount && agent.ptyId) {
+      // t-2116 (kev5): a LIVE agent gets persist-AND-restart on confirm, not just a warning
+      // that it will apply "next restart" — the human already tried that by hand and it kept
+      // reverting (kev3/(e)). Declining aborts the WHOLE save, same as the old confirm did:
+      // the human asked "is this safe", not "save everything except the account."
+      const label = shownAccountLabel(accountLabelFor(account), t);
+      if (!window.confirm(t('editAgent.confirmRestartOnAccount', { name: agent.name, account: label }))) return;
+      updateAgent(agent.id, patch);
+      // Stay open through the restart: closing immediately would hide restartErrorNote on a
+      // failure, leaving the human with no idea the restart they just confirmed never happened.
+      void restartOnAccount(command, provider).then((res) => {
+        if (!res.ok) { setRestartError(res.error ?? t('commandCenter.restartFailed')); return; }
+        void window.cth.hiveRegistry().then((reg) => setRunningAccount(reg.agents[agent.id]?.account)).catch(() => { /* noop */ });
+        onClose();
+      });
+      return;
+    }
+    if (crossesAccount) {
+      // Not live (archived/never spawned) — nothing to restart; the old "applies on next
+      // restart" warning is still accurate here.
+      if (!window.confirm(t('editAgent.confirmAccountChange', { name: agent.name }))) return;
+    }
+
+    updateAgent(agent.id, patch);
     onClose();
   };
 
@@ -327,6 +391,28 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   </div>
                 </Row>
   );
+  // t-2116 (kev5): resolve a Claude account id (or undefined) to the picker's {label}
+  // shape, for shownAccountLabel — shared by the mismatch note below and save()'s restart
+  // confirm. A function declaration (hoisted), not a const: save() above closes over it
+  // before this line runs, same as every other helper here does.
+  function accountLabelFor(id: string | undefined): { id?: string; label: string } {
+    return id ? (config?.claudeProfiles ?? []).find((p) => p.id === id) ?? { label: t('addAgent.accountDefault') } : { label: t('addAgent.accountDefault') };
+  }
+  // t-2116 (kev5): the account the PROCESS is actually running (registry.json at spawn
+  // time) vs the roster's own record — a mismatch means an edit never got applied (an
+  // old manual save before this card, or a declined restart-now below). Compared against
+  // `agent.account` (the roster), not the in-progress picker `account`, on purpose: this is
+  // "is there already a pending mismatch", independent of whatever the human is editing now.
+  const accountMismatch = isClaudeProvider(provider) && !!agent.ptyId
+    && (runningAccount ?? ACCOUNT_DEFAULT) !== (agent.account ?? ACCOUNT_DEFAULT);
+  const accountMismatchNote = accountMismatch && (
+              <span style={{ fontSize: 12, color: 'var(--cth-coral)', lineHeight: '16px' }}>
+                {t('editAgent.accountMismatch', { running: shownAccountLabel(accountLabelFor(runningAccount), t) })}
+              </span>
+  );
+  const restartErrorNote = restartError && (
+              <span style={{ fontSize: 12, color: 'var(--cth-coral)', lineHeight: '16px' }}>{restartError}</span>
+  );
   const engineNote = (
               <span style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px' }}>
                 {t('editAgent.engineNote')}
@@ -427,6 +513,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                 <div data-edit-engine-right style={{ ...at('2', '3'), display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {modelRow}
                   {accountRow}
+                  {accountMismatchNote}
+                  {restartErrorNote}
                   {engineNote}
                 </div>
                 <div style={at('2', '1')}>{briefingSection}</div>
@@ -447,6 +535,10 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
               {accountRow}
 
+              {accountMismatchNote}
+
+              {restartErrorNote}
+
               {engineNote}
             </Section>
 
@@ -458,9 +550,11 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
             )}
 
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 'auto' }}>
-              <PixelButton variant="ghost" size="md" onClick={onClose}>{t('common.cancel')}</PixelButton>
+              <PixelButton variant="ghost" size="md" disabled={restarting} onClick={onClose}>{t('common.cancel')}</PixelButton>
               <div style={{ flex: 1 }} />
-              <PixelButton variant="primary" size="md" onClick={save}>{t('editAgent.saveChanges')}</PixelButton>
+              <PixelButton variant="primary" size="md" disabled={restarting} onClick={save}>
+                {restarting ? t('common.restarting') : t('editAgent.saveChanges')}
+              </PixelButton>
             </div>
           </div>
         </PixelPanel>

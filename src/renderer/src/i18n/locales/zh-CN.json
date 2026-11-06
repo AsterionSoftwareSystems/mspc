@@ -2107,6 +2107,8 @@
     "saveChanges": "save changes",
     "modelCurrent": "{{model}} (current)",
     "confirmAccountChange": "This takes effect only once {{name}} is restarted; its current conversation can't be resumed on the new account.",
+    "confirmRestartOnAccount": "Restart {{name}} now on {{account}}? Its current conversation can't be resumed on the new account.",
+    "accountMismatch": "Running on {{running}} — the roster hasn't caught up yet.",
     "workspaceHint": "项目 · 文件夹 · 隔离（暂为只读）",
     "runsIn": "运行于",
     "isolationOn": "开启：独立工作树",

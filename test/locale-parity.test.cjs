@@ -632,7 +632,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // LANDING-REBASE MERGE (Oscar): this commit's own delta is +1 (2881 -> 2882 on the OLD base), applied to the 2886 this file
   //   carries on the NEW base: 2886 + 1 = 2887. Its absolute number was about a base that no
   //   longer exists. RE-DERIVED by the run; the suite is the authority, not this arithmetic.
-  assert.equal(EN_KEYS.length, 2887, 'the key count is pinned so a silent gain or loss is visible');
+  // t-2116 (kev5): +2 -- editAgent.confirmRestartOnAccount, editAgent.accountMismatch.
+  assert.equal(EN_KEYS.length, 2889, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

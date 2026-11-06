@@ -60,6 +60,29 @@ test('zero change: no profiles, no default, no account, plain command → nothin
   assert.match(read('src/main/index.ts'), /opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\) \};/);
 });
 
+test('kev4 #1: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR -- an inherited one cannot win (Windows setx)', () => {
+  // The exact shape of the human's Windows report: a `setx CLAUDE_CONFIG_DIR` set once (when a
+  // second account was first configured by hand) lingers in every later launch's environment,
+  // for an agent this feature was never otherwise involved with (no profiles, no default, no
+  // account ever named -- resolveClaudeAccount's "zero change" case, asserted above).
+  const resolved = acc.resolveClaudeAccount({}, { command: 'claude' }, LEGACY);
+  const configDir = acc.claudeConfigDirOverride(resolved, mainAcc.defaultClaudeDir());
+  assert.equal(configDir, mainAcc.defaultClaudeDir(), 'always a concrete dir now, never undefined');
+  const env = buildPtyEnv({ CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' }, '/bin', { CLAUDE_CONFIG_DIR: configDir }, 'linux');
+  assert.equal(env.CLAUDE_CONFIG_DIR, mainAcc.defaultClaudeDir(), 'layer 3 wins -- the inherited launcher dir cannot survive');
+  assert.notEqual(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-other');
+});
+
+test('kev4 #4: defaultClaudeDir is platform-aware by construction -- correct on Windows too', () => {
+  const src = read('src/main/claudeProfiles.ts');
+  assert.match(src, /export function defaultClaudeDir\(\): string \{\s*\n\s*return join\(homedir\(\), '\.claude'\);\s*\n\s*\}/,
+    'join(homedir(), …) resolves through the ACTUAL runtime platform -- never a hardcoded unix separator');
+  // path.join/path.win32.join are Node's own platform-aware primitives; this documents the
+  // Windows shape defaultClaudeDir() produces when it actually runs there (join uses win32
+  // semantics on win32, same function, same call — not re-implemented here).
+  assert.equal(path.win32.join('C:\\Users\\human', '.claude'), 'C:\\Users\\human\\.claude');
+});
+
 test('an account sets CLAUDE_CONFIG_DIR, and it beats one inherited from the launcher', () => {
   const r = acc.resolveClaudeAccount({ claudeProfiles: [P2, P3] }, { account: 'cuenta-3', command: 'claude' }, LEGACY);
   assert.equal(r.profile.configDir, P3.configDir);

@@ -468,6 +468,8 @@ test('no Arabic string is left as its English source', () => {
     'settings.accounts.login.unknown', 'settings.accounts.login.action',
     'settings.accounts.loggingIn', 'settings.accounts.loginFailed',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange',
+    // t-2116: god's engine-row restart-now confirm + the running-vs-roster mismatch note.
+    'editAgent.confirmRestartOnAccount', 'editAgent.accountMismatch',
     // t-487: sourced signals for grok/opencode/copilot/gemini + Crush's
     // distinct no-login state + Copilot's TUI-internal /login hint.
     'settings.accounts.login.api-key', 'settings.accounts.login.copilotHint',

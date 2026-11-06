@@ -313,6 +313,8 @@ test('no Chinese string is left as its English source', () => {
     'mainUi.failedStart', // t-751: waits for a native speaker
     'addAgent.accountDefaultCodex',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange',
+    // t-2116: god's engine-row restart-now confirm + the running-vs-roster mismatch note.
+    'editAgent.confirmRestartOnAccount', 'editAgent.accountMismatch',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Chinese waits for a human.
     'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent',
     // t-496: the direct agent delete (its confirm and buttons). es-AR is done; Chinese waits for a human.

@@ -134,9 +134,12 @@ test('control: the confirm guard runs BEFORE updateAgent, not after (order matte
 });
 
 test('EditAgentModal: account is persisted in updateAgent', () => {
+  // t-2116 (kev5): `save()` now builds ONE `patch` object (two call sites — a plain save, and
+  // the restart-now branch below — need the SAME fields), passed to updateAgent by reference
+  // instead of inlined at the call site; the anchor moves with it.
   const src = read(EDIT);
-  const i = src.indexOf('updateAgent(agent.id, {');
-  const block = src.slice(i, src.indexOf('});', i));
+  const i = src.indexOf('const patch = {');
+  const block = src.slice(i, src.indexOf('};', i));
   assert.match(block, /^\s*account,\s*$/m);
 });
 
