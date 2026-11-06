@@ -29,6 +29,7 @@ const net = require('node:net');
 const root = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const loadTs = require('./load-ts.cjs');
+const { decoyHome } = require('./helpers/decoy-home.cjs');
 
 // hooks.ts pulls Notification from electron (same seed as hive-roster-injection).
 const electron = require.resolve('electron');
@@ -180,6 +181,7 @@ test('t583 S1: a restart keeps the other accounts; a corrupt file or no hive nev
 async function floor(t, config = {}) {
   const home = tmp('t583-floor-');
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  decoyHome(t, 't583-floor-home-'); // t-2112: the codex spawn below writes under homedir()/.codex
   const hive = new HiveManager(() => home);
   await hive.ensureAgent({ id: 'jim-1', name: 'Jim', provider: 'claude', cwd: home });
   await hive.ensureAgent({ id: 'pam-1', name: 'Pam', provider: 'codex', cwd: home });

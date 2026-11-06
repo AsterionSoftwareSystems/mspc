@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+const { decoyHome } = require('./helpers/decoy-home.cjs');
 
 const electron = require.resolve('electron');
 require.cache[electron] = {
@@ -25,6 +26,7 @@ const RULE = "When you talk to or send a message to another team (another comput
 function hiveWith(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2000-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  decoyHome(t, 't2000-home-'); // t-2112: a codex spawn writes under homedir()/.codex
   return new HiveManager(() => home);
 }
 

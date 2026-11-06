@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+const { decoyHome } = require('./helpers/decoy-home.cjs');
 
 const electron = require.resolve('electron');
 require.cache[electron] = {
@@ -34,6 +35,7 @@ const LIVE = (five, reset = 1789320600) => ({ five_hour: { used_percentage: five
 async function counted(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't583s3tick-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  decoyHome(t, 't583s3-home-'); // t-2112: the codex spawn below writes under homedir()/.codex
   const hive = new HiveManager(() => home);
   await hive.ensureAgent({ id: 'jim-1', name: 'Jim', provider: 'claude', cwd: home });
   await hive.ensureAgent({ id: 'pam-1', name: 'Pam', provider: 'codex', cwd: home });

@@ -24,6 +24,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
+const { decoyHome } = require('./helpers/decoy-home.cjs');
 
 const {
   WorkerWakeWatchdog,
@@ -342,6 +343,7 @@ test('t792-D1: a hook stamp is recorded for every provider that has a bridge', a
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't792-hive-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  decoyHome(t, 't792-home-'); // t-2112: the codex spawn below writes under homedir()/.codex
   const hive = new HiveManager(() => home);
   // A CODEX worker on purpose: this whole fallback exists because Codex has no usage source.
   await hive.ensureAgent({ id: 'toby', name: 'Toby', provider: 'codex', cwd: home });

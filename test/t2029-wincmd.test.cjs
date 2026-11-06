@@ -33,6 +33,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+const { useDecoyHome } = require('./helpers/decoy-home.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const src = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -209,6 +210,7 @@ const { HiveManager } = loadTs('src/main/hive.ts');
 
 async function ensureAgentEnv(id, provider, platform) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2029hive-'));
+  const decoy = useDecoyHome('t2029-home-'); // t-2112: a codex spawn writes under homedir()/.codex
   try {
     const hive = new HiveManager(() => home);
     const desc = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -217,7 +219,7 @@ async function ensureAgentEnv(id, provider, platform) {
       const inj = await hive.ensureAgent({ id, name: id, provider, cwd: home });
       return inj.env;
     } finally { Object.defineProperty(process, 'platform', desc); }
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  } finally { decoy.restore(); fs.rmSync(home, { recursive: true, force: true }); }
 }
 
 test('(d) claude + win32 → DISABLE_AUTOUPDATER=1', async () => {
