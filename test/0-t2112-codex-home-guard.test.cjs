@@ -73,3 +73,18 @@ test('t-2112 guard logic: waitForQuiet waits for a STABLE empty runner, and give
   assert.ok(calls >= 8, `ended after ${calls} polls, before the runner was stably empty`);
   assert.equal(await waitForQuiet({ siblings: () => null, sleep: async () => {} }), false);
 });
+
+test('t-2112 decoy-home helper: os.homedir() reports the decoy, and restore() puts HOME back and removes it', () => {
+  const { useDecoyHome } = require('./helpers/decoy-home.cjs');
+  const realHome = os.homedir();
+  const savedHome = process.env.HOME;
+  const d = useDecoyHome('t2112-selftest-');
+  try {
+    assert.notEqual(d.home, realHome);
+    assert.equal(os.homedir(), d.home);
+    assert.ok(fs.existsSync(d.home));
+  } finally { d.restore(); }
+  assert.equal(process.env.HOME, savedHome);
+  assert.equal(os.homedir(), realHome);
+  assert.equal(fs.existsSync(d.home), false);
+});
