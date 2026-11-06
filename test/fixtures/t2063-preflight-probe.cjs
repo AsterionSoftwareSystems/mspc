@@ -10,3 +10,6 @@ if (behavior === 'exit0') process.exit(0);
 if (behavior === 'exit1') process.exit(1);
 if (behavior === 'hang') setInterval(() => {}, 1000);
 if (behavior === 'hang-and-print') { console.log('PROBE-READY'); setInterval(() => {}, 1000); }
+// t-2122: READY only after the preflight's first 400ms window, so the probe reaches its probeMs race (as a real
+// Electron launch does) before the landmark appears.
+if (behavior === 'late-print') { setTimeout(() => console.log('PROBE-READY'), 1500); setInterval(() => {}, 1000); }
