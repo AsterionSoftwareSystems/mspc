@@ -131,6 +131,7 @@ import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
 import type { AgentPlanFacts } from './hive';
 import { planAccountKey, resolvePlan } from '../shared/providerPlans';
 import { CircuitBreaker, type BreakerInput } from './breaker';
+import { holdsSuiteSlot } from './suiteLock';
 import type { UsageProvider } from './usage';
 import { MemoryManager } from './memory';
 import { KnowledgeManager } from './knowledge';
@@ -1622,6 +1623,10 @@ function runBreakerBeat(progressWindowMs: number): void {
   const reg = hive.registry();
   const now = Date.now();
   const inputs: BreakerInput[] = [];
+  // t-2126: computed once per beat, not per agent -- holdsSuiteSlot's own fs/flock reads are
+  // the same regardless of which agent is being checked.
+  const hiveRoot = hive.root();
+  const locksDir = hiveRoot ? join(hiveRoot, 'locks') : null;
   for (const [id, a] of Object.entries(reg.agents)) {
     if (a.archived || a.disconnected) continue; // t-545: a disconnected agent is never steered
     // #57/#58: skip assistant + orphaned shells. The breaker must only evaluate
@@ -1669,7 +1674,11 @@ function runBreakerBeat(progressWindowMs: number): void {
       agentId: id,
       sample,
       window: liveWindow(id, now), // t-583 S3
+      // t-2126: running the shared heavy suite, or waiting its FIFO turn for it, moves
+      // neither a coordination file nor an OTel span -- the same blind spot the span leg
+      // above closed for background tool work, now closed for the shared suite lock too.
       progressing: now - lastCoordinationAt(id) < progressWindowMs || now - lastSpanAt < progressWindowMs
+        || holdsSuiteSlot(id, locksDir)
     });
   }
   for (const d of breaker.tick(inputs, now)) {
