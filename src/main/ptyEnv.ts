@@ -59,6 +59,19 @@ export function buildPtyEnv(
     if (CLAUDE_MARKER_RE.test(k) && !CLAUDE_CONFIG_KEEP.has(k)) continue;
     inherited[k] = v;
   }
+  // t-2116 (D2, Jim's review, win32 only): the OS env block is case-INSENSITIVE on Windows,
+  // but this object's keys are not — an inherited `Claude_Config_Dir` (a Windows `setx`, cased
+  // however the operator typed it once) and our own `CLAUDE_CONFIG_DIR` would both survive
+  // into this SAME JS object as two distinct keys, and which one wins once Windows actually
+  // merges them into one process env block is undefined (CreateProcessW's own rules, not
+  // ours). Every OTHER platform keeps env vars genuinely case-sensitive, where a
+  // differently-cased key is a real, different variable — this must never run there.
+  if (platform === 'win32' && agentEnv) {
+    const overriding = new Set(Object.keys(agentEnv).map((k) => k.toLowerCase()));
+    for (const k of Object.keys(inherited)) {
+      if (!(k in agentEnv) && overriding.has(k.toLowerCase())) delete inherited[k];
+    }
+  }
   return {
     ...inherited,
     PATH: userPath,

@@ -109,3 +109,43 @@ test('locale: UTF-8 defaults on darwin, the user\'s exported locale wins, win32 
   assert.ok(!('LANG' in win));
   assert.ok(!('LC_CTYPE' in win));
 });
+
+test('t-2116 (D2, win32 only): a case-insensitive duplicate of an agentEnv key is dropped from the inherited side', () => {
+  // The human's exact box: a Windows `setx Claude_Config_Dir ...` (however it was cased when
+  // typed) sits in the inherited env beside our own CLAUDE_CONFIG_DIR. Windows env blocks are
+  // case-insensitive, so without this both would survive into this one JS object as two
+  // distinct keys, and which one actually wins once Windows merges them is undefined.
+  const win = buildPtyEnv(
+    { Claude_Config_Dir: '/launcher/.claude-other', PATH: '/old' },
+    'C:\\bin',
+    { CLAUDE_CONFIG_DIR: '' },
+    'win32'
+  );
+  assert.equal(win.CLAUDE_CONFIG_DIR, '');
+  assert.ok(!('Claude_Config_Dir' in win), 'the differently-cased inherited duplicate must not survive alongside it');
+
+  // CONTROL: every other platform keeps env vars genuinely case-sensitive -- a differently
+  // cased key is a REAL, different variable there, and must never be dropped.
+  const linux = buildPtyEnv(
+    { Claude_Config_Dir: '/launcher/.claude-other', PATH: '/old' },
+    '/bin',
+    { CLAUDE_CONFIG_DIR: '' },
+    'linux'
+  );
+  assert.equal(linux.CLAUDE_CONFIG_DIR, '');
+  assert.equal(linux.Claude_Config_Dir, '/launcher/.claude-other', 'linux: a different case is a DIFFERENT variable');
+
+  // CONTROL: an exact-case match (the ordinary account-override case) is untouched by this --
+  // it already worked before D2, through the normal "agentEnv spread last" rule.
+  const exactMatch = buildPtyEnv(
+    { CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/old' },
+    'C:\\bin',
+    { CLAUDE_CONFIG_DIR: '' },
+    'win32'
+  );
+  assert.equal(exactMatch.CLAUDE_CONFIG_DIR, '');
+
+  // CONTROL: no agentEnv at all -- nothing is dropped, even on win32.
+  const noOverride = buildPtyEnv({ Claude_Config_Dir: '/x' }, 'C:\\bin', undefined, 'win32');
+  assert.equal(noOverride.Claude_Config_Dir, '/x');
+});

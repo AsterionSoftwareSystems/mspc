@@ -69,9 +69,25 @@ export function configAllowsStart(s: ClaudeConfigState): boolean {
 }
 
 /** The file a claude reads: `<CLAUDE_CONFIG_DIR or ~/.claude>/.config.json`. The agent's
- *  own env wins (its account's config dir), then the app's, then the default. */
+ *  own env wins (its account's config dir), then the app's, then the default.
+ *
+ * t-2116 (D1, Jim's review): "the agent's own env wins" means winning on PRESENCE of the
+ * key, not on its truthiness. Since F1 (claudeConfigDirOverride), a Claude spawn's own
+ * CLAUDE_CONFIG_DIR can legitimately be the EMPTY STRING (the explicit-default/no-profile
+ * case — '' behaves exactly like unset for the CLI, measured against the real binary). An
+ * empty string is falsy, so the OLD `agentEnv?.CLAUDE_CONFIG_DIR || appEnv.CLAUDE_CONFIG_DIR`
+ * fell straight through to appEnv's (the APP's own inherited CLAUDE_CONFIG_DIR — a Windows
+ * `setx`, say) whenever the agent's own resolution was exactly this case: the guard would
+ * then watch a DIFFERENT account's config file while the CLI itself runs on the default,
+ * which can both block a good start and miss a genuinely broken default. Checking `in`
+ * first means an agent that names the key AT ALL (even as '') keeps deciding for itself;
+ * appEnv is reached only when the agent's own env never touched this at all (a non-Claude
+ * spawn, or any caller from before this feature existed). */
 export function claudeConfigFilePath(agentEnv: Record<string, string | undefined> | undefined, appEnv: Record<string, string | undefined>, home: string): string {
-  const dir = agentEnv?.CLAUDE_CONFIG_DIR || appEnv.CLAUDE_CONFIG_DIR || `${home.replace(/[\\/]+$/, '')}/.claude`;
+  const defaultDir = `${home.replace(/[\\/]+$/, '')}/.claude`;
+  const dir = (agentEnv && 'CLAUDE_CONFIG_DIR' in agentEnv)
+    ? (agentEnv.CLAUDE_CONFIG_DIR || defaultDir)
+    : (appEnv.CLAUDE_CONFIG_DIR || defaultDir);
   return `${dir.replace(/[\\/]+$/, '')}/.config.json`;
 }
 

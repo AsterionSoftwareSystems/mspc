@@ -74,6 +74,18 @@ test('t593: the file claude reads — the agent\'s CLAUDE_CONFIG_DIR, then the a
   assert.equal(G.claudeConfigFilePath(undefined, {}, '/home/u/'), '/home/u/.claude/.config.json');
 });
 
+test('t-2116 (D1, Jim\'s review): the agent\'s own CLAUDE_CONFIG_DIR="" (F1\'s explicit-default/no-profile value) wins by PRESENCE, never falls through to the app\'s inherited one', () => {
+  // The exact bug: an agent resolved to the explicit-default/no-profile case (F1) carries
+  // CLAUDE_CONFIG_DIR: '' in its own env — falsy, so the OLD `||` chain fell through to
+  // appEnv's inherited value (a Windows `setx`, here standing for cuenta-2's dir) and the
+  // guard would watch the WRONG account's config file while the CLI itself runs on the
+  // default. The agent named the key at all, even as '', so it must win.
+  assert.equal(
+    G.claudeConfigFilePath({ CLAUDE_CONFIG_DIR: '' }, { CLAUDE_CONFIG_DIR: '/inherited/.claude-alt' }, '/h'),
+    '/h/.claude/.config.json'
+  );
+});
+
 const kinds = (logs) => logs.map((e) => e.kind);
 
 test('t593e: before a claude spawn the file is read twice, 500 ms apart — absent or valid both times → start, nothing logged', async () => {
