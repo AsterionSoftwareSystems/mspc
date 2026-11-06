@@ -33,6 +33,24 @@ export interface ClaudeAccountConfig {
   defaultClaudeProfileId?: string;
 }
 
+/**
+ * t-2116: an EXPLICIT "the CLI's own login, never a profile" choice — what the Account
+ * picker's "Default (Account 1)" option now saves (AddAgentModal.tsx / EditAgentModal.tsx),
+ * as distinct from `agent.account` being plain `undefined` (never touched at all).
+ *
+ * Before this, both meant the same falsy value, and `resolveClaudeAccount`'s `fallback()`
+ * applied `defaultClaudeProfileId` to EITHER — correct for a brand-new agent that has never
+ * named an account (so it lands wherever the operator configured new agents to land), wrong
+ * for one whose account was deliberately reset: the human picked "Default" specifically to
+ * move OFF the account `defaultClaudeProfileId` names, edited, restarted by hand, and kept
+ * landing right back on it — every single restart, because nothing on the resolve path could
+ * tell the two intents apart. Reproduced against this floor's own config.json/registry.json
+ * (research/munder-difflin/t-2116-accounts-jim.md, P1).
+ *
+ * Never collides with a real profile id: `nextProfileIdentity` only ever mints `cuenta-<n>`.
+ */
+export const ACCOUNT_DEFAULT = 'default';
+
 /** The operator's hand-made wrapper for "account 2" (exports
  *  CLAUDE_CONFIG_DIR=$HOME/.claude-alt, then execs claude). The fork stops
  *  depending on it; it is never modified or deleted — the packaged 0.4.6 app
@@ -138,6 +156,13 @@ export interface ClaudeAccountResolution {
    *  changes (the wrapper still selects its account); the UI can offer to
    *  register it. */
   legacyUnregistered?: boolean;
+  /** t-2116: this `profile`-less resolution is an EXPLICIT "the CLI's own login, no
+   *  profile, ever" choice (ACCOUNT_DEFAULT) — not merely "nothing else matched". Read by
+   *  `claudeConfigDirOverride`: an explicit choice must win over an inherited
+   *  CLAUDE_CONFIG_DIR (P2); the ordinary "nothing configured at all" case must not touch
+   *  it at all, preserving the zero-change guarantee below for an agent/config this
+   *  feature was never involved with. */
+  explicitDefault?: boolean;
 }
 
 /**
@@ -160,6 +185,13 @@ export function resolveClaudeAccount(
       : { note: 'the default Claude login', warn: `the default account "${id}" no longer exists` };
   };
   const wrapper = usesClaudeAltWrapper(agent.command);
+  // t-2116: the explicit sentinel short-circuits BEFORE the generic truthy branch below and
+  // never reaches `fallback()` — that is the whole point of it existing. Any wrapper command
+  // is dropped too (a contradictory state in practice, but "explicit default" must win: no
+  // CLAUDE_CONFIG_DIR, no migratedFromWrapper, nothing to persist as the migration target).
+  if (agent.account === ACCOUNT_DEFAULT) {
+    return { command: normalizeLegacyCommand(agent.command), explicitDefault: true };
+  }
   if (agent.account) {
     const p = profileById(cfg, agent.account);
     if (p) {
@@ -185,6 +217,35 @@ export function resolveClaudeAccount(
     command: agent.command,
     ...(f.warn ? { warning: `${f.warn[0].toUpperCase()}${f.warn.slice(1)}; new agents run on the default Claude login.` } : {})
   };
+}
+
+/**
+ * t-2116 (P2): what CLAUDE_CONFIG_DIR a claude spawn should set, given its
+ * `resolveClaudeAccount` result and the CLI's own default dir (`defaultClaudeDir()`,
+ * main/claudeProfiles.ts) — or `undefined` to leave the env untouched.
+ *
+ * - A resolution WITH a profile: that profile's dir (unchanged).
+ * - An EXPLICIT "default" choice (`explicitDefault`, from the ACCOUNT_DEFAULT sentinel):
+ *   the default dir, named OUT LOUD. Leaving the env var unset here lets whatever
+ *   CLAUDE_CONFIG_DIR the spawning process happened to inherit win instead (a launcher env
+ *   var is common on Windows: `setx CLAUDE_CONFIG_DIR …`, set once when a second account
+ *   was first configured by hand, then still exported for every later launch) — silently
+ *   overriding the "default login" the human explicitly picked.
+ *   research/munder-difflin/t-2116-accounts-jim.md, P2.
+ * - Anything else (no profiles, no default, no account ever named — this feature simply
+ *   not in play for this agent/config): `undefined`, so the caller leaves the env exactly
+ *   as it already is. This is the OTHER half of the zero-change guarantee
+ *   `resolveClaudeAccount` documents: an operator's own unrelated exported
+ *   CLAUDE_CONFIG_DIR (ptyEnv.ts's CLAUDE_CONFIG_KEEP keeps it on purpose) must not be
+ *   clobbered for an agent this feature was never asked to touch.
+ */
+export function claudeConfigDirOverride(
+  resolution: { profile?: Pick<ClaudeProfile, 'configDir'>; explicitDefault?: boolean },
+  defaultDir: string
+): string | undefined {
+  if (resolution.profile) return resolution.profile.configDir;
+  if (resolution.explicitDefault) return defaultDir;
+  return undefined;
 }
 
 /** The account id a command implies — for seeding an Add/Edit form from a

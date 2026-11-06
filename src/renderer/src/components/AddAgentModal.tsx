@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
-import { keepLegacyWrapper } from '@shared/claudeProfiles';
+import { keepLegacyWrapper, ACCOUNT_DEFAULT } from '@shared/claudeProfiles';
 import { shownAccountLabel } from '@/i18n/shownAccountLabel';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -1105,9 +1105,15 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {(provider === 'codex'
                             ? [{ id: undefined, label: codexAccountInfo.default?.label ?? tr('addAgent.accountDefaultCodex'), identity: codexAccountInfo.default?.identity }, ...codexAccountNames.map((n) => ({ id: n, label: codexAccountInfo[n]?.label ?? n, identity: codexAccountInfo[n]?.identity }))]
-                            : [{ id: undefined, label: tr('addAgent.accountDefault') }, ...claudeProfiles]
+                            // t-2116: an explicit sentinel, not undefined (ACCOUNT_DEFAULT's doc
+                            // comment) -- a hirer who overrides the pre-filled
+                            // defaultClaudeProfileId back to "Default" must get the CLI's own
+                            // login, not have it silently re-applied at every later restart.
+                            : [{ id: ACCOUNT_DEFAULT, label: tr('addAgent.accountDefault') }, ...claudeProfiles]
                           ).map((p) => {
-                            const active = (account ?? '') === (p.id ?? '');
+                            // `undefined` (codex's own "default" option) and ACCOUNT_DEFAULT
+                            // highlight the same button -- see EditAgentModal's identical check.
+                            const active = (account ?? ACCOUNT_DEFAULT) === (p.id ?? ACCOUNT_DEFAULT);
                             return (
                               <button
                                 key={p.id ?? '__default__'}

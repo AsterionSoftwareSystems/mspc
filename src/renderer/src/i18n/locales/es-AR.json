@@ -2106,7 +2106,7 @@
     "descriptionPlaceholder": "para qué está este agente",
     "saveChanges": "guardar cambios",
     "modelCurrent": "{{model}} (actual)",
-    "confirmAccountChange": "Esto arranca una sesión nueva para {{name}}; su conversación actual no se puede retomar con la cuenta nueva.",
+    "confirmAccountChange": "Esto tiene efecto solo cuando se reinicia a {{name}}; su conversación actual no se puede retomar con la cuenta nueva.",
     "workspaceHint": "proyecto · carpeta · aislamiento (por ahora solo lectura)",
     "runsIn": "Corre en",
     "isolationOn": "sí: su propio worktree",

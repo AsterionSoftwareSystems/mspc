@@ -1,0 +1,130 @@
+'use strict';
+
+/**
+ * t-2116 — changing a Claude account does not take effect (it reverts to the old one on
+ * restart). Human report 2026-11-06: account 1 (default) at 5% weekly, cuenta-2 at 92%;
+ * only Oscar and Kelly were meant to be on cuenta-2, but switching an agent BACK to the
+ * default and restarting it by hand kept landing it right back on cuenta-2.
+ *
+ * Root cause (research/munder-difflin/t-2116-accounts-jim.md, P1): the Account picker's
+ * "Default (Account 1)" option saved `account: undefined` — the SAME falsy value a
+ * brand-new, never-touched agent has. `resolveClaudeAccount`'s `fallback()` cannot tell an
+ * EXPLICIT "give me the CLI's own login" apart from "this agent has never named an
+ * account at all", so it applied `cfg.defaultClaudeProfileId` (here: cuenta-2) to both —
+ * undoing the human's own restart, every single time.
+ *
+ * P2 (same report): even once the account resolves correctly to "no profile", the spawn
+ * only ever WROTE CLAUDE_CONFIG_DIR when a profile existed; with no profile it left the
+ * agent's env exactly as inherited from the launching process — which, on Windows, is a
+ * `setx CLAUDE_CONFIG_DIR …` the operator exported once and never looked at again.
+ *
+ * Fix: ACCOUNT_DEFAULT, an explicit sentinel the picker now saves instead of `undefined`
+ * (shared/claudeProfiles.ts), short-circuits `resolveClaudeAccount` before `fallback()` and
+ * marks the resolution `explicitDefault: true`; `claudeConfigDirOverride` reads that flag to
+ * decide whether the spawn should name CLAUDE_CONFIG_DIR explicitly (a profile, or an
+ * explicit default) or leave it alone entirely (nothing configured at all — the
+ * zero-change guarantee for an agent/config this feature was never involved with).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const acc = loadTs('src/shared/claudeProfiles.ts');
+
+const CUENTA2 = { id: 'cuenta-2', label: 'Cuenta 2', configDir: '/home/u/.claude-alt' };
+const DEFAULT_DIR = '/home/u/.claude';
+
+// -------------------------------------------------------------- P1: the sentinel (pure)
+
+test('ACCOUNT_DEFAULT never collides with a generated profile id', () => {
+  assert.equal(acc.ACCOUNT_DEFAULT, 'default');
+  // nextProfileIdentity only ever mints `cuenta-<n>`, starting at 2 — this is the
+  // invariant the sentinel's safety actually rests on.
+  assert.equal(acc.nextProfileIdentity([]).id, 'cuenta-2');
+  assert.notEqual(acc.nextProfileIdentity([]).id, acc.ACCOUNT_DEFAULT);
+});
+
+test('an explicit "Default" choice is NEVER overridden by defaultClaudeProfileId, even when one is configured', () => {
+  const cfg = { claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' };
+  const r = acc.resolveClaudeAccount(cfg, { account: acc.ACCOUNT_DEFAULT, command: 'claude' }, '/home/u/.claude-alt');
+  assert.equal(r.profile, undefined, 'no profile -- this is the whole point');
+  assert.equal(r.warning, undefined, 'an explicit choice is not a fallback and must not look like one');
+  assert.equal(r.explicitDefault, true);
+  assert.equal(r.command, 'claude');
+});
+
+test('an UNSET account (never touched, or a legacy agent) still gets the configured default -- unchanged', () => {
+  const cfg = { claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' };
+  const r = acc.resolveClaudeAccount(cfg, { account: undefined, command: 'claude' }, '/home/u/.claude-alt');
+  assert.equal(r.profile && r.profile.id, 'cuenta-2', 'this is the ONE case defaultClaudeProfileId should still reach');
+  assert.equal(r.explicitDefault, undefined);
+});
+
+test('a real profile id still wins over ACCOUNT_DEFAULT semantics entirely (unaffected branch)', () => {
+  const cfg = { claudeProfiles: [CUENTA2] };
+  const r = acc.resolveClaudeAccount(cfg, { account: 'cuenta-2', command: 'claude' }, '/home/u/.claude-alt');
+  assert.equal(r.profile.id, 'cuenta-2');
+  assert.equal(r.explicitDefault, undefined);
+});
+
+test('ACCOUNT_DEFAULT drops a contradictory claude-alt wrapper command instead of migrating it', () => {
+  const cfg = { claudeProfiles: [CUENTA2] };
+  const r = acc.resolveClaudeAccount(cfg, { account: acc.ACCOUNT_DEFAULT, command: 'claude-alt --model x' }, '/home/u/.claude-alt');
+  assert.equal(r.command, 'claude --model x', 'the wrapper is swapped for the plain binary');
+  assert.equal(r.profile, undefined);
+  assert.equal(r.migratedFromWrapper, undefined, 'nothing to persist as a migration target -- there is no profile');
+});
+
+test('accountChangeStartsNewSession: default -> ACCOUNT_DEFAULT is a no-op; a real account -> ACCOUNT_DEFAULT is a real change', () => {
+  const cfg = { claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' };
+  // Both resolve to the SAME dir (cuenta-2's), so no new session.
+  assert.equal(acc.accountChangeStartsNewSession(cfg, undefined, 'cuenta-2'), false);
+  // Explicit default resolves to NO dir -- moving off a real profile IS a session change.
+  assert.equal(acc.accountChangeStartsNewSession(cfg, 'cuenta-2', acc.ACCOUNT_DEFAULT), true);
+});
+
+// ----------------------------------------------------------- P2: claudeConfigDirOverride
+
+test('claudeConfigDirOverride: a profile always wins', () => {
+  assert.equal(acc.claudeConfigDirOverride({ profile: CUENTA2 }, DEFAULT_DIR), CUENTA2.configDir);
+});
+
+test('claudeConfigDirOverride: an explicit default names the dir OUT LOUD -- never left to inherit', () => {
+  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }, DEFAULT_DIR), DEFAULT_DIR);
+});
+
+test('claudeConfigDirOverride: nothing configured at all -- undefined, so the caller leaves the env untouched', () => {
+  assert.equal(acc.claudeConfigDirOverride({}, DEFAULT_DIR), undefined);
+});
+
+// --------------------------------------------------------- call sites (SOURCE TEXT)
+
+test('the Default picker option saves ACCOUNT_DEFAULT, not undefined, in both Add and Edit (regression: t-2116 P1)', () => {
+  const edit = read('src/renderer/src/components/EditAgentModal.tsx');
+  const add = read('src/renderer/src/components/AddAgentModal.tsx');
+  assert.match(edit, /\{ id: ACCOUNT_DEFAULT, label: t\('addAgent\.accountDefault'\) \}/);
+  assert.match(add, /\{ id: ACCOUNT_DEFAULT, label: tr\('addAgent\.accountDefault'\) \}/);
+  // The codex branch's own "default" option is untouched (a different namespace entirely).
+  assert.match(edit, /\{ id: undefined, label: codexAccountInfo\.default\?\.label/);
+  assert.match(add, /\{ id: undefined, label: codexAccountInfo\.default\?\.label/);
+});
+
+test('god keeps its registry account across the renderer rebuild and passes it at every spawn (regression: t-2116 b)', () => {
+  const src = read('src/renderer/src/hooks/useHive.ts');
+  assert.match(src, /const godAccount = reg\?\.agents\?\.\[GOD_ID\]\?\.account;/);
+  assert.match(src, /account: godAccount \?\? null,/, 'the spawn call');
+  assert.match(src, /account: godAccount,/, 'the rebuilt Agent object the UI (and every later restart) reads from');
+});
+
+test('every claude spawn asks claudeConfigDirOverride, and only writes the env when it answers (regression: t-2116 P2)', () => {
+  const src = read('src/main/index.ts');
+  assert.match(
+    src,
+    /const configDir = claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\);\s*\n\s*if \(configDir !== undefined\) opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: configDir \};/
+  );
+});

@@ -52,8 +52,10 @@ test('zero change: no profiles, no default, no account, plain command → nothin
   }
   assert.deepEqual(acc.resolveClaudeAccount({}, { command: 'claude --model claude-fable-5' }, LEGACY),
     { command: 'claude --model claude-fable-5' });
-  // And the spawn only writes the env when a profile resolved.
-  assert.match(read('src/main/index.ts'), /if \(claudeAccount\?\.profile\) opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeAccount\.profile\.configDir \};/);
+  // The spawn only writes the env when claudeConfigDirOverride (t-2116 P2) actually names a
+  // dir — a profile, or an EXPLICIT "default" choice; "nothing configured at all" still
+  // resolves to undefined and the env stays untouched, exactly as before this feature.
+  assert.match(read('src/main/index.ts'), /const configDir = claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\);\s*\n\s*if \(configDir !== undefined\) opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: configDir \};/);
 });
 
 test('an account sets CLAUDE_CONFIG_DIR, and it beats one inherited from the launcher', () => {

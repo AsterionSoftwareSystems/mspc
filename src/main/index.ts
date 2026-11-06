@@ -18,8 +18,8 @@ import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
-import { resolveClaudeAccount } from '../shared/claudeProfiles';
-import { configDirsFromListing, legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc, resolveResumeConfigDir } from './claudeProfiles';
+import { resolveClaudeAccount, claudeConfigDirOverride } from '../shared/claudeProfiles';
+import { configDirsFromListing, defaultClaudeDir, legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc, resolveResumeConfigDir } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
 import { spawn } from 'node:child_process';
@@ -4009,7 +4009,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
   // from the shell that launched the app (`buildPtyEnv`, ptyEnv.ts) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
-  if (claudeAccount?.profile) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeAccount.profile.configDir };
+  // t-2116 (P2): an EXPLICIT "default" choice must win too, not just a real profile — an
+  // unset env var here let an inherited CLAUDE_CONFIG_DIR silently override the "default
+  // login" the human explicitly picked, which is exactly what this comment already
+  // claimed could not happen. `undefined` (nothing configured at all) still leaves the
+  // env untouched, preserving the zero-change guarantee for an agent/config this feature
+  // was never involved with (claudeConfigDirOverride, shared/claudeProfiles.ts).
+  if (claudeAccount) {
+    const configDir = claudeConfigDirOverride(claudeAccount, defaultClaudeDir());
+    if (configDir !== undefined) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: configDir };
+  }
   // t-593: never start claude while its config file is a sandbox placeholder (it would stop at
   // "Configuration error" and our Enter picks Exit). READ ONLY. A claude that still meets the screen
   // never gets an automated Enter (the submit blocker, t-593 stage 2) and is started again by

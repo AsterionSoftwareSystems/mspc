@@ -2106,7 +2106,7 @@
     "descriptionPlaceholder": "what is this agent for",
     "saveChanges": "save changes",
     "modelCurrent": "{{model}} (current)",
-    "confirmAccountChange": "This starts a new session for {{name}}; its current conversation can't be resumed on the new account.",
+    "confirmAccountChange": "This takes effect only once {{name}} is restarted; its current conversation can't be resumed on the new account.",
     "workspaceHint": "project · folder · isolation (read-only for now)",
     "runsIn": "Runs in",
     "isolationOn": "on: its own worktree",

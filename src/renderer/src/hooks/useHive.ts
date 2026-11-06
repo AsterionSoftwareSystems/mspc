@@ -514,6 +514,12 @@ export function useHive(config: HarnessConfig | null): void {
       const godModel = config.godModel;
       const command = buildSpawnCommand(config, godModel, godProvider);
       const [exe, ...args] = tokenizeCommand(command.trim());
+      // t-2116 (b): the registry already holds the account god is actually running on
+      // (index.ts:3443-3446 records it there on every spawn) — read it back the same way
+      // godName is, so a respawn/restart agrees with it instead of silently resetting to
+      // the default. `null`, not omitted: spawnAgentCore's `opts.account === null` means
+      // explicitly the default (index.ts:3436), matching "the registry names none".
+      const godAccount = reg?.agents?.[GOD_ID]?.account;
       const res = await window.cth.spawnPty({
         id: GOD_PTY,
         cwd: config.harnessHome!,
@@ -528,6 +534,7 @@ export function useHive(config: HarnessConfig | null): void {
         // fresh session. Without this the most important context on the floor —
         // the orchestrator's — was lost on every restart.
         resume: true,
+        account: godAccount ?? null,
         hive: { id: GOD_ID, name: godName, provider: godProvider, cwd: config.harnessHome!, isGod: true, role: 'orchestrator (god)' }
       });
       if (cancelled) { godSpawning.current = false; return; }
@@ -549,6 +556,11 @@ export function useHive(config: HarnessConfig | null): void {
         command: command.trim(),
         provider: godProvider,
         model: godModel,
+        // t-2116 (b): without this, every later restart (CommandCenterPanel.tsx,
+        // useHive.ts's own queue-drain restart, RecoverAgentModal.tsx, …) reads
+        // `a.account` off THIS rebuilt entry and finds nothing, sending `null`
+        // (explicitly the default) regardless of what the registry has on file.
+        account: godAccount,
         isGod: true,
         recentTextTs: Date.now()
       };
