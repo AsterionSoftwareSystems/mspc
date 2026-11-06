@@ -52,10 +52,12 @@ test('zero change: no profiles, no default, no account, plain command → nothin
   }
   assert.deepEqual(acc.resolveClaudeAccount({}, { command: 'claude --model claude-fable-5' }, LEGACY),
     { command: 'claude --model claude-fable-5' });
-  // The spawn only writes the env when claudeConfigDirOverride (t-2116 P2) actually names a
-  // dir — a profile, or an EXPLICIT "default" choice; "nothing configured at all" still
-  // resolves to undefined and the env stays untouched, exactly as before this feature.
-  assert.match(read('src/main/index.ts'), /const configDir = claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\);\s*\n\s*if \(configDir !== undefined\) opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: configDir \};/);
+  // t-2116 (kev4 #1, hardened past P2): `resolveClaudeAccount` itself is unchanged for this
+  // case (asserted above — the command string stays plain), but the SPAWN no longer leaves
+  // CLAUDE_CONFIG_DIR untouched here: claudeConfigDirOverride always names a dir now (the
+  // CLI's own default, when nothing else applies), so an inherited one (a Windows `setx`, set
+  // once, long forgotten) can never silently win for an agent this feature never touched.
+  assert.match(read('src/main/index.ts'), /opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\) \};/);
 });
 
 test('an account sets CLAUDE_CONFIG_DIR, and it beats one inherited from the launcher', () => {

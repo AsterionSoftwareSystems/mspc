@@ -220,32 +220,29 @@ export function resolveClaudeAccount(
 }
 
 /**
- * t-2116 (P2): what CLAUDE_CONFIG_DIR a claude spawn should set, given its
- * `resolveClaudeAccount` result and the CLI's own default dir (`defaultClaudeDir()`,
- * main/claudeProfiles.ts) — or `undefined` to leave the env untouched.
+ * t-2116 (P2, hardened per kev4 #1): what CLAUDE_CONFIG_DIR EVERY claude spawn sets, given
+ * its `resolveClaudeAccount` result and the CLI's own default dir (`defaultClaudeDir()`,
+ * main/claudeProfiles.ts). ALWAYS a concrete dir — never `undefined` — so the caller always
+ * writes `opts.env.CLAUDE_CONFIG_DIR` and ptyEnv.ts's layer-3 "always wins" rule always has
+ * something to win with.
  *
- * - A resolution WITH a profile: that profile's dir (unchanged).
- * - An EXPLICIT "default" choice (`explicitDefault`, from the ACCOUNT_DEFAULT sentinel):
- *   the default dir, named OUT LOUD. Leaving the env var unset here lets whatever
- *   CLAUDE_CONFIG_DIR the spawning process happened to inherit win instead (a launcher env
- *   var is common on Windows: `setx CLAUDE_CONFIG_DIR …`, set once when a second account
- *   was first configured by hand, then still exported for every later launch) — silently
- *   overriding the "default login" the human explicitly picked.
- *   research/munder-difflin/t-2116-accounts-jim.md, P2.
- * - Anything else (no profiles, no default, no account ever named — this feature simply
- *   not in play for this agent/config): `undefined`, so the caller leaves the env exactly
- *   as it already is. This is the OTHER half of the zero-change guarantee
- *   `resolveClaudeAccount` documents: an operator's own unrelated exported
- *   CLAUDE_CONFIG_DIR (ptyEnv.ts's CLAUDE_CONFIG_KEEP keeps it on purpose) must not be
- *   clobbered for an agent this feature was never asked to touch.
+ * - A resolution WITH a profile: that profile's dir.
+ * - Anything else (an EXPLICIT "default" choice, OR no profiles/no default/no account ever
+ *   named at all): the default dir, named OUT LOUD. Earlier, "nothing configured" left the
+ *   env untouched, on the reasoning that an operator's own unrelated exported
+ *   CLAUDE_CONFIG_DIR (ptyEnv.ts's CLAUDE_CONFIG_KEEP keeps it on purpose, by design) should
+ *   not be clobbered for an agent this feature was never asked to touch. The human's own
+ *   2026-11-06 requirement overrides that: EVERY Claude spawn gets an explicit dir, never
+ *   inherited and never resolved by an implicit fallback — this is exactly how a Windows
+ *   `setx CLAUDE_CONFIG_DIR …` set once (when a second account was first configured by hand)
+ *   kept silently winning over an agent that was never touched by the accounts feature at
+ *   all. research/munder-difflin/t-2116-accounts-jim.md, P2; kev4 #1.
  */
 export function claudeConfigDirOverride(
   resolution: { profile?: Pick<ClaudeProfile, 'configDir'>; explicitDefault?: boolean },
   defaultDir: string
-): string | undefined {
-  if (resolution.profile) return resolution.profile.configDir;
-  if (resolution.explicitDefault) return defaultDir;
-  return undefined;
+): string {
+  return resolution.profile ? resolution.profile.configDir : defaultDir;
 }
 
 /** The account id a command implies — for seeding an Add/Edit form from a

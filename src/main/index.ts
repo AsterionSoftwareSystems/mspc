@@ -4009,15 +4009,15 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
   // from the shell that launched the app (`buildPtyEnv`, ptyEnv.ts) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
-  // t-2116 (P2): an EXPLICIT "default" choice must win too, not just a real profile — an
-  // unset env var here let an inherited CLAUDE_CONFIG_DIR silently override the "default
-  // login" the human explicitly picked, which is exactly what this comment already
-  // claimed could not happen. `undefined` (nothing configured at all) still leaves the
-  // env untouched, preserving the zero-change guarantee for an agent/config this feature
-  // was never involved with (claudeConfigDirOverride, shared/claudeProfiles.ts).
+  // t-2116 (P2, hardened per kev4 #1): EVERY Claude spawn gets an explicit CLAUDE_CONFIG_DIR
+  // now — a real profile's dir, or the CLI's own default dir for anything else (an EXPLICIT
+  // "default" choice, or no account ever named at all). `claudeAccount` is set whenever
+  // `claudeProvider` is true (never null for a Claude spawn), so this covers every one of
+  // them; claudeConfigDirOverride never returns undefined any more, closing the exact hole
+  // an unset env var here used to leave: an inherited CLAUDE_CONFIG_DIR (a Windows `setx`,
+  // set once, long forgotten) silently winning for an agent this feature never touched.
   if (claudeAccount) {
-    const configDir = claudeConfigDirOverride(claudeAccount, defaultClaudeDir());
-    if (configDir !== undefined) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: configDir };
+    opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeConfigDirOverride(claudeAccount, defaultClaudeDir()) };
   }
   // t-593: never start claude while its config file is a sandbox placeholder (it would stop at
   // "Configuration error" and our Enter picks Exit). READ ONLY. A claude that still meets the screen

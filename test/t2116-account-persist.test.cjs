@@ -20,10 +20,11 @@
  *
  * Fix: ACCOUNT_DEFAULT, an explicit sentinel the picker now saves instead of `undefined`
  * (shared/claudeProfiles.ts), short-circuits `resolveClaudeAccount` before `fallback()` and
- * marks the resolution `explicitDefault: true`; `claudeConfigDirOverride` reads that flag to
- * decide whether the spawn should name CLAUDE_CONFIG_DIR explicitly (a profile, or an
- * explicit default) or leave it alone entirely (nothing configured at all — the
- * zero-change guarantee for an agent/config this feature was never involved with).
+ * marks the resolution `explicitDefault: true`. `claudeConfigDirOverride` reads that flag —
+ * hardened further per kev4 #1 (2026-11-06): it ALWAYS names a dir now (a profile's, or the
+ * CLI's own default), never `undefined`, so EVERY Claude spawn gets an explicit
+ * CLAUDE_CONFIG_DIR and an inherited one can never silently win, even for an agent/config
+ * this feature was never otherwise involved with.
  */
 
 const test = require('node:test');
@@ -98,8 +99,8 @@ test('claudeConfigDirOverride: an explicit default names the dir OUT LOUD -- nev
   assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }, DEFAULT_DIR), DEFAULT_DIR);
 });
 
-test('claudeConfigDirOverride: nothing configured at all -- undefined, so the caller leaves the env untouched', () => {
-  assert.equal(acc.claudeConfigDirOverride({}, DEFAULT_DIR), undefined);
+test('claudeConfigDirOverride: nothing configured at all -- STILL the default dir, kev4 #1 (never left to inherit)', () => {
+  assert.equal(acc.claudeConfigDirOverride({}, DEFAULT_DIR), DEFAULT_DIR);
 });
 
 // --------------------------------------------------------- call sites (SOURCE TEXT)
@@ -121,10 +122,10 @@ test('god keeps its registry account across the renderer rebuild and passes it a
   assert.match(src, /account: godAccount,/, 'the rebuilt Agent object the UI (and every later restart) reads from');
 });
 
-test('every claude spawn asks claudeConfigDirOverride, and only writes the env when it answers (regression: t-2116 P2)', () => {
+test('every claude spawn writes CLAUDE_CONFIG_DIR unconditionally from claudeConfigDirOverride (kev4 #1, hardened past P2)', () => {
   const src = read('src/main/index.ts');
   assert.match(
     src,
-    /const configDir = claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\);\s*\n\s*if \(configDir !== undefined\) opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: configDir \};/
+    /opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount, defaultClaudeDir\(\)\) \};/
   );
 });
