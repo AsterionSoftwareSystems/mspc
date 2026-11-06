@@ -25,6 +25,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -326,4 +327,51 @@ test('t-2111 [source check]: t2045 requireShipped() compares the copy under test
   // It must come AFTER the shape checks: a missing stamp should fail as "not a vendored copy",
   // not as a pin mismatch against undefined.
   assert.ok(body.indexOf('assert.ok(SHIPPED.stamp') < body.indexOf('checkVendoredStamp'));
+});
+
+// ---- The wiring, EXECUTED. The gate's own measurement taught this: my coverage of
+// publish-build.sh was `src('tools/publish-build.sh')`, which reads the file and finds the line.
+// It cannot discover what the line DOES when the script runs — and what it did was refuse all
+// eight of t908's cases, because that harness has no vendored astral-scm. A wiring no test
+// executes is a comment, the same defect as a check that cannot go red. So: run the script. ----
+
+const PUBLISH_SH = path.join(ROOT, 'tools', 'publish-build.sh');
+
+const vendorDirWithStamp = (stamp) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2111-dest-'));
+  fs.writeFileSync(path.join(dir, 'VENDORED.json'), `${JSON.stringify(stamp, null, 2)}\n`);
+  return dir;
+};
+
+// MSPC_ALLOW_NO_ASTRAL is cleared on purpose in both cases: the hatch covers a MISSING vendor and
+// must never excuse a WRONG one, so leaving it set would hide the very thing being measured.
+const runPublish = (dest) => {
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), 't2111-dist-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 't2111-out-'));
+  const r = spawnSync('bash', [PUBLISH_SH], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, MSPC_ALLOW_NO_ASTRAL: '', MSPC_DIST_DIR: dist, MSPC_RELEASE_OUT: out, ASTRAL_VENDOR_DEST_DIR: dest }
+  });
+  return { r, out, text: `${r.stdout || ''}${r.stderr || ''}` };
+};
+
+test('t-2111 (Jim P2-1, EXECUTED): publish-build.sh REFUSES a build whose vendored astral-scm is not the pin, and stages NOTHING', () => {
+  const dest = vendorDirWithStamp({ astralSha: 'a'.repeat(40), dirty: false, releaseBuild: true });
+  const { r, out, text } = runPublish(dest);
+  assert.notEqual(r.status, 0, 'a release that does not match the pin must not publish');
+  assert.match(text, /does not match vendor\/astral-scm\.pin/);
+  // The point of Jim's P2-1 is WHERE the check runs. If it refused after staging, the shelf would
+  // already be dirty, so the empty destination is the assertion that carries the requirement.
+  assert.deepEqual(fs.readdirSync(out), [], 'nothing may be staged before the pin is accepted');
+});
+
+test('t-2111 (control, EXECUTED): with a stamp that MATCHES the pin the script gets past the pin check and fails on the artifacts instead', () => {
+  const dest = vendorDirWithStamp({ astralSha: PINNED, dirty: false, releaseBuild: true, pinned: PINNED });
+  const { r, text } = runPublish(dest);
+  assert.notEqual(r.status, 0, 'it still fails — the temp dist dir has no artifacts');
+  // Without this control the refusal test above would pass even if the script refused EVERY build
+  // for some unrelated reason. The message proves the pin check accepted and something later stopped it.
+  assert.doesNotMatch(text, /does not match vendor\/astral-scm\.pin/);
+  assert.match(text, /required release artifact is missing/);
 });

@@ -37,7 +37,13 @@ function publish({ dist, out }, extraEnv = {}) {
   return spawnSync('bash', [SCRIPT], {
     cwd: ROOT,
     encoding: 'utf8',
-    env: { ...process.env, MSPC_DIST_DIR: dist, MSPC_RELEASE_OUT: out, ...extraEnv },
+    // t-2111: publish-build.sh now refuses, before staging anything, a release whose vendored
+    // astral-scm is not the commit vendor/astral-scm.pin names (Jim's P2-1 — publishing to the
+    // hive shelf is the last point where a wrong astral-scm stops being recoverable). This
+    // harness stages SYNTHETIC artifacts and carries no ASTRAL backend at all, which is exactly
+    // the ABSENT case MSPC_ALLOW_NO_ASTRAL is for. It is a DEFAULT and sits before ...extraEnv, so
+    // any test can still drive the refusal — t2111-astral-pin.test.cjs does, in both directions.
+    env: { ...process.env, MSPC_ALLOW_NO_ASTRAL: '1', MSPC_DIST_DIR: dist, MSPC_RELEASE_OUT: out, ...extraEnv },
   });
 }
 
