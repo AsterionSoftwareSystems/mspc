@@ -64,7 +64,12 @@ useStore.getState = () => ({ ...state, agents });
 
 const STUBS = {
   '@/store/store': { useStore },
-  '@/components/ansiText': loadTs('src/renderer/src/components/ansiText.ts')
+  '@/components/ansiText': loadTs('src/renderer/src/components/ansiText.ts'),
+  // t-2113: usePtyParser now imports BLOCK_HINTS from here (pulled out so the background
+  // status poll can reuse the same classification without a mounted view). Real module, not
+  // a stub, same as ansiText above — it is pure (no React, no window) and this file's whole
+  // point is running the parser for real.
+  './ptyScreenStatus': loadTs('src/renderer/src/hooks/ptyScreenStatus.ts')
 };
 
 function loadHook(relativePath) {
