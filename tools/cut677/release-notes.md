@@ -1,5 +1,4 @@
-- **Claude accounts: god gets its own account picker, and "Default" sticks.**
-- **ASTRAL is the default version control, shipped inside the package.**
-- **Going back to 0.4.676: File → "Prepare ASTRAL stores for an older version…".**
-- **Deliveries no longer stuck behind an unsent nudge.**
-- **The board can no longer bloat or empty itself silently.**
+- **Claude accounts: god gets an account picker; "Default" sticks.**
+- **ASTRAL is the default version control.**
+- **Back to 0.4.676: File → Prepare ASTRAL stores first.**
+- **Unsent nudges no longer hold deliveries.**
