@@ -1121,7 +1121,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       </Select>
       {/* t-1048 (human request, account 1 at 97% weekly, no way to move god to account 2 from
           the UI): the SAME account picker EditAgentModal already gives every worker
-          (EditAgentModal.tsx:289-294's claude branch — same default-option shape, same
+          (EditAgentModal's `accountRow`, its Claude branch — same default-option shape, same
           shownAccountLabel, same source list), extended to god. Claude-only on purpose, same as
           EditAgentModal's own gate (god's spec: no Codex account picker here). */}
       {isClaudeProvider(engineProvider) && (

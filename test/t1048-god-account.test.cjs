@@ -4,7 +4,7 @@
  * t-1048 (human request, account 1 at 97% of its weekly cap, no way to move god to
  * account 2 from the UI): god's own engine row (CommandCenterPanel.tsx's renderGodEngine)
  * gains the SAME Claude account picker EditAgentModal already gives every worker
- * (EditAgentModal.tsx:289-294's claude-only branch — same default-option shape, same
+ * (EditAgentModal's `accountRow`, its claude-only branch — same default-option shape, same
  * shownAccountLabel, same source list) plus the SAME accountChangeStartsNewSession confirm.
  * No new backend: `restartWithModel`'s spawnPty call and the post-success `updateAgent` patch
  * already carried `account` for every agent including god; the only gap was a renderer control.

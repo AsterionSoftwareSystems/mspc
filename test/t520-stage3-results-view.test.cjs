@@ -97,6 +97,9 @@ const STUBS = {
   './BlockedBanner': { BlockedBanner: nothing }, // 4c32a3b (t-517a/b) imports it
   '@/store/store': { useStore, triggerHistoryVisible: () => false },
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
+  // t-1048: god's own engine row gained an account picker (this file's STUBS is separate from any PANEL_STUBS spread elsewhere -- see t520-stage1's note).
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false, ACCOUNT_DEFAULT: 'default' },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   '@shared/agentProvider': { isGodEligible: () => true },
   '@shared/imeGuard': { isComposingKey: () => false },
   '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },

@@ -89,7 +89,9 @@ const PANEL_STUBS = {
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
   '@shared/agentProvider': { isGodEligible: () => true },
   // t-1048: god's own engine row gained an account picker, same source list as EditAgentModal's.
-  '@shared/claudeProfiles': { accountChangeStartsNewSession: no },
+  // t-2116 F2: god's engine-row picker's default option is the explicit ACCOUNT_DEFAULT
+  // sentinel now, not undefined.
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: no, ACCOUNT_DEFAULT: 'default' },
   // t-814's fullscreenTerminalStubs.cjs stubs the SAME path for its own (unrelated)
   // shownAgentAccountLabel use; a harness that spreads both tables keeps whichever one of these
   // two entries is spread LAST, so this one carries both exports rather than silently dropping

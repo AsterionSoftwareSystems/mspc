@@ -102,6 +102,9 @@ const STUBS = {
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
   '@shared/agentProvider': { isGodEligible: () => true },
   '@shared/imeGuard': { isComposingKey: () => false },
+  // t-1048: god's own engine row gained an account picker.
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false, ACCOUNT_DEFAULT: 'default' },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },
   '@/design/skin': { useAppSkin: () => SKIN },
   '@/store/config': {

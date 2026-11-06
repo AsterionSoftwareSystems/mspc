@@ -113,6 +113,9 @@ const STUBS = {
   // exactly the behaviour the card is about.
   '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
+  // t-1048: god's own engine row gained an account picker.
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false, ACCOUNT_DEFAULT: 'default' },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   '@shared/agentProvider': { isGodEligible: () => true },
   '@shared/imeGuard': { isComposingKey: () => false },
   '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },

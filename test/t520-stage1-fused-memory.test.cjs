@@ -89,6 +89,12 @@ const STUBS = {
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
   '@shared/agentProvider': { isGodEligible: () => true },
   '@shared/imeGuard': { isComposingKey: () => false },
+  // t-1048: god's own engine row gained an account picker. NOTE: this file's own `STUBS`
+  // (module resolution) is a SEPARATE object from `STATE` above (mock store state) despite
+  // the shared comment above STATE's PANEL_STUBS spread — that spread does NOT wire module
+  // stubs for this harness; it has to be added here too.
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false, ACCOUNT_DEFAULT: 'default' },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },
   '@/design/skin': { useAppSkin: () => 'professional' },
   '@/store/config': {

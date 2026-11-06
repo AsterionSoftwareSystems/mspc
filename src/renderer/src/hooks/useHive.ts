@@ -515,10 +515,11 @@ export function useHive(config: HarnessConfig | null): void {
       const command = buildSpawnCommand(config, godModel, godProvider);
       const [exe, ...args] = tokenizeCommand(command.trim());
       // t-2116 (b): the registry already holds the account god is actually running on
-      // (index.ts:3443-3446 records it there on every spawn) — read it back the same way
-      // godName is, so a respawn/restart agrees with it instead of silently resetting to
-      // the default. `null`, not omitted: spawnAgentCore's `opts.account === null` means
-      // explicitly the default (index.ts:3436), matching "the registry names none".
+      // (spawnAgentCore writes it to `opts.hive.account` on every spawn) — read it back the
+      // same way godName is, so a respawn/restart agrees with it instead of silently
+      // resetting to the default. `null`, not omitted: spawnAgentCore's `requestedAccount`
+      // treats `opts.account === null` as explicitly the default, matching "the registry
+      // names none".
       const godAccount = reg?.agents?.[GOD_ID]?.account;
       const res = await window.cth.spawnPty({
         id: GOD_PTY,
