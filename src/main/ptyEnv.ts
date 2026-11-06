@@ -47,7 +47,8 @@ export function buildPtyEnv(
   parentEnv: NodeJS.ProcessEnv,
   userPath: string,
   agentEnv?: Record<string, string>,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  unset?: string[]
 ): Record<string, string> {
   // Layer 1 — inherit, minus the parent session's Claude identity. Only this
   // layer is stripped: a marker set deliberately via `agentEnv` below survives,
@@ -110,6 +111,25 @@ export function buildPtyEnv(
     const overriding = new Set(Object.keys(own).map((k) => k.toLowerCase()));
     for (const k of Object.keys(inherited)) {
       if (!(k in own) && overriding.has(k.toLowerCase())) delete inherited[k];
+    }
+  }
+  // t-2133 (Jim's correction — F1 reproduces on 2.1.319, AND an empty CLAUDE_CONFIG_DIR is
+  // NOT equivalent to unset: the CLI resolves its config dir, credentials file, transcripts
+  // and backups against the agent's CWD instead, which is the human's exact Windows "/login
+  // can't save credentials" and a live Linux bug (writes projects//backups/plugins into the
+  // repo cwd)). The explicit-default/no-profile Claude account needs CLAUDE_CONFIG_DIR
+  // GENUINELY ABSENT from the final env — not merely excluded from `own` above, which only
+  // stops THIS layer from setting it; CLAUDE_CONFIG_KEEP (above) deliberately lets an
+  // inherited one through for an operator who exported it on purpose, and that is exactly
+  // what must NOT survive here. `unset` names are deleted from `inherited` directly,
+  // case-insensitively on win32 (so an inherited `Claude_Config_Dir`, cased however an
+  // operator's old `setx` typed it, cannot survive either) — checked unconditionally, not
+  // gated on whether `own` happens to hold the same key, unlike the dedup immediately above.
+  if (unset?.length) {
+    const toDrop = platform === 'win32' ? new Set(unset.map((k) => k.toLowerCase())) : new Set(unset);
+    for (const k of Object.keys(inherited)) {
+      const match = platform === 'win32' ? toDrop.has(k.toLowerCase()) : toDrop.has(k);
+      if (match) delete inherited[k];
     }
   }
   return { ...inherited, ...own };

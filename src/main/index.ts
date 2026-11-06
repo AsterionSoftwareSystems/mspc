@@ -4148,21 +4148,24 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
   // from the shell that launched the app (`buildPtyEnv`, ptyEnv.ts) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
-  // t-2133 (P0, human report, Windows): a real profile's dir, or — for anything else (an
-  // EXPLICIT "default" choice, or no account ever named at all) — a platform-dependent
-  // answer, never a bare `''` (that was t-2116/kev4 #1's fix; it is what broke this: Windows
-  // `/login` completes in the browser but cannot save credentials when CLAUDE_CONFIG_DIR is
-  // the empty string — it does not resolve identically to unset there). win32/linux now get
-  // the CLI's own default dir explicitly; darwin gets the KEY OMITTED entirely (Keychain's
-  // service-name resolution depends on the var's presence, not just its value — see
-  // claudeConfigDirOverride's own doc comment for the full reasoning on both platforms).
+  // t-2133 (P0, human report Windows, then Jim's re-measurement — CORRECTED a second time,
+  // see claudeConfigDirOverride's own doc comment for the full history): a real profile's
+  // dir, on every platform; otherwise (an EXPLICIT "default" choice, or no account ever
+  // named at all) CLAUDE_CONFIG_DIR must be GENUINELY ABSENT from the child, on EVERY
+  // platform — never `''` (resolves the CLI's config dir against the spawn's cwd instead of
+  // $HOME/.claude — the actual Windows credentials bug) and never the default dir named out
+  // loud (moves `.claude.json` inside it, de-identifying real agents — F1, still true on
+  // 2.1.319). Deleting it from `opts.env` only stops THIS layer from setting it; an inherited
+  // value (a parent export, or a Windows `setx`) would otherwise still win, so `opts.unsetEnv`
+  // tells buildPtyEnv's `unset` parameter to strip it from the inherited layer too.
   // `claudeAccount` is set whenever `claudeProvider` is true (never null for a Claude spawn),
   // so this covers every one of them.
   if (claudeAccount) {
-    const configDirOverride = claudeConfigDirOverride(claudeAccount, process.platform, defaultClaudeDir());
+    const configDirOverride = claudeConfigDirOverride(claudeAccount);
     opts.env = { ...(opts.env ?? {}) };
     if (configDirOverride === undefined) {
       delete opts.env.CLAUDE_CONFIG_DIR;
+      opts.unsetEnv = [...(opts.unsetEnv ?? []), 'CLAUDE_CONFIG_DIR'];
     } else {
       opts.env.CLAUDE_CONFIG_DIR = configDirOverride;
     }

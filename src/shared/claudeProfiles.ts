@@ -220,46 +220,41 @@ export function resolveClaudeAccount(
 }
 
 /**
- * t-2116 (P2, corrected per Jim's F1 review) / t-2133 (P0, corrected again — human report,
- * Windows, 2026-11-06): what CLAUDE_CONFIG_DIR EVERY claude spawn sets, given its
- * `resolveClaudeAccount` result and the platform it is about to spawn on.
+ * t-2116 (P2, F1) / t-2133 (P0, both F1 and the original t-2116 fix corrected a second time —
+ * human report, Windows, 2026-11-06, then Jim's re-measurement against the real CLI): what
+ * CLAUDE_CONFIG_DIR EVERY claude spawn sets, given its `resolveClaudeAccount` result.
  *
- * - A resolution WITH a profile: that profile's dir, on every platform — unaffected by
- *   either correction below.
+ * - A resolution WITH a profile: that profile's dir. Unaffected by anything below, on every
+ *   platform.
  * - Anything else (an EXPLICIT "default" choice, OR no profiles/no default/no account ever
- *   named at all) is NOT one answer any more — it was, briefly (F1), and that is exactly
- *   what broke on Windows:
- *
- *   - win32 / linux: `defaultDir` (the CLI's own default, `homedir()/.claude` — the caller's
- *     `defaultClaudeDir()`). F1's empty-string correction assumed an empty
- *     CLAUDE_CONFIG_DIR resolves IDENTICALLY to the var being unset, for every purpose the
- *     CLI has. It does not: a human on Windows, on the explicit "Default" account, ran
- *     `/login`, completed it in the browser, and got "your credentials could not be saved to
- *     the credentials file" — the CLI's credentials-path resolution does not treat `''` the
- *     same as unset there. Naming the dir explicitly is the one value that both logs in
- *     correctly AND still wins over an inherited value (ptyEnv.ts's layer 3) — F1's own
- *     concern (naming the dir moves `.claude.json` inside it, de-identifying real agents) was
- *     measured on a non-Windows CLI build and is not reproduced here; it is Jim's to confirm
- *     stays closed for win32/linux agents with real history.
- *   - darwin: `undefined` — the caller does not SET the key at all (not `''`, not the
- *     default dir). Keychain's service-name resolution is sensitive to whether
- *     CLAUDE_CONFIG_DIR is PRESENT in the child env, not just to its value, so naming
- *     anything there (even the empty string) risks the wrong keychain entry; omitting the
- *     key is the one choice that cannot do that, at the cost of reopening the inherited-value
- *     case ptyEnv.ts's layer 3 exists to close — accepted for darwin specifically, which has
- *     no Windows-`setx`-shaped persistent-env failure mode.
- *
- * `platform` and `defaultDir` are parameters, not read from `process.platform`/`os.homedir()`
- * in here, so this file stays pure (no node builtins) and every branch is testable without a
- * real filesystem or a real OS.
+ *   named at all): `undefined` — on EVERY platform, no exceptions. Two prior answers were
+ *   tried here and both were wrong, for the same underlying reason (Jim, 2026-11-06, CLI
+ *   2.1.319, decoy HOME, cwd deliberately NOT $HOME):
+ *   - F1's answer, the EMPTY STRING, assumed `''` resolves identically to the var being
+ *     unset. It does not: with `CLAUDE_CONFIG_DIR=''`, the CLI reads `.claude.json` from
+ *     $HOME (so F1's narrower claim about THAT file held), but resolves its CONFIG DIR
+ *     (`projects/`, credentials, backups, plugins) against the spawn's CURRENT WORKING
+ *     DIRECTORY, not $HOME/.claude — exactly the human's Windows "/login can't save
+ *     credentials" (nothing under the agent's cwd is where the CLI's own later reads expect
+ *     it) and a live Linux bug besides (an agent writes `projects/`/`backups/`/`plugins/`
+ *     into its repo cwd, which can get committed, and `--resume` looks in the wrong `projects/`).
+ *   - t-2133's first correction, naming `defaultClaudeDir()` out loud on win32/linux, undid
+ *     that but reopened F1's ORIGINAL finding: the CLI keeps its real profile record
+ *     (`.claude.json`) as a SIBLING of that dir when the var is unset, and MOVES it INSIDE
+ *     the dir the instant the var names it explicitly — Jim confirmed this still reproduces
+ *     on 2.1.319, not merely on the older build F1 was measured against.
+ *   - The one answer with no failure mode on any platform is for the var to be GENUINELY
+ *     ABSENT from the child's env — not `''`, not the default dir named out loud, and
+ *     (critically, on every platform, not just darwin) not merely unwritten by THIS layer
+ *     either: an inherited CLAUDE_CONFIG_DIR (an operator's old Windows `setx`, or any
+ *     parent-process export) must be stripped too, or it silently wins instead. That
+ *     stripping is the caller's job (ptyEnv.ts's `unset` parameter, index.ts's call site
+ *     below) — this function only answers whether a DIR NAME should be set at all.
  */
 export function claudeConfigDirOverride(
-  resolution: { profile?: Pick<ClaudeProfile, 'configDir'>; explicitDefault?: boolean },
-  platform: NodeJS.Platform,
-  defaultDir: string
+  resolution: { profile?: Pick<ClaudeProfile, 'configDir'>; explicitDefault?: boolean }
 ): string | undefined {
-  if (resolution.profile) return resolution.profile.configDir;
-  return platform === 'darwin' ? undefined : defaultDir;
+  return resolution.profile ? resolution.profile.configDir : undefined;
 }
 
 /** The account id a command implies — for seeding an Add/Edit form from a

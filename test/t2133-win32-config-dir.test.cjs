@@ -5,22 +5,35 @@
  * account (Dwight) runs `/login`, completes it in the browser, then gets "Sign-in completed
  * in the browser, but your credentials could not be saved to the credentials file".
  *
- * Root cause: t-2116/kev4 #1's F1 correction made `claudeConfigDirOverride` answer the EMPTY
- * STRING for the explicit-default/no-profile case, on the assumption that an empty
- * CLAUDE_CONFIG_DIR resolves identically to the var being unset, for every purpose the CLI
- * has. On Windows it does not: the CLI's credentials-path resolution does not treat `''` the
- * same as unset, so the spawned agent's `/login` writes nowhere the CLI will later read from.
- * `~/.claude` exists, is writable, `.credentials.json` is fine — the env the agent was spawned
- * with is the only thing wrong.
+ * This bug was fixed TWICE. Both earlier answers were wrong for the same underlying reason,
+ * caught by Jim's re-measurement against the real CLI (2.1.319, decoy HOME, cwd deliberately
+ * NOT $HOME):
  *
- * Fix (src/shared/claudeProfiles.ts, src/main/index.ts): `claudeConfigDirOverride` now takes
- * the target platform and the caller's `defaultClaudeDir()`, and the no-profile/explicit-
- * default case is no longer one value:
- *   - win32, linux: the CLI's own default dir, named explicitly.
- *   - darwin: `undefined` -- the caller OMITS the key from the child env entirely (not '',
- *     not the default dir) -- Keychain's service-name resolution depends on the var's
- *     PRESENCE, not just its value.
- * An empty string must never reach the spawned env again, on any platform.
+ *   | CLAUDE_CONFIG_DIR | .claude.json               | config dir (projects/, backups/, plugins/) |
+ *   | unset             | $HOME/.claude.json         | $HOME/.claude/...                          |
+ *   | $HOME/.claude     | $HOME/.claude/.claude.json | $HOME/.claude/...                          |
+ *   | '' (empty)        | $HOME/.claude.json         | the CWD (!)                                |
+ *
+ *   - Round 1 (t-2116/kev4 #1's F1): the no-profile/explicit-default case answered the EMPTY
+ *     STRING, on the (wrong) assumption it resolves identically to unset. It does not: the
+ *     CLI's CONFIG DIR (where credentials, transcripts and backups actually live) resolves
+ *     against the spawn's CWD instead of $HOME/.claude -- the exact Windows "/login can't
+ *     save credentials" bug, and a live Linux bug besides (writes `projects/`/`backups/`/
+ *     `plugins/` into the agent's repo cwd).
+ *   - Round 2 (t-2133's first correction): named `defaultClaudeDir()` out loud on win32/linux
+ *     instead. That reopened F1's ORIGINAL finding -- the CLI moves `.claude.json` INSIDE the
+ *     named dir instead of reading the sibling file, de-identifying every real agent on the
+ *     default login. Jim confirmed this still reproduces on 2.1.319.
+ *   - Round 3 (this file): the only answer with no failure mode on any platform is for
+ *     CLAUDE_CONFIG_DIR to be GENUINELY ABSENT from the spawned env -- never '', never a
+ *     named dir, and (on every platform, not just darwin) stripped from whatever was
+ *     INHERITED too, or an operator export / Windows `setx` would still win.
+ *
+ * Fix: claudeConfigDirOverride(resolution) is back to a 1-arg pure function returning
+ * `string | undefined` (no platform parameter -- the answer no longer varies by platform).
+ * buildPtyEnv (ptyEnv.ts) gained an `unset` parameter that deletes named keys from the
+ * INHERITED layer too (case-insensitively on win32), and index.ts's call site uses it
+ * whenever claudeConfigDirOverride answers undefined.
  */
 
 const test = require('node:test');
@@ -32,106 +45,141 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const acc = loadTs('src/shared/claudeProfiles.ts');
-const mainAcc = loadTs('src/main/claudeProfiles.ts');
 const { buildPtyEnv } = loadTs('src/main/ptyEnv.ts');
 
-const DEFAULT_DIR = mainAcc.defaultClaudeDir();
+// --------------------------------------------------- RED on both prior (wrong) shapes
 
-// --------------------------------------------------- RED on the pre-fix shape (by hand)
-
-/** The exact pre-t-2133 behaviour, reproduced by hand -- not a reference implementation to
- *  drift against, a CONTROL proving these tests actually discriminate the bug from the fix
- *  (same technique as t-2121's D2-extension verification). */
-function oldClaudeConfigDirOverride(resolution) {
+/** Round 1's exact answer -- not a reference to drift against, a CONTROL proving these
+ *  tests actually discriminate the bug from the fix. */
+function round1EmptyString(resolution) {
   return resolution.profile ? resolution.profile.configDir : '';
 }
 
-test('CONTROL: the old (t-2116/F1) answer was the empty string on every platform -- this is the exact bug', () => {
+/** Round 2's exact answer (t-2133's own first, also-wrong correction). */
+function round2NamedDefaultDir(resolution, defaultDir) {
+  return resolution.profile ? resolution.profile.configDir : defaultDir;
+}
+
+test('CONTROL: round 1 (F1) answered the empty string -- the CLI then resolves its config dir against the spawn\'s cwd, not $HOME/.claude', () => {
   for (const resolution of [{ explicitDefault: true }, {}]) {
-    assert.equal(oldClaudeConfigDirOverride(resolution), '');
+    assert.equal(round1EmptyString(resolution), '');
   }
 });
 
-test('the fixed claudeConfigDirOverride disagrees with the old one on win32/linux (explicit default)', () => {
-  const resolution = { explicitDefault: true };
-  assert.notEqual(acc.claudeConfigDirOverride(resolution, 'win32', DEFAULT_DIR), oldClaudeConfigDirOverride(resolution));
-  assert.notEqual(acc.claudeConfigDirOverride(resolution, 'linux', DEFAULT_DIR), oldClaudeConfigDirOverride(resolution));
+test('CONTROL: round 2 (t-2133\'s own first correction) named defaultClaudeDir() out loud -- reopens F1\'s original de-identification finding', () => {
+  for (const resolution of [{ explicitDefault: true }, {}]) {
+    assert.equal(round2NamedDefaultDir(resolution, '/home/u/.claude'), '/home/u/.claude');
+  }
 });
 
-// --------------------------------------------------------------- the three platform answers
-
-test('win32: the explicit-default / no-profile case resolves to the CLI\'s own default dir, never \'\'', () => {
-  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }, 'win32', DEFAULT_DIR), DEFAULT_DIR);
-  assert.equal(acc.claudeConfigDirOverride({}, 'win32', DEFAULT_DIR), DEFAULT_DIR);
+test('the real claudeConfigDirOverride disagrees with BOTH prior answers for the no-profile case', () => {
+  for (const resolution of [{ explicitDefault: true }, {}]) {
+    const real = acc.claudeConfigDirOverride(resolution);
+    assert.notEqual(real, round1EmptyString(resolution));
+    assert.notEqual(real, round2NamedDefaultDir(resolution, '/home/u/.claude'));
+    assert.equal(real, undefined);
+  }
 });
 
-test('linux: same answer as win32 -- the CLI\'s own default dir, never \'\'', () => {
-  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }, 'linux', DEFAULT_DIR), DEFAULT_DIR);
-  assert.equal(acc.claudeConfigDirOverride({}, 'linux', DEFAULT_DIR), DEFAULT_DIR);
+// --------------------------------------------------------------- the final answer
+
+test('claudeConfigDirOverride: the explicit-default / no-profile case is undefined, on every platform, no platform parameter needed any more', () => {
+  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }), undefined);
+  assert.equal(acc.claudeConfigDirOverride({}), undefined);
 });
 
-test('darwin: the explicit-default / no-profile case is undefined -- the caller omits the key, never \'\' or the default dir', () => {
-  assert.equal(acc.claudeConfigDirOverride({ explicitDefault: true }, 'darwin', DEFAULT_DIR), undefined);
-  assert.equal(acc.claudeConfigDirOverride({}, 'darwin', DEFAULT_DIR), undefined);
-});
-
-test('a real profile wins on every platform, unaffected by any of this', () => {
+test('claudeConfigDirOverride: a real profile wins, unaffected by any of this', () => {
   const profile = { id: 'cuenta-2', label: 'Cuenta 2', configDir: '/home/u/.claude-alt' };
-  for (const platform of ['win32', 'linux', 'darwin']) {
-    assert.equal(acc.claudeConfigDirOverride({ profile }, platform, DEFAULT_DIR), profile.configDir);
-  }
+  assert.equal(acc.claudeConfigDirOverride({ profile }), profile.configDir);
 });
 
 // --------------------------------------------------- behavioral: the real spawn-env pipeline
 
 /** Mirrors index.ts's real call site exactly (pinned below), through the REAL buildPtyEnv. */
 function spawnEnvFor(platform, resolution, inheritedConfigDir) {
-  const configDirOverride = acc.claudeConfigDirOverride(resolution, platform, DEFAULT_DIR);
+  const configDirOverride = acc.claudeConfigDirOverride(resolution);
   const parentEnv = inheritedConfigDir !== undefined
     ? { CLAUDE_CONFIG_DIR: inheritedConfigDir, PATH: '/usr/bin' }
     : { PATH: '/usr/bin' };
   const agentEnv = configDirOverride === undefined ? {} : { CLAUDE_CONFIG_DIR: configDirOverride };
-  return buildPtyEnv(parentEnv, '/usr/bin', agentEnv, platform);
+  const unset = configDirOverride === undefined ? ['CLAUDE_CONFIG_DIR'] : undefined;
+  return buildPtyEnv(parentEnv, '/usr/bin', agentEnv, platform, unset);
 }
 
-test('behavioral: Windows, Dwight\'s exact scenario -- explicit Default account, no inherited var -- spawns with the real default dir', () => {
-  const env = spawnEnvFor('win32', { explicitDefault: true }, undefined);
-  assert.equal(env.CLAUDE_CONFIG_DIR, DEFAULT_DIR);
-  assert.notEqual(env.CLAUDE_CONFIG_DIR, '', 't-2133\'s exact regression must not reappear');
+for (const platform of ['win32', 'linux', 'darwin']) {
+  test(`behavioral (${platform}): Dwight's exact scenario -- explicit Default account, no inherited var -- the key is genuinely absent`, () => {
+    const env = spawnEnvFor(platform, { explicitDefault: true }, undefined);
+    assert.ok(!('CLAUDE_CONFIG_DIR' in env), 'the key must not exist in the final env object at all');
+  });
+
+  test(`behavioral (${platform}): Dwight's scenario WITH a lingering setx/export CLAUDE_CONFIG_DIR -- it must NOT survive either`, () => {
+    const env = spawnEnvFor(platform, { explicitDefault: true }, '/launcher/.claude-stale');
+    assert.ok(!('CLAUDE_CONFIG_DIR' in env), 'an inherited value must not win on ANY platform (t-2133 round 3 closes the darwin-only exception round 2 had accepted)');
+  });
+
+  test(`behavioral (${platform}): a real profile always wins, inherited value or not`, () => {
+    const profile = { id: 'cuenta-2', configDir: '/data/cuenta-2' };
+    assert.equal(spawnEnvFor(platform, { profile }, undefined).CLAUDE_CONFIG_DIR, profile.configDir);
+    assert.equal(spawnEnvFor(platform, { profile }, '/launcher/.claude-stale').CLAUDE_CONFIG_DIR, profile.configDir);
+  });
+}
+
+test('behavioral (win32): a differently-cased inherited setx (Claude_Config_Dir) must not survive either', () => {
+  const env = buildPtyEnv(
+    { Claude_Config_Dir: 'C:\\launcher\\.claude-stale', PATH: 'C:\\x' },
+    'C:\\bin',
+    {},
+    'win32',
+    ['CLAUDE_CONFIG_DIR']
+  );
+  assert.ok(!('Claude_Config_Dir' in env));
+  assert.ok(!('CLAUDE_CONFIG_DIR' in env));
 });
 
-test('behavioral: Windows, Dwight\'s scenario WITH a lingering setx CLAUDE_CONFIG_DIR -- the default dir still wins, never the empty string, never the stale inherited value', () => {
-  const env = spawnEnvFor('win32', { explicitDefault: true }, '/launcher/.claude-stale');
-  assert.equal(env.CLAUDE_CONFIG_DIR, DEFAULT_DIR);
-  assert.notEqual(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-stale');
-  assert.notEqual(env.CLAUDE_CONFIG_DIR, '');
-});
-
-test('behavioral: darwin, explicit Default account, NO inherited var -- the key is genuinely absent from the final env, not merely undefined-valued', () => {
-  const env = spawnEnvFor('darwin', { explicitDefault: true }, undefined);
-  assert.equal('CLAUDE_CONFIG_DIR' in env, false, 'the key must not exist in the final env object at all');
-});
-
-test('behavioral: darwin, explicit Default account, WITH an inherited var -- it survives (the accepted platform-specific tradeoff)', () => {
-  const env = spawnEnvFor('darwin', { explicitDefault: true }, '/launcher/.claude-other');
-  assert.equal(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-other');
+test('mutant check: a fix that keeps the inherited key (forgets to pass `unset`) must fail this suite', () => {
+  // Reproduces exactly what index.ts would do if it only deleted opts.env.CLAUDE_CONFIG_DIR
+  // (round 3's layer-3 half) without also populating opts.unsetEnv (the layer-1 half Jim
+  // flagged as missing from the first round-3 attempt).
+  const configDirOverride = acc.claudeConfigDirOverride({ explicitDefault: true });
+  assert.equal(configDirOverride, undefined);
+  const agentEnvOnly = {}; // key correctly excluded from agentEnv
+  const envWithoutUnset = buildPtyEnv(
+    { CLAUDE_CONFIG_DIR: '/launcher/.claude-stale', PATH: '/x' },
+    '/bin',
+    agentEnvOnly,
+    'linux'
+    // `unset` omitted on purpose -- this is the mutant-equivalent incomplete fix.
+  );
+  assert.equal(envWithoutUnset.CLAUDE_CONFIG_DIR, '/launcher/.claude-stale', 'without `unset`, CLAUDE_CONFIG_KEEP lets the inherited value through -- this is the exact bug an incomplete fix would reintroduce, proving the real call site\'s `unset` wiring (pinned below) is load-bearing, not cosmetic');
 });
 
 // ------------------------------------------------------------------- source-text pins
 
-test('the call site passes process.platform and defaultClaudeDir(), and omits the key rather than writing undefined', () => {
+test('the call site passes claudeConfigDirOverride(claudeAccount) with no extra args, and pushes onto opts.unsetEnv when absent', () => {
   const src = read('src/main/index.ts');
   assert.match(
     src,
-    /if \(claudeAccount\) \{\s*\n\s*const configDirOverride = claudeConfigDirOverride\(claudeAccount, process\.platform, defaultClaudeDir\(\)\);\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\) \};\s*\n\s*if \(configDirOverride === undefined\) \{\s*\n\s*delete opts\.env\.CLAUDE_CONFIG_DIR;\s*\n\s*\} else \{\s*\n\s*opts\.env\.CLAUDE_CONFIG_DIR = configDirOverride;\s*\n\s*\}\s*\n\s*\}/
+    /if \(claudeAccount\) \{\s*\n\s*const configDirOverride = claudeConfigDirOverride\(claudeAccount\);\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\) \};\s*\n\s*if \(configDirOverride === undefined\) \{\s*\n\s*delete opts\.env\.CLAUDE_CONFIG_DIR;\s*\n\s*opts\.unsetEnv = \[\.\.\.\(opts\.unsetEnv \?\? \[\]\), 'CLAUDE_CONFIG_DIR'\];\s*\n\s*\} else \{\s*\n\s*opts\.env\.CLAUDE_CONFIG_DIR = configDirOverride;\s*\n\s*\}\s*\n\s*\}/
   );
 });
 
-test('claudeConfigDirOverride\'s own signature takes platform and defaultDir, returning string | undefined', () => {
+test('claudeConfigDirOverride\'s own signature is back to one argument, returning string | undefined', () => {
   const src = read('src/shared/claudeProfiles.ts');
   assert.match(
     src,
-    /export function claudeConfigDirOverride\(\s*\n\s*resolution: \{ profile\?: Pick<ClaudeProfile, 'configDir'>; explicitDefault\?: boolean \},\s*\n\s*platform: NodeJS\.Platform,\s*\n\s*defaultDir: string\s*\n\s*\): string \| undefined \{/
+    /export function claudeConfigDirOverride\(\s*\n\s*resolution: \{ profile\?: Pick<ClaudeProfile, 'configDir'>; explicitDefault\?: boolean \}\s*\n\s*\): string \| undefined \{/
   );
-  assert.match(src, /return platform === 'darwin' \? undefined : defaultDir;/);
+  assert.match(src, /return resolution\.profile \? resolution\.profile\.configDir : undefined;/);
+});
+
+test('buildPtyEnv\'s signature carries the new `unset` parameter and strips it from `inherited`', () => {
+  const src = read('src/main/ptyEnv.ts');
+  assert.match(src, /unset\?: string\[\]/);
+  assert.match(src, /if \(unset\?\.length\)/);
+});
+
+test('pty.ts\'s SpawnOptions carries unsetEnv and threads it into buildPtyEnv', () => {
+  const src = read('src/main/pty.ts');
+  assert.match(src, /unsetEnv\?: string\[\];/);
+  assert.match(src, /buildPtyEnv\(\{ \.\.\.shellVars, \.\.\.process\.env \}, userPath, opts\.env, undefined, opts\.unsetEnv\)/);
 });

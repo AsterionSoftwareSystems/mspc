@@ -179,3 +179,81 @@ test('t-2121 (Jim\'s review, same class as D2, win32 only): the inherited Window
   assert.equal(viaAgentEnv.TERM, 'from-agent');
   assert.ok(!('Term' in viaAgentEnv));
 });
+
+// ------------------------------------------------- t-2133 (Jim's review): the `unset` param
+
+/**
+ * t-2133 (Jim, 2026-11-19 — F1 reproduces on 2.1.319, AND an empty CLAUDE_CONFIG_DIR is NOT
+ * equivalent to unset — the CLI resolves its config dir, credentials and transcripts against
+ * the spawn's CWD instead): the explicit-default/no-profile Claude account needs
+ * CLAUDE_CONFIG_DIR genuinely absent from the final env on every platform. Excluding it from
+ * `agentEnv` only stops THIS function's own layer-3 write; CLAUDE_CONFIG_KEEP (above)
+ * deliberately lets an inherited one through otherwise, so an operator export or a Windows
+ * `setx` would still win. `unset` is the caller's way to defeat that on purpose, for names it
+ * names explicitly -- it does not touch any other CLAUDE* marker's own strip/keep rules.
+ */
+
+test('t-2133 (a): unset drops an inherited name that CLAUDE_CONFIG_KEEP would otherwise let through', () => {
+  const env = buildPtyEnv(
+    { CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' },
+    '/bin',
+    undefined,
+    'linux',
+    ['CLAUDE_CONFIG_DIR']
+  );
+  assert.ok(!('CLAUDE_CONFIG_DIR' in env), 'the key must be genuinely absent, not merely falsy');
+});
+
+test('t-2133 (a, win32): unset drops a differently-cased inherited variant too (an old setx, cased however the operator typed it)', () => {
+  const env = buildPtyEnv(
+    { Claude_Config_Dir: 'C:\\launcher\\.claude-other', PATH: 'C:\\x' },
+    'C:\\bin',
+    undefined,
+    'win32',
+    ['CLAUDE_CONFIG_DIR']
+  );
+  assert.ok(!('Claude_Config_Dir' in env), 'win32: case-insensitive match must drop the differently-cased inherited key');
+  assert.ok(!('CLAUDE_CONFIG_DIR' in env));
+});
+
+test('t-2133 (a, CONTROL): on non-win32, unset only matches the EXACT name -- a different casing is a different variable and survives', () => {
+  const env = buildPtyEnv(
+    { Claude_Config_Dir: '/launcher/.claude-other', PATH: '/x' },
+    '/bin',
+    undefined,
+    'linux',
+    ['CLAUDE_CONFIG_DIR']
+  );
+  assert.equal(env.Claude_Config_Dir, '/launcher/.claude-other', 'linux: a different case is a DIFFERENT variable, never touched by this unset request');
+});
+
+test('t-2133 (b): unset + no matching agentEnv key -- the result has no CLAUDE_CONFIG_DIR at all, never \'\' and never a named default dir', () => {
+  const env = buildPtyEnv({ PATH: '/x' }, '/bin', undefined, 'linux', ['CLAUDE_CONFIG_DIR']);
+  assert.ok(!('CLAUDE_CONFIG_DIR' in env));
+  const envWithInherited = buildPtyEnv(
+    { CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' },
+    '/bin',
+    undefined,
+    'linux',
+    ['CLAUDE_CONFIG_DIR']
+  );
+  assert.notEqual(envWithInherited.CLAUDE_CONFIG_DIR, '');
+  assert.notEqual(envWithInherited.CLAUDE_CONFIG_DIR, '/home/u/.claude');
+  assert.ok(!('CLAUDE_CONFIG_DIR' in envWithInherited));
+});
+
+test('t-2133 (c, CONTROL reproducing the exact bug Jim found): without `unset`, the inherited key survives untouched -- proves (a)/(b) actually depend on the new parameter, not on some other existing rule', () => {
+  const env = buildPtyEnv({ CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' }, '/bin', undefined, 'linux');
+  assert.equal(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-other', 'CLAUDE_CONFIG_KEEP lets it through when nothing asks to unset it -- this is the mutant-equivalent baseline the tests above must disagree with');
+});
+
+test('unset never removes a name agentEnv explicitly sets -- own (layer 2/3) is unaffected by this parameter', () => {
+  const env = buildPtyEnv(
+    { CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' },
+    '/bin',
+    { CLAUDE_CONFIG_DIR: '/a/real/profile' },
+    'linux',
+    ['CLAUDE_CONFIG_DIR']
+  );
+  assert.equal(env.CLAUDE_CONFIG_DIR, '/a/real/profile', 'a profile spawn never asks to unset this, but if it somehow did, agentEnv must still win -- unset only ever touches `inherited`');
+});

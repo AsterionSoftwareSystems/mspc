@@ -106,6 +106,16 @@ export interface SpawnOptions {
   rows?: number;
   /** Extra environment for the child (merged over the resolved shell env). */
   env?: Record<string, string>;
+  /** t-2133 (Jim): names that must be GENUINELY ABSENT from the child's final env, not
+   *  merely excluded from `env` above — deleted from whatever this process inherited too
+   *  (case-insensitively on win32, so a differently-cased inherited variant cannot survive
+   *  either). `env` alone cannot express this: a name missing from `env` is just "don't
+   *  override it," and buildPtyEnv's own CLAUDE_CONFIG_KEEP deliberately lets an inherited
+   *  CLAUDE_CONFIG_DIR through for an operator who exported one on purpose. This is for the
+   *  one case that must defeat that on purpose (the explicit-default/no-profile Claude
+   *  account: the CLI's own credentials/config resolution must see NO CLAUDE_CONFIG_DIR at
+   *  all, not an inherited one and not any value this spawn could name instead). */
+  unsetEnv?: string[];
   /** When set, run this string as a VISIBLE shell script instead of resolving/
    *  spawning `command`. Used by the missing-CLI auto-install path: the script
    *  (a banner + an install command) streams to the same Terminal tab. Routed
@@ -772,7 +782,7 @@ export class PtyManager {
         // Inherited env minus the parent Claude session's identity markers,
         // then the app's defaults and locale, then per-agent values — see
         // ptyEnv.ts for why the strip exists and why it is prefix-based.
-        env: buildPtyEnv({ ...shellVars, ...process.env }, userPath, opts.env)
+        env: buildPtyEnv({ ...shellVars, ...process.env }, userPath, opts.env, undefined, opts.unsetEnv)
       };
       const proc = pty.spawn(file, spawnArgs, ptyOpts);
 
