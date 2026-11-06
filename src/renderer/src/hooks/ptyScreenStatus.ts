@@ -110,3 +110,37 @@ export function resyncBlockStatus(
   }
   return null;
 }
+
+export interface AgentTickInput {
+  id: string;
+  ptyId?: string;
+  status: string;
+  isGod?: boolean;
+}
+
+export interface TickDecision {
+  id: string;
+  decision: ScreenResyncDecision;
+}
+
+/** t-2113 (Kelly's review, KB5): the useHive.ts background poll's per-agent loop, pulled out
+ *  pure so WHICH agents get re-checked each tick -- not just resyncBlockStatus's own math --
+ *  is directly testable. The mutant Kelly found on the inline loop
+ *  (`if (!a.ptyId) continue;` -> `if (!a.ptyId || a.status !== 'idle') continue;`) changes
+ *  nothing resyncBlockStatus can see from the inside: it skips calling
+ *  classifyPtyScreen/resyncBlockStatus AT ALL for any agent not currently 'idle' -- exactly
+ *  the STALE 'waiting'/'blocked' agents the missed-direction fix exists to lift. 212 existing
+ *  tests (t591b, t532, every fleet.json test) stayed green under that mutant because none of
+ *  them drove this loop directly, only resyncBlockStatus's pure math in isolation; this does. */
+export function tick(
+  agents: AgentTickInput[],
+  peek: (ptyId: string) => string
+): TickDecision[] {
+  const out: TickDecision[] = [];
+  for (const a of agents) {
+    if (!a.ptyId) continue;
+    const decision = resyncBlockStatus(a.status, classifyPtyScreen(peek(a.ptyId), !!a.isGod));
+    if (decision) out.push({ id: a.id, decision });
+  }
+  return out;
+}

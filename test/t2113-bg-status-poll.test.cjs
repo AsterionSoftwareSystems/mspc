@@ -115,6 +115,75 @@ test('a hold since a real timestamp -- the field carries it verbatim', () => {
 
 // --------------------------------------------- the background poll effect's own dep array
 
+// ------------------------------------------------------------------- tick() (pure, renderer)
+
+test("KB5 (Kelly's review, the owner's bug): a STALE 'waiting' status with a now-idle screen IS re-checked and lifted", () => {
+  // The exact mutant that survived: `if (!a.ptyId || a.status !== 'idle') continue;` --
+  // skipping any agent not ALREADY idle would mean a 'waiting'/'blocked' agent, the one case
+  // this whole card is about, never gets re-checked at all.
+  const out = S.tick(
+    [{ id: 'a', ptyId: 'p1', status: 'waiting', isGod: false }],
+    () => '$ an ordinary settled shell prompt, nothing pending'
+  );
+  assert.deepEqual(out, [{ id: 'a', decision: { status: 'idle', clearBlockReason: true } }]);
+});
+
+test('KB5 CONTROL: the same mutant shape, applied directly -- proves the test above is not vacuous', () => {
+  // Reproduces the surviving mutant's effect by hand: skip any agent whose status isn't
+  // already 'idle'. Under that rule the stale 'waiting' agent above would NEVER be
+  // reclassified, which is exactly the bug.
+  const mutantTick = (agents, peek) => {
+    const out = [];
+    for (const a of agents) {
+      if (!a.ptyId || a.status !== 'idle') continue;
+      const decision = S.resyncBlockStatus(a.status, S.classifyPtyScreen(peek(a.ptyId), !!a.isGod));
+      if (decision) out.push({ id: a.id, decision });
+    }
+    return out;
+  };
+  assert.deepEqual(mutantTick([{ id: 'a', ptyId: 'p1', status: 'waiting', isGod: false }], () => 'idle screen'), []);
+});
+
+test('a MISSED prompt (status idle/working, screen now shows a real prompt) IS set', () => {
+  const out = S.tick(
+    [{ id: 'a', ptyId: 'p1', status: 'idle', isGod: true }],
+    () => 'Do you want to proceed?\n❯ 1. Yes'
+  );
+  assert.deepEqual(out, [{ id: 'a', decision: { status: 'blocked', clearBlockReason: false } }]);
+});
+
+test('an agent with no ptyId is skipped entirely (archived/never spawned)', () => {
+  assert.deepEqual(S.tick([{ id: 'a', status: 'waiting', isGod: false }], () => 'anything'), []);
+});
+
+test('no change when status already agrees -- tick() returns nothing for it, same as resyncBlockStatus', () => {
+  const out = S.tick(
+    [
+      { id: 'settled', ptyId: 'p1', status: 'idle', isGod: false },
+      { id: 'stale', ptyId: 'p2', status: 'waiting', isGod: false }
+    ],
+    (ptyId) => (ptyId === 'p1' ? 'nothing going on' : 'nothing going on')
+  );
+  // Only 'stale' (p2) should be lifted; 'settled' (p1) already agrees and produces no entry.
+  assert.deepEqual(out, [{ id: 'stale', decision: { status: 'idle', clearBlockReason: true } }]);
+});
+
+// ------------------------------------------- KB6 (Kelly's review): fleet.json wiring (source)
+
+test('KB6: writeFleetSnapshot actually spreads deliveryPendingField into the per-agent record, not just defines it', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const at = idx.indexOf('function writeFleetSnapshot(');
+  assert.ok(at >= 0, 'writeFleetSnapshot must still exist under this name');
+  const fn = idx.slice(at, idx.indexOf('\n}\n', at));
+  assert.match(
+    fn,
+    /\.\.\.deliveryPendingField\(workerWake\.unsubmittedSince\(id\)\),/,
+    'the field the t-2113 fix added (deliveryPending:<ts>) must actually reach the fleet.json row this function builds -- dropping it survived every existing test because the pure function itself (tested above) is a different artifact from its wiring here'
+  );
+});
+
 test('the background poll effect depends on tRef, not t itself (review fix) -- t in the deps would tear the interval down on every render that changes it', () => {
   const fs = require('node:fs');
   const path = require('node:path');

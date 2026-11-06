@@ -45,7 +45,7 @@ import {
   lastAutomationTyped
 } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
-import { classifyPtyScreen, resyncBlockStatus } from './ptyScreenStatus';
+import { tick } from './ptyScreenStatus';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 import { clearsDegraded, degradedFromPayload } from './degraded';
@@ -964,13 +964,12 @@ export function useHive(config: HarnessConfig | null): void {
     if (!config?.onboardingComplete) return;
     const iv = setInterval(() => {
       const { agents, updateAgent } = useStore.getState();
-      for (const a of agents) {
-        if (!a.ptyId) continue;
-        const screen = peekTerminalTail(a.ptyId, 40).join('\n');
-        const decision = resyncBlockStatus(a.status, classifyPtyScreen(screen, !!a.isGod));
-        if (!decision) continue;
+      // t-2113 (Kelly's review, KB5): the agent-selection loop is `tick()` (ptyScreenStatus.ts)
+      // now, not inlined here — pulled out pure so a mutant on WHICH agents get re-checked
+      // each pass (not just resyncBlockStatus's own math) is directly testable.
+      for (const { id, decision } of tick(agents, (ptyId) => peekTerminalTail(ptyId, 40).join('\n'))) {
         if (decision.status === 'blocked') {
-          updateAgent(a.id, {
+          updateAgent(id, {
             status: 'blocked',
             action: 'waiting on you',
             currentStation: 'mailbox',
@@ -984,12 +983,12 @@ export function useHive(config: HarnessConfig | null): void {
             }
           });
         } else if (decision.status === 'waiting') {
-          updateAgent(a.id, { status: 'waiting', action: 'waiting on god', currentStation: 'desk', blockReason: undefined });
+          updateAgent(id, { status: 'waiting', action: 'waiting on god', currentStation: 'desk', blockReason: undefined });
         } else {
           // decision.status === 'idle' only ever arrives with clearBlockReason: true
           // (resyncBlockStatus never returns 'idle' otherwise) — lift the banner along
           // with status, same as usePtyParser's own scheduleIdle transition.
-          updateAgent(a.id, { status: 'idle', action: 'idle', carrying: undefined, blockReason: undefined });
+          updateAgent(id, { status: 'idle', action: 'idle', carrying: undefined, blockReason: undefined });
         }
       }
     }, QUIESCE_POLL_MS);
