@@ -19,7 +19,8 @@
  * every CI runner building a real release do not have an ASTRAL checkout, and
  * MSPC already works with no astral-scm at all (mode:'git' unaffected; mode:'auto'
  * falls back; mode:'astral' throws the same actionable error it throws today).
- * Missing source directory -> log and exit 0, not a build failure.
+ * Missing source directory -> log and exit 0, not a build failure -- EXCEPT with MSPC_RELEASE_BUILD=1 (t-2124),
+ * where ASTRAL_SRC_DIR must be set and hold a checkout, or the step throws.
  *
  * V1 (Kelly's gate, review-t-2056-kelly.md): this vendored whatever the ASTRAL
  * checkout held — any branch, dirty or not — and recorded nothing. A gated MSPC
@@ -308,7 +309,19 @@ function copySource(srcDir, work) {
 }
 
 function main() {
+  // t-2124 (Jim K1, 0.4.677 cut): a release vendor with no ASTRAL source used to log "skipping" and exit 0, so the
+  // build went on and shipped the stub. In release mode the source must be named (ASTRAL_SRC_DIR: never the
+  // default ~/Escritorio/ASTRAL, somebody's working tree) and must be there; either missing is a hard failure.
+  if (RELEASE_BUILD && !process.env.ASTRAL_SRC_DIR) {
+    throw new Error(
+      'MSPC_RELEASE_BUILD=1 without ASTRAL_SRC_DIR: a release vendors ASTRAL from an explicitly named checkout at ' +
+      `the pin, never the default ${DEFAULT_SRC} — refusing, or the release would ship the astral-scm stub.`
+    );
+  }
   if (!fs.existsSync(path.join(SRC, 'package.json'))) {
+    if (RELEASE_BUILD) {
+      throw new Error(`MSPC_RELEASE_BUILD=1: no ASTRAL checkout at ASTRAL_SRC_DIR=${SRC} (no package.json) — refusing, or the release would ship the astral-scm stub.`);
+    }
     log(`no ASTRAL checkout at ${SRC} (set ASTRAL_SRC_DIR to override) — skipping; MSPC runs without the astral-scm backend, same as today.`);
     return;
   }

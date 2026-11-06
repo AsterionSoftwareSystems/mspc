@@ -534,3 +534,57 @@ test('t-2125: the DEFAULT destination being npm\'s link to the tracked stub: the
     fs.rmSync(src, { recursive: true, force: true });
   }
 });
+
+// ── t-2124: in release mode a missing ASTRAL source is a hard failure, never "skip and ship the stub" ──
+
+/** Runs the real script with exactly `env` on top of a scrubbed process.env (no inherited ASTRAL_* / release flag). */
+function runScrubbed(env) {
+  const base = { ...process.env };
+  for (const k of ['ASTRAL_SRC_DIR', 'ASTRAL_VENDOR_DEST_DIR', 'ASTRAL_VENDOR_ALLOW_OUTSIDE', 'MSPC_RELEASE_BUILD', 'ASTRAL_ALLOW_DIRTY']) delete base[k];
+  try {
+    return { code: 0, out: execFileSync(process.execPath, [SCRIPT], { env: { ...base, ...env }, encoding: 'utf8', stdio: 'pipe' }) };
+  } catch (e) {
+    return { code: e.status, out: String(e.stdout) + String(e.stderr) };
+  }
+}
+
+test('t-2124: MSPC_RELEASE_BUILD=1 with ASTRAL_SRC_DIR pointing at nothing -> throws, DEST untouched', () => {
+  const dest = makeDest();
+  try {
+    fs.writeFileSync(path.join(dest, 'VENDORED.json'), '{"mark":"previous"}');
+    const r = runScrubbed({ MSPC_RELEASE_BUILD: '1', ASTRAL_SRC_DIR: path.join(dest, 'no-such-astral'), ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
+    assert.notEqual(r.code, 0, 'a release vendor with no source fails the build');
+    assert.match(r.out, /MSPC_RELEASE_BUILD=1: no ASTRAL checkout/);
+    assert.doesNotMatch(r.out, /skipping/);
+    assert.equal(fs.readFileSync(path.join(dest, 'VENDORED.json'), 'utf8'), '{"mark":"previous"}');
+  } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+});
+
+test('t-2124: MSPC_RELEASE_BUILD=1 with no ASTRAL_SRC_DIR -> throws even when the default ~/Escritorio/ASTRAL exists', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't2124-home-')));
+  const src = makeFixtureAstral();
+  const dest = makeDest();
+  try {
+    fs.mkdirSync(path.join(home, 'Escritorio'));
+    fs.renameSync(src, path.join(home, 'Escritorio', 'ASTRAL')); // a clean, on-main checkout at the default path
+    const r = runScrubbed({ HOME: home, MSPC_RELEASE_BUILD: '1', ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /without ASTRAL_SRC_DIR/);
+    assert.deepEqual(fs.readdirSync(dest), [], 'nothing vendored from the default checkout');
+    // control: the same default checkout, release flag off -> vendors from it (the dev path is unchanged)
+    const ok = runScrubbed({ HOME: home, ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
+    assert.equal(ok.code, 0, ok.out);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dest, 'VENDORED.json'), 'utf8')).releaseBuild, false);
+  } finally {
+    for (const d of [home, src, dest]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('t-2124 control: outside release mode a missing source still logs and exits 0 (dev machines without ASTRAL)', () => {
+  const dest = makeDest();
+  try {
+    const r = runScrubbed({ ASTRAL_SRC_DIR: path.join(dest, 'no-such-astral'), ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
+    assert.equal(r.code, 0);
+    assert.match(r.out, /skipping/);
+  } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+});
