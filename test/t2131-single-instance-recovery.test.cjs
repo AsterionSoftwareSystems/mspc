@@ -107,3 +107,9 @@ test('t-2131 (Jim P3): the app\'s main whenReady returns at once in a start that
   assert.match(SRC, /app\.whenReady\(\)\.then\(\(\) => \{\n  if \(!gotInstanceLock\) return;/);
   assert.match(SRC, /import \{ freemem, homedir, hostname, totalmem, userInfo \} from 'node:os';/);
 });
+
+test('t-2131 (Kelly P3, K7/K15): a throwing PowerShell lookup or taskkill is caught — never an uncaught main-process exception before app.exit', () => {
+  const { lose } = losing();
+  assert.match(lose, /try \{ others = otherCopiesOfThisApp\(\); \} catch \{/, 'the CIM lookup is wrapped');
+  assert.match(lose, /for \(const pid of others\) \{\n\s*try \{\n\s*execFileSync\('taskkill'[^\n]*\n\s*\} catch \{/, 'each taskkill is wrapped');
+});

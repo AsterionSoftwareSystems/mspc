@@ -86,11 +86,19 @@ test('t-2131: win32 — external ASTRAL_NATIVE=1 / ASTRAL_WATCH=on are overridde
   assert.equal(r.env.ASTRAL_WATCH, 'off');
 });
 
-test('t-2131: astral-scm reads exactly these values as off (its own NATIVE_OFF set and the watch check)', () => {
-  const core = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'astral-scm', 'dist', 'core.js'), 'utf8');
+// Kelly P2: the vendored astral-scm is not in every checkout's node_modules (t2045/t2036's convention). An explicit
+// MSPC_TEST_ASTRAL_VENDORED_DIR always runs (a bad path FAILS); otherwise the natural copy, or a skip with the reason.
+const VENDORED_ENV = process.env.MSPC_TEST_ASTRAL_VENDORED_DIR;
+const ASTRAL_DIR = VENDORED_ENV ? path.resolve(VENDORED_ENV) : path.join(__dirname, '..', 'node_modules', 'astral-scm');
+const ASTRAL_SKIP = VENDORED_ENV || fs.existsSync(path.join(ASTRAL_DIR, 'dist', 'core.js'))
+  ? false
+  : `astral-scm is not installed here (${ASTRAL_DIR}); run \`npm run vendor:astral\` or set MSPC_TEST_ASTRAL_VENDORED_DIR`;
+
+test('t-2131: astral-scm reads exactly these values as off (its own NATIVE_OFF set and the watch check)', { skip: ASTRAL_SKIP }, () => {
+  const core = fs.readFileSync(path.join(ASTRAL_DIR, 'dist', 'core.js'), 'utf8');
   assert.match(core, /NATIVE_OFF = new Set\(\[[^\]]*'off'/);
   assert.match(core, /if \(nativeMode\(\) === 'off'\)\s*return \{ \.\.\.jsCore/);
-  const watch = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'astral-scm', 'dist', 'watch.js'), 'utf8');
+  const watch = fs.readFileSync(path.join(ASTRAL_DIR, 'dist', 'watch.js'), 'utf8');
   assert.match(watch, /process\.env\.ASTRAL_WATCH === 'off'/);
 });
 
