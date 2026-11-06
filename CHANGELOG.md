@@ -6,6 +6,44 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.678] — 2026-11-06
+
+**Español.** Una release de arreglos sobre 0.4.677; sigue la línea de 0.4.668 (0.4.670 y 0.4.671 quedaron
+congeladas). Cómo actualizar otra instalación, y cómo volver a una versión anterior si hace falta:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: el estado de un agente en segundo plano ya no se congela** hasta que volvés a su pestaña
+  (t-2113, Kevin).
+- **Windows: la terminal de un agente usa el `PATH` correcto.** El `Path` que Windows hereda ya no queda
+  duplicado, con otras mayúsculas, al lado del `PATH` que arma la app, así que el agente ya no puede correr
+  con el `PATH` viejo (t-2121).
+- **El freno de circuito ya no pausa a un agente que corre la suite de tests.** Correr la suite compartida, o
+  esperar su turno en la cola, ahora cuenta como progreso: el agente ya no recibe un aviso de «estás en loop»
+  a mitad de la suite (t-2126, Kevin).
+- **Cada release queda atada al ASTRAL que fija `main`.** `vendor/astral-scm.pin` registra qué commit de
+  ASTRAL se puede publicar, y el empaquetado se niega si lo que va adentro no es ese, o si es el stub
+  (t-2111, Oscar). El paso que vendoriza ASTRAL ya no escribe dentro del stub versionado (t-2125) y, en modo
+  release, falla si no se le da una fuente de ASTRAL (t-2124); el workflow de CI vendoriza ASTRAL en el pin
+  (t-2123); y el test del ASTRAL empaquetado mide la copia que se publica (t-2119).
+
+**English.** A fixes release on top of 0.4.677; still on the 0.4.668 line (0.4.670 and 0.4.671 are frozen).
+How to update another installation, and how to go back to an earlier version if you need to:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: a background agent's status no longer freezes** until you go back to its tab (t-2113,
+  Kevin).
+- **Windows: an agent's terminal gets the right `PATH`.** The `Path` Windows passes down no longer sits,
+  with different casing, next to the `PATH` the app builds, so an agent can no longer run on the stale
+  `PATH` (t-2121).
+- **The circuit breaker no longer pauses an agent that is running the test suite.** Running the shared
+  suite, or waiting for its turn in the queue, now counts as progress: the agent no longer gets a "you are
+  looping" warning halfway through the suite (t-2126, Kevin).
+- **Every release is tied to the ASTRAL that `main` pins.** `vendor/astral-scm.pin` records which ASTRAL
+  commit may ship, and packaging refuses when what goes inside is not that one, or is the stub (t-2111,
+  Oscar). The step that vendors ASTRAL no longer writes into the tracked stub (t-2125) and, in release
+  mode, fails when it is given no ASTRAL source (t-2124); the CI workflow vendors ASTRAL at the pin
+  (t-2123); and the packaged-ASTRAL test measures the copy that ships (t-2119).
+
 ## [0.4.677] — 2026-11-06
 
 **Español.** 0.4.676 con el arreglo de las cuentas de Claude, y **ASTRAL pasa a ser el control de versiones

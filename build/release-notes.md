@@ -1,4 +1,4 @@
-- **Claude accounts: god gets a picker; the default choice sticks.**
-- **ASTRAL is the default version control.**
-- **Back to 0.4.676: File → Prepare ASTRAL stores first.**
-- **Unsent nudges no longer hold deliveries.**
+- **Windows: background agents' status no longer freezes.**
+- **Windows: agent terminals get the right PATH.**
+- **The circuit breaker no longer pauses agents running tests.**
+- **Every release is tied to the ASTRAL that main pins.**
