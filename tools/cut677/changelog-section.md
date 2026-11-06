@@ -6,11 +6,12 @@ otra instalación, y cómo volver a 0.4.676 si hace falta: [`docs/UPDATING.md`](
 
 - **Cuentas de Claude.** god ahora tiene su propio selector de cuenta en su fila de motor (igual que
   cualquier worker), así que se lo puede pasar a otra cuenta desde la app cuando una llega a su tope
-  semanal. Elegir **«Predeterminada»** a propósito ya no se revierte en cada reinicio. Cada arranque de
-  Claude lleva su `CLAUDE_CONFIG_DIR` explícito y nunca hereda el del entorno, así que un agente ya no
-  puede quedar en la cuenta equivocada sin que se vea; cambiar la cuenta de un worker pide confirmación
-  y lo reinicia, y la app muestra si la cuenta que corre no es la elegida. En Windows las variables de
-  entorno se comparan sin distinguir mayúsculas (t-2116, Kevin).
+  semanal. Elegir **«Por defecto (Cuenta 1)»** a propósito ya no se revierte en cada reinicio. Cada
+  arranque de Claude lleva su `CLAUDE_CONFIG_DIR` explícito (vacío en la cuenta por defecto) y nunca
+  hereda el del entorno, así que un agente ya no puede quedar en la cuenta equivocada sin que se vea;
+  cambiar la cuenta de un worker pide confirmación y lo reinicia, y la app muestra si la cuenta que corre
+  no es la elegida. En Windows, una variable heredada con otras mayúsculas ya no pisa la de la cuenta
+  (t-2116, Kevin).
 - **ASTRAL es el control de versiones por defecto.** Los agentes aislados y los workers arrancan sobre
   ASTRAL en vez de git (el modo `git` sigue disponible y `auto` cae a git si ASTRAL no está). Cada store
   se abre una sola vez y se cierra bien; un chequeo al arrancar no puede tumbar el inicio de la app; el
@@ -43,12 +44,12 @@ still on the 0.4.668 line (0.4.670 and 0.4.671 are frozen). How to update anothe
 to go back to 0.4.676 if you need to: [`docs/UPDATING.md`](docs/UPDATING.md).
 
 - **Claude accounts.** god now has its own account picker in its engine row (like any worker), so it
-  can be moved to another account from the app when one hits its weekly cap. An explicit **"Default"**
-  choice no longer reverts on every restart. Every Claude start carries an explicit `CLAUDE_CONFIG_DIR`
-  and never inherits the environment's, so an agent can no longer sit on the wrong account unseen;
-  changing a worker's account asks first and restarts it, and the app shows when the running account
-  is not the chosen one. On Windows, environment variables are compared case-insensitively (t-2116,
-  Kevin).
+  can be moved to another account from the app when one hits its weekly cap. An explicit **"Default
+  (Account 1)"** choice no longer reverts on every restart. Every Claude start carries an explicit
+  `CLAUDE_CONFIG_DIR` (empty on the default account) and never inherits the environment's, so an agent can
+  no longer sit on the wrong account unseen; changing a worker's account asks first and restarts it, and
+  the app shows when the running account is not the chosen one. On Windows, an inherited variable with
+  different casing no longer overrides the account's (t-2116, Kevin).
 - **ASTRAL is the default version control.** Isolated agents and workers start on ASTRAL instead of git
   (`git` mode is still there, and `auto` falls back to git when ASTRAL is missing). Each store is opened
   once and closed properly; a startup check cannot take the app's start down; the ASTRAL banner follows

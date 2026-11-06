@@ -1,4 +1,4 @@
-- **Claude accounts: god gets an account picker; "Default" sticks.**
+- **Claude accounts: god gets a picker; the default choice sticks.**
 - **ASTRAL is the default version control.**
 - **Back to 0.4.676: File → Prepare ASTRAL stores first.**
 - **Unsent nudges no longer hold deliveries.**

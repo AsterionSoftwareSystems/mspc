@@ -42,9 +42,14 @@ MES, MEN = '<!-- UNRELEASED-ES -->', '<!-- UNRELEASED-EN -->'
 if MES in sec or MEN in sec:
     assert sec.count(MES) == 1 and sec.count(MEN) == 1, 'the section must carry each UNRELEASED marker exactly once'
     assert ubody.count('**Español.**') == 1 and ubody.count('**English.**') == 1, '[Unreleased] is not one Español + one English block'
+    assert ubody.index('**Español.**') < ubody.index('**English.**'), '[Unreleased] must have Español BEFORE English'
     ues, uen = ubody.split('\n**English.**', 1)
     def ubullets(part):
-        part = part.strip('\n'); k = part.index('\n\n'); return part[k + 2:].strip('\n')
+        # the lead is everything up to the first blank line; it must not hold a bullet (Jim N1: it would vanish)
+        part = part.strip('\n'); assert '\n\n' in part, '[Unreleased]: a lead line with no blank line after it'
+        k = part.index('\n\n'); lead = part[:k]
+        assert not any(l.startswith('- ') for l in lead.split('\n')), '[Unreleased]: a bullet right under the lead line would be dropped with it'
+        return part[k + 2:].strip('\n')
     sec = sec.replace(MES, ubullets(ues)).replace(MEN, ubullets('**English.**' + uen))
     print('cut: folded [Unreleased] into the new section')
 else:
@@ -53,7 +58,8 @@ DATE = os.environ.get('DATE', '')
 if '@@DATE@@' in sec:
     assert re.match(r'^\d{4}-\d{2}-\d{2}$', DATE), 'the section has @@DATE@@: set DATE=YYYY-MM-DD'
     sec = sec.replace('@@DATE@@', DATE)
-assert '@@' not in sec and '<!--' not in sec, 'the section still has a placeholder'
+# '<!--' is banned in a section from here on: the only HTML comments a kit may carry are the two markers above.
+assert '@@' not in sec and '<!--' not in sec, 'the section still has a placeholder (or an HTML comment, which sections may not carry)'
 # Items that may not make the release. DROP="t-AAAA t-BBBB" removes each bullet that cites one of those cards
 # (a bullet = a '- ' line plus its indented continuation lines), in BOTH languages.
 drop = set(os.environ.get('DROP', '').split())
