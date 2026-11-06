@@ -479,3 +479,58 @@ test('t-2104 (Jim P2-2): the ASTRAL checkout is never a destination, and no git 
     fs.rmSync(other, { recursive: true, force: true });
   }
 });
+
+// ── t-2125: npm's node_modules/astral-scm -> ../vendor/astral-scm-stub link is replaced, never written through ──
+
+/** A fake MSPC repo shaped like a real `npm ci` one: its own node_modules, where astral-scm is npm's
+ *  relative link to the tracked stub (`"astral-scm": "file:vendor/astral-scm-stub"`). */
+function makeFakeRepoWithStubLink(base) {
+  const root = makeFakeRepo(base, { sharedNodeModules: false });
+  const stub = path.join(root, 'vendor', 'astral-scm-stub');
+  fs.mkdirSync(stub, { recursive: true });
+  fs.writeFileSync(path.join(stub, 'package.json'), JSON.stringify({ name: 'astral-scm', version: '0.0.0-stub' }));
+  fs.writeFileSync(path.join(stub, 'index.js'), 'module.exports = { stub: true };\n');
+  fs.symlinkSync(path.join('..', 'vendor', 'astral-scm-stub'), path.join(root, 'node_modules', 'astral-scm'));
+  return { root, stub };
+}
+
+test('t-2125: checkDest judges a symlinked DEST as the link itself, not the tracked stub it points at', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't2125-dest-')));
+  try {
+    const { root } = makeFakeRepoWithStubLink(base);
+    const link = path.join(root, 'node_modules', 'astral-scm');
+    assert.equal(checkDest(root, link, { explicit: false, allowOutside: false }), link, 'the link, never vendor/astral-scm-stub');
+    checkDestContents(link); // a link is replaced, so what it points at is not inspected
+    // a link out of the repo is still the link (inside), and is replaced, not followed
+    const outside = path.join(base, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'notes.txt'), 'somebody\'s files\n');
+    const link2 = path.join(root, 'node_modules', 'other');
+    fs.symlinkSync(outside, link2);
+    assert.equal(checkDest(root, link2, { explicit: false, allowOutside: false }), link2);
+    checkDestContents(link2);
+    // a symlink ABOVE the DEST is still resolved (t-2104 unchanged)
+    fs.mkdirSync(path.join(base, 'b2'));
+    const shared = makeFakeRepo(path.join(base, 'b2'), { sharedNodeModules: true });
+    assert.throws(() => checkDest(shared, path.join(shared, 'node_modules', 'astral-scm'), { explicit: false, allowOutside: false }), /outside this repo/);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('t-2125: the DEFAULT destination being npm\'s link to the tracked stub: the link is replaced, the stub is untouched', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't2125-fake-')));
+  const src = makeFixtureAstral();
+  try {
+    const { root, stub } = makeFakeRepoWithStubLink(base);
+    const before = fs.readdirSync(stub).sort().map((n) => [n, fs.readFileSync(path.join(stub, n), 'utf8')]);
+    runFake(root, src);
+    const dest = path.join(root, 'node_modules', 'astral-scm');
+    assert.equal(fs.lstatSync(dest).isSymbolicLink(), false, 'node_modules/astral-scm is now a real directory');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dest, 'VENDORED.json'), 'utf8')).dirty, false, 'vendored there');
+    assert.ok(fs.existsSync(path.join(dest, 'dist', 'index.js')));
+    const after = fs.readdirSync(stub).sort().map((n) => [n, fs.readFileSync(path.join(stub, n), 'utf8')]);
+    assert.deepEqual(after, before, 'the tracked stub is byte for byte what it was: nothing removed, nothing written into it');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+});

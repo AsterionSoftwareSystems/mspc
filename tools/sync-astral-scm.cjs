@@ -71,6 +71,13 @@
  *    Oscar's TS2688) -- read only by convention, not enforced (Kelly N1): the
  *    build is the package's own `tsc`, which writes only `dist/` in the copy. Build and pack happen there; the checkout is only
  *    read, and the provenance recheck below still compares it before and after.
+ *
+ * t-2125 (found in the 0.4.677 cut): `"astral-scm": "file:vendor/astral-scm-stub"` makes npm install
+ * node_modules/astral-scm as a SYMLINK to the tracked stub. DEST was judged by its full real path, so the
+ * link was followed: the stub (inside the repo, so allowed) was rm -rf'd and ASTRAL extracted INTO it,
+ * dirtying the tracked tree. A DEST that is itself a symlink is now judged as the link (the real path of
+ * its parent, plus its own name) and is replaced: the link is unlinked, never followed, and what it points
+ * at is not read, removed or written. Symlinks above DEST are still resolved (t-2104).
  */
 
 const { execFileSync } = require('node:child_process');
@@ -216,6 +223,15 @@ function realpathish(p) {
   }
 }
 
+/** t-2125: true when `p` itself (not a parent) is a symbolic link. */
+function isSymlink(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /** True when `rel` (a path.relative result) climbs out: `..` itself or `../...`, never a name like `..foo`. */
 const climbs = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 
@@ -225,7 +241,8 @@ const climbs = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.
  *  the file system root or the home directory -- this step rm -rf's DEST (Jim P2). */
 function checkDest(root, dest, { explicit, allowOutside, src }) {
   const realRoot = realpathish(root);
-  const realDest = realpathish(dest);
+  // t-2125: a DEST that is itself a symlink is the link, not what it points at (it is replaced, never followed)
+  const realDest = isSymlink(dest) ? path.join(realpathish(path.dirname(path.resolve(dest))), path.basename(path.resolve(dest))) : realpathish(dest);
   if (src) {
     // Jim P2-2: the ASTRAL checkout is never a destination (ASTRAL_SRC_DIR and ASTRAL_VENDOR_DEST_DIR swapped would
     // rm -rf a developer's working tree), nor anything inside it or holding it
@@ -250,6 +267,7 @@ function checkDest(root, dest, { explicit, allowOutside, src }) {
 /** t-2104 (Jim P2): an existing, non-empty DEST is removed only when it is a previous vendoring (a package.json
  *  named astral-scm, or a VENDORED.json): never a directory this step did not make. */
 function checkDestContents(dest) {
+  if (isSymlink(dest)) return; // t-2125: only the link is removed; what it points at is never read or touched
   let names;
   try {
     names = fs.readdirSync(dest);
@@ -369,7 +387,9 @@ function main() {
       );
     }
 
-    fs.rmSync(dest, { recursive: true, force: true });
+    // t-2125: a symlinked DEST (npm's link to the tracked stub) is unlinked, never rm -rf'd through
+    if (isSymlink(dest)) fs.unlinkSync(dest);
+    else fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(dest, { recursive: true });
     // npm tarballs always wrap their content in a single top-level "package/" dir.
     execFileSync('tar', ['-xzf', tarballPath, '-C', dest, '--strip-components=1'], { stdio: 'inherit' });
@@ -408,5 +428,5 @@ function main() {
 if (require.main === module) {
   main();
 } else {
-  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, checkDestContents, copySource, main, readAstralPin, checkAstralPin, PIN_FILE };
+  module.exports = { astralGitState, astralIsAncestorOfMain, checkDest, checkDestContents, copySource, isSymlink, main, readAstralPin, checkAstralPin, PIN_FILE };
 }
