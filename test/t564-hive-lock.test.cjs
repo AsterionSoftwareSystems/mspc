@@ -890,6 +890,13 @@ test('CUTOVER RCA CONTROL: the same fixture from an ISOLATED identity is still r
 
 test('CUTOVER RCA pin: the single-instance lock that makes the non-isolated skip safe is still taken, and the app quits without it', () => {
   const idx = read('src/main/index.ts');
-  assert.match(idx, /const gotInstanceLock = app\.requestSingleInstanceLock\(\);\nif \(!gotInstanceLock\) \{\n\s+allowQuit = true;\n\s+app\.quit\(\);/);
+  // t-2131 (0.4.679): the losing start still never proceeds. Off Windows it app.quit()s exactly as before; on Windows it
+  // shows the dialog and every branch ends in app.exit(0); the app's own whenReady returns at once without the lock.
+  assert.match(idx, /const gotInstanceLock = app\.requestSingleInstanceLock\(\);\nif \(!gotInstanceLock\) \{\n\s+allowQuit = true;\n/);
+  const i = idx.indexOf('if (!gotInstanceLock) {');
+  const lose = idx.slice(i, idx.indexOf("app.on('second-instance'", i));
+  assert.match(lose, /if \(process\.platform === 'win32'\) \{[\s\S]*\} else \{\n\s+app\.quit\(\);\n\s+\}/, 'non-win32: app.quit()');
+  assert.equal((lose.match(/app\.exit\(0\);/g) || []).length, 2, 'win32: both dialog branches exit');
+  assert.match(idx, /app\.whenReady\(\)\.then\(\(\) => \{\n  if \(!gotInstanceLock\) return;/);
   assert.match(read('src/main/hive.ts'), /const legacy = opts\.isolated \? detectLegacyOwner\(opts\.legacyCfgDir, homeReal\) : null;/);
 });

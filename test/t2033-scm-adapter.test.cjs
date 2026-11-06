@@ -321,12 +321,19 @@ test("t-2033: select('auto', …) with astral genuinely not installed falls back
   assert.equal(backend.id, 'git');
   assert.equal(mode, 'auto');
   assert.match(fallback, /astral unavailable/);
-  assert.equal(events.length, 1);
+  // t-2131 (0.4.679): loadAstral now logs which ASTRAL it tried first (an 'astral-load' diagnostic), then select logs its
+  // own scm event. Exactly one of each.
+  const loads = events.filter((e) => e.event === 'astral-load');
+  assert.equal(loads.length, 1);
+  assert.equal(loads[0].module, 'astral-scm');
+  const scm = events.filter((e) => e.kind === 'scm');
+  assert.equal(scm.length, 1);
+  assert.equal(events.length, 2, 'nothing else is logged');
   assert.deepEqual(
-    { kind: events[0].kind, op: events[0].op, backend: events[0].backend, mode: events[0].mode, fallback: events[0].fallback, ok: events[0].ok },
+    { kind: scm[0].kind, op: scm[0].op, backend: scm[0].backend, mode: scm[0].mode, fallback: scm[0].fallback, ok: scm[0].ok },
     { kind: 'scm', op: 'select', backend: 'git', mode: 'auto', fallback: true, ok: true }
   );
-  assert.match(events[0].fallbackReason, /astral unavailable/);
+  assert.match(scm[0].fallbackReason, /astral unavailable/);
 }));
 
 test("t-2033: select('astral', …) with astral genuinely not installed is an ACTIONABLE error — never silently becomes git", () => withRepo(async (repo) => {
@@ -335,10 +342,13 @@ test("t-2033: select('astral', …) with astral genuinely not installed is an AC
     selectBackend('astral', repo, { log: (e) => events.push(e) }),
     (e) => e instanceof ScmError && e.code === 'unavailable' && /astral unavailable/.test(e.message) && /astral-scm/.test(e.message)
   );
-  assert.equal(events.length, 1);
-  assert.equal(events[0].ok, false);
-  assert.equal(events[0].backend, 'astral');
-  assert.equal(events[0].fallback, false, "'astral' mode never sets fallback — it either IS astral or it errors");
+  assert.equal(events.filter((e) => e.event === 'astral-load').length, 1, "t-2131: loadAstral's diagnostic, once");
+  const scm = events.filter((e) => e.kind === 'scm');
+  assert.equal(scm.length, 1);
+  assert.equal(events.length, 2, 'nothing else is logged');
+  assert.equal(scm[0].ok, false);
+  assert.equal(scm[0].backend, 'astral');
+  assert.equal(scm[0].fallback, false, "'astral' mode never sets fallback — it either IS astral or it errors");
 }));
 
 // ── select(): a REAL (fixture) astral module, to prove the happy path isn't just theoretical ──
