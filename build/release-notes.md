@@ -1,3 +1,3 @@
-- **Windows: /login saves again** on the "Default" Claude account.
-- **The default account never passes CLAUDE_CONFIG_DIR**, not even an inherited one.
-- **Everything else is 0.4.679.**
+- **Windows: ASTRAL's native core and file watcher are back** (fixed in ASTRAL 8f2dc66).
+- **ASTRAL_NATIVE=off / ASTRAL_WATCH=off** in the environment are still honoured.
+- **Everything else is 0.4.680.**

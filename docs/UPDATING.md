@@ -1,11 +1,13 @@
-# Actualizar Munder Difflin a 0.4.680 · Updating Munder Difflin to 0.4.680
+# Actualizar Munder Difflin a 0.4.681 · Updating Munder Difflin to 0.4.681
 
+> **0.4.681** es 0.4.680 con ASTRAL al día (8f2dc66): en Windows vuelven el núcleo nativo y el vigilante de archivos de ASTRAL, que 0.4.679 y 0.4.680 tenían apagados porque hacían caer la app; ASTRAL ya los corrigió. Si querés seguir sin ellos, `ASTRAL_NATIVE=off` / `ASTRAL_WATCH=off` en el entorno se siguen respetando. · **0.4.681** is 0.4.680 with ASTRAL brought up to date (8f2dc66): on Windows ASTRAL's native core and file watcher are back, after 0.4.679 and 0.4.680 had them off because they crashed the app; ASTRAL has fixed that. To stay without them, `ASTRAL_NATIVE=off` / `ASTRAL_WATCH=off` in the environment are still honoured.
+>
 > **0.4.680** es 0.4.679 con otro arreglo urgente para Windows (con la cuenta de Claude «Por defecto», `/login` no podía guardar el inicio de sesión; si la usaste en 0.4.677 a 0.4.679, revisá las carpetas de trabajo de tus agentes: puede haber carpetas sueltas `projects/`, `backups/`, `plugins/` o `sessions/` que son datos de Claude, no de tu proyecto), y 0.4.679 era 0.4.678 sin los módulos nativos de ASTRAL en Windows y con un aviso cuando otra copia ya está abierta; los pasos de abajo valen igual, leyendo 0.4.680 donde dice 0.4.678. · **0.4.680** is 0.4.679 with another urgent Windows fix (on the "Default" Claude account, `/login` could not save the sign-in; if you used it on 0.4.677 to 0.4.679, check your agents' working folders for stray `projects/`, `backups/`, `plugins/` or `sessions/` folders, which are Claude data, not your project's); 0.4.679 was 0.4.678 without ASTRAL's native modules on Windows and with a prompt when another copy is already open; the steps below apply as written, reading 0.4.680 for 0.4.678.
 
 > Este archivo se publica en el repositorio como `docs/UPDATING.md` y viaja con la release.
 > Español primero; English below.
 
-> **Versión:** esta release **sube el número a 0.4.680**, y otra vez hay **Linux y Windows**. Podés
+> **Versión:** esta release **sube el número a 0.4.681**, y otra vez hay **Linux y Windows**. Podés
 > verificar la actualización por el **número de versión** que muestra la app (0.4.678) y, además, por
 > el **nombre del archivo** y su **sha256**.
 > **Esta tanda trae tres artefactos**, los tres **sin firmar**: para Linux el **AppImage x86_64**
@@ -368,7 +370,7 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 
 # English
 
-> **Version:** this release **bumps the number to 0.4.680**, and again there is **Linux and
+> **Version:** this release **bumps the number to 0.4.681**, and again there is **Linux and
 > Windows**. Verify the update by the **version** the app shows (0.4.678) and also by the **file
 > name** and its **sha256**.
 > **This batch ships three artifacts**, all three **unsigned**: for Linux the **x86_64 AppImage**

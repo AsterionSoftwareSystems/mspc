@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.681] — 2026-11-06
+
+**Español.** 0.4.680 con ASTRAL al día. Cómo actualizar: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: vuelven el núcleo nativo y el vigilante de archivos de ASTRAL.** 0.4.679 y 0.4.680 los
+  apagaban en Windows porque hacían caer la app. ASTRAL 8f2dc66 los corrigió (ahora se enlazan al proceso
+  de la app y no a un `node.exe` del disco), así que Windows vuelve a usarlos como Linux. Quien prefiera
+  seguir sin ellos puede poner `ASTRAL_NATIVE=off` o `ASTRAL_WATCH=off` en el entorno: se siguen
+  respetando (t-2135).
+
+**English.** 0.4.680 with ASTRAL brought up to date. How to update: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: ASTRAL's native core and file watcher are back.** 0.4.679 and 0.4.680 turned them off on
+  Windows because they crashed the app. ASTRAL 8f2dc66 fixed them (they now bind to the app's own process,
+  not to a `node.exe` on disk), so Windows uses them again, as Linux does. To stay without them, set
+  `ASTRAL_NATIVE=off` or `ASTRAL_WATCH=off` in the environment: both are still honoured (t-2135).
+
 ## [0.4.680] — 2026-11-06
 
 **Español.** 0.4.679 con un arreglo urgente para Windows. Cómo actualizar:
