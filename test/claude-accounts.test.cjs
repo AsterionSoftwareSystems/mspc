@@ -52,28 +52,32 @@ test('zero change: no profiles, no default, no account, plain command → nothin
   }
   assert.deepEqual(acc.resolveClaudeAccount({}, { command: 'claude --model claude-fable-5' }, LEGACY),
     { command: 'claude --model claude-fable-5' });
-  // t-2116 (kev4 #1, CORRECTED per Jim's F1 review): `resolveClaudeAccount` itself is
+  // t-2116 (kev4 #1) / t-2133 (P0, Windows regression): `resolveClaudeAccount` itself is
   // unchanged for this case (asserted above — the command string stays plain), but the SPAWN
-  // no longer leaves CLAUDE_CONFIG_DIR untouched: claudeConfigDirOverride always answers a
-  // defined string now — the EMPTY STRING here (never defaultClaudeDir() itself: naming that
-  // dir moves the CLI's real profile record OUT of where it actually lives — see
-  // claudeConfigDirOverride's own doc comment) — so an inherited CLAUDE_CONFIG_DIR (a Windows
-  // `setx`, set once, long forgotten) can never silently win for an agent this feature never
-  // touched, while the CLI itself still reads its real, untouched default record.
-  // Kelly's KT2 (mutant review): the GUARD itself must be pinned too, not just the assignment
-  // inside it -- `if (claudeAccount) {` -> `if (claudeAccount && claudeAccount.profile) {`
-  // survived every behavioural test (it only ever SKIPS the write for a no-profile agent,
-  // leaving whatever CLAUDE_CONFIG_DIR was already there -- possibly inherited -- untouched),
-  // because nothing pinned the guard's own condition.
-  assert.match(read('src/main/index.ts'), /if \(claudeAccount\) \{\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount\) \};\s*\n\s*\}/);
+  // no longer leaves CLAUDE_CONFIG_DIR untouched: claudeConfigDirOverride always resolves a
+  // defined answer for win32/linux now (the CLI's own default dir — t-2133 killed the empty
+  // string, which did not resolve identically to unset for Windows credential-path
+  // resolution) and omits the key on darwin. Either way an inherited CLAUDE_CONFIG_DIR (a
+  // Windows `setx`, set once, long forgotten) can never silently win on win32/linux for an
+  // agent this feature never touched.
+  // Kelly's KT2 (mutant review, still true after t-2133): the GUARD itself must be pinned
+  // too, not just the assignment inside it -- `if (claudeAccount) {` -> `if (claudeAccount &&
+  // claudeAccount.profile) {` survived every behavioural test (it only ever SKIPS the write
+  // for a no-profile agent, leaving whatever CLAUDE_CONFIG_DIR was already there -- possibly
+  // inherited -- untouched), because nothing pinned the guard's own condition.
+  assert.match(
+    read('src/main/index.ts'),
+    /if \(claudeAccount\) \{\s*\n\s*const configDirOverride = claudeConfigDirOverride\(claudeAccount, process\.platform, defaultClaudeDir\(\)\);\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\) \};\s*\n\s*if \(configDirOverride === undefined\) \{\s*\n\s*delete opts\.env\.CLAUDE_CONFIG_DIR;\s*\n\s*\} else \{\s*\n\s*opts\.env\.CLAUDE_CONFIG_DIR = configDirOverride;\s*\n\s*\}\s*\n\s*\}/
+  );
 });
 
-test('kev4 #1: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR -- an inherited one cannot win (Windows setx)', () => {
+test('kev4 #1 / t-2133: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR on win32/linux -- an inherited one cannot win (Windows setx)', () => {
   // The exact shape of the human's Windows report: a `setx CLAUDE_CONFIG_DIR` set once (when a
   // second account was first configured by hand) lingers in every later launch's environment,
   // for an agent this feature was never otherwise involved with (no profiles, no default, no
   // account ever named -- resolveClaudeAccount's "zero change" case, asserted above).
   const resolved = acc.resolveClaudeAccount({}, { command: 'claude' }, LEGACY);
+  const defaultDir = mainAcc.defaultClaudeDir();
   // Kelly's review (KT3): a mutant can make claudeConfigDirOverride read process.env.
   // CLAUDE_CONFIG_DIR directly (it no longer takes an env PARAMETER, but nothing stops a
   // mutation from reaching the ambient global) and still pass in a CLEAN runner env, where
@@ -84,13 +88,14 @@ test('kev4 #1: an agent that NEVER named an account still gets CLAUDE_CONFIG_DIR
   process.env.CLAUDE_CONFIG_DIR = '/runner-inherited/.claude-should-never-be-read';
   let configDir;
   try {
-    configDir = acc.claudeConfigDirOverride(resolved);
+    configDir = acc.claudeConfigDirOverride(resolved, 'linux', defaultDir);
   } finally {
     if (prevEnv === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prevEnv;
   }
-  assert.equal(configDir, '', 'a defined, empty string -- never undefined, and never defaultClaudeDir() (Jim F1: that moves the real record OUT of where the CLI actually keeps it), and NEVER process.env regardless of what the test runner itself happens to have set');
+  assert.equal(configDir, defaultDir, 't-2133: the CLI\'s own default dir -- never \'\' (that is what broke Windows credential saving), never process.env regardless of what the test runner itself happens to have set');
+  assert.notEqual(configDir, '', 't-2133\'s exact regression: an empty string must never reach the env again');
   const env = buildPtyEnv({ CLAUDE_CONFIG_DIR: '/launcher/.claude-other', PATH: '/x' }, '/bin', { CLAUDE_CONFIG_DIR: configDir }, 'linux');
-  assert.equal(env.CLAUDE_CONFIG_DIR, '', 'layer 3 wins -- the inherited launcher dir cannot survive, even though the winning value is empty');
+  assert.equal(env.CLAUDE_CONFIG_DIR, defaultDir, 'layer 3 wins -- the inherited launcher dir cannot survive');
   assert.notEqual(env.CLAUDE_CONFIG_DIR, '/launcher/.claude-other');
 });
 

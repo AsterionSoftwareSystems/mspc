@@ -4148,18 +4148,24 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
   // from the shell that launched the app (`buildPtyEnv`, ptyEnv.ts) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
-  // t-2116 (P2, hardened per kev4 #1, CORRECTED per Jim's F1 review): EVERY Claude spawn gets
-  // an explicit CLAUDE_CONFIG_DIR now — a real profile's dir, or the EMPTY STRING for anything
-  // else (an EXPLICIT "default" choice, or no account ever named at all) — never
-  // `defaultClaudeDir()` itself: naming that dir OUT LOUD moves the CLI's profile record
-  // (.claude.json) inside it, which is NOT where the real default record lives (a measured
-  // fact, not a style choice — see claudeConfigDirOverride's own doc comment). An empty
-  // string resolves IDENTICALLY to unset for the CLI, while still winning in ptyEnv.ts's
-  // layer 3 over an inherited CLAUDE_CONFIG_DIR (a Windows `setx`, set once, long forgotten) —
+  // t-2133 (P0, human report, Windows): a real profile's dir, or — for anything else (an
+  // EXPLICIT "default" choice, or no account ever named at all) — a platform-dependent
+  // answer, never a bare `''` (that was t-2116/kev4 #1's fix; it is what broke this: Windows
+  // `/login` completes in the browser but cannot save credentials when CLAUDE_CONFIG_DIR is
+  // the empty string — it does not resolve identically to unset there). win32/linux now get
+  // the CLI's own default dir explicitly; darwin gets the KEY OMITTED entirely (Keychain's
+  // service-name resolution depends on the var's presence, not just its value — see
+  // claudeConfigDirOverride's own doc comment for the full reasoning on both platforms).
   // `claudeAccount` is set whenever `claudeProvider` is true (never null for a Claude spawn),
-  // so this covers every one of them; claudeConfigDirOverride never returns undefined.
+  // so this covers every one of them.
   if (claudeAccount) {
-    opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeConfigDirOverride(claudeAccount) };
+    const configDirOverride = claudeConfigDirOverride(claudeAccount, process.platform, defaultClaudeDir());
+    opts.env = { ...(opts.env ?? {}) };
+    if (configDirOverride === undefined) {
+      delete opts.env.CLAUDE_CONFIG_DIR;
+    } else {
+      opts.env.CLAUDE_CONFIG_DIR = configDirOverride;
+    }
   }
   // t-593: never start claude while its config file is a sandbox placeholder (it would stop at
   // "Configuration error" and our Enter picks Exit). READ ONLY. A claude that still meets the screen

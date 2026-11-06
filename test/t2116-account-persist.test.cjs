@@ -108,22 +108,38 @@ test('accountChangeStartsNewSession: default -> ACCOUNT_DEFAULT is a no-op; a re
 
 // ----------------------------------------------------------- P2: claudeConfigDirOverride
 
-test('claudeConfigDirOverride: a profile always wins', () => {
-  assert.equal(acc.claudeConfigDirOverride({ profile: CUENTA2 }), CUENTA2.configDir);
+test('claudeConfigDirOverride: a profile always wins, on every platform', () => {
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    assert.equal(acc.claudeConfigDirOverride({ profile: CUENTA2 }, platform, DEFAULT_DIR), CUENTA2.configDir);
+  }
 });
 
-test('claudeConfigDirOverride: an explicit default is the EMPTY STRING, never defaultClaudeDir() (Jim F1 correction)', () => {
-  // Naming the CLI's own default dir OUT LOUD moves its real profile record (.claude.json)
-  // INSIDE that dir, which is NOT where the real record lives when the var is unset --
-  // Jim measured this against the real CLI (review-t2116-jim.md, F1). An empty string
-  // resolves IDENTICALLY to unset for the CLI, while still winning in ptyEnv.ts's layer 3
-  // over an inherited value (kev4 #1) -- never left to inherit, and never pointed at the
-  // wrong place either.
-  assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({ explicitDefault: true })), '');
+// t-2133 (P0, human report, Windows): F1's "the empty string" answer is gone -- an empty
+// CLAUDE_CONFIG_DIR does not resolve identically to unset for the CLI's own credentials-path
+// resolution on Windows, so the explicit-default/no-account case is platform-dependent now.
+test('claudeConfigDirOverride: an explicit default on win32/linux is the CLI\'s own default dir, never \'\' (t-2133 correction)', () => {
+  for (const platform of ['win32', 'linux']) {
+    assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({ explicitDefault: true }, platform, DEFAULT_DIR)), DEFAULT_DIR);
+  }
 });
 
-test('claudeConfigDirOverride: nothing configured at all -- STILL the empty string, kev4 #1 (never left to inherit)', () => {
-  assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({})), '');
+test('claudeConfigDirOverride: nothing configured at all, on win32/linux, is STILL the default dir (kev4 #1\'s "never left to inherit" survives t-2133)', () => {
+  for (const platform of ['win32', 'linux']) {
+    assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({}, platform, DEFAULT_DIR)), DEFAULT_DIR);
+  }
+});
+
+test('claudeConfigDirOverride: an explicit default OR nothing configured, on darwin, is undefined -- the key is omitted, never \'\' or the default dir', () => {
+  assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({ explicitDefault: true }, 'darwin', DEFAULT_DIR)), undefined);
+  assert.equal(withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride({}, 'darwin', DEFAULT_DIR)), undefined);
+});
+
+test('claudeConfigDirOverride: never the literal empty string, on ANY platform, for ANY no-profile resolution (t-2133\'s exact regression)', () => {
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    for (const resolution of [{ explicitDefault: true }, {}]) {
+      assert.notEqual(acc.claudeConfigDirOverride(resolution, platform, DEFAULT_DIR), '');
+    }
+  }
 });
 
 // --------------------------------------------------------- call sites (SOURCE TEXT)
@@ -145,14 +161,15 @@ test('god keeps its registry account across the renderer rebuild and passes it a
   assert.match(src, /account: godAccount,/, 'the rebuilt Agent object the UI (and every later restart) reads from');
 });
 
-test('every claude spawn writes CLAUDE_CONFIG_DIR unconditionally from claudeConfigDirOverride (kev4 #1, hardened past P2)', () => {
+test('every claude spawn resolves CLAUDE_CONFIG_DIR from claudeConfigDirOverride, platform included (t-2133, past kev4 #1/P2)', () => {
   const src = read('src/main/index.ts');
-  // Kelly's KT2 (mutant review): the guard is pinned too (`if (claudeAccount) {`), not just
-  // the assignment -- `&& claudeAccount.profile` surviving would skip the write for a
-  // no-profile agent, leaving an inherited CLAUDE_CONFIG_DIR untouched.
+  // Kelly's KT2 (mutant review, still true after t-2133): the guard is pinned too (`if
+  // (claudeAccount) {`), not just the assignment -- `&& claudeAccount.profile` surviving
+  // would skip the write for a no-profile agent, leaving an inherited CLAUDE_CONFIG_DIR
+  // untouched.
   assert.match(
     src,
-    /if \(claudeAccount\) \{\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\), CLAUDE_CONFIG_DIR: claudeConfigDirOverride\(claudeAccount\) \};\s*\n\s*\}/
+    /if \(claudeAccount\) \{\s*\n\s*const configDirOverride = claudeConfigDirOverride\(claudeAccount, process\.platform, defaultClaudeDir\(\)\);\s*\n\s*opts\.env = \{ \.\.\.\(opts\.env \?\? \{\}\) \};\s*\n\s*if \(configDirOverride === undefined\) \{\s*\n\s*delete opts\.env\.CLAUDE_CONFIG_DIR;\s*\n\s*\} else \{\s*\n\s*opts\.env\.CLAUDE_CONFIG_DIR = configDirOverride;\s*\n\s*\}\s*\n\s*\}/
   );
 });
 
@@ -166,44 +183,67 @@ test('every claude spawn writes CLAUDE_CONFIG_DIR unconditionally from claudeCon
  *  (no Xvfb / headless Electron segfaults on this floor, per Kelly) and what kills Kelly's
  *  KT2/KT3 mutants (review, conv-37189d) under every one of these scenarios at once, not just
  *  the one env each existing test happened to construct by hand. */
-function spawnEnv(cfg, requestedAccount, inheritedConfigDir) {
+function spawnEnv(cfg, requestedAccount, inheritedConfigDir, platform = 'linux') {
   const resolved = acc.resolveClaudeAccount(cfg, { account: requestedAccount, command: 'claude' }, '/home/u/.claude-alt');
   // Kelly's review (KT3): `inheritedConfigDir` below only feeds buildPtyEnv's own `parentEnv`
   // argument -- it does NOT touch the ambient process.env global a mutant could make
   // claudeConfigDirOverride read directly, so this call is poisoned too.
-  const configDir = withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride(resolved));
+  const configDir = withPoisonedConfigDirEnv(() => acc.claudeConfigDirOverride(resolved, platform, DEFAULT_DIR));
   const parentEnv = inheritedConfigDir !== undefined
     ? { CLAUDE_CONFIG_DIR: inheritedConfigDir, PATH: '/usr/bin' }
     : { PATH: '/usr/bin' };
-  return buildPtyEnv(parentEnv, '/usr/bin', { CLAUDE_CONFIG_DIR: configDir }, 'linux');
+  // t-2133: mirror index.ts's real call site exactly -- the key is OMITTED from agentEnv
+  // when configDir is undefined (darwin), never set to the literal value `undefined` (which
+  // buildPtyEnv's own spread would then use to stomp on whatever `inherited` had).
+  const agentEnv = configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir };
+  return buildPtyEnv(parentEnv, '/usr/bin', agentEnv, platform);
 }
 
-test('kev9: the composed spawn-env pipeline, behaviorally, across every scenario', () => {
+test('kev9: the composed spawn-env pipeline, behaviorally, across every scenario and platform (t-2133 revision)', () => {
   // No profiles configured at all, no account requested — the untouched-agent case (also
   // god's own case at app start, before any UI choice is ever made: resolveClaudeAccount
   // takes no isGod parameter, so this pure pipeline treats god identically to any other
   // claudeProvider agent. God's UI-SEEDING specifics — the picker's default option, the
   // mount-effect seed — are covered separately in t1048-god-account.test.cjs; this test is
   // about the env a spawn actually produces, not which UI control asked for it).
-  assert.equal(spawnEnv({}, undefined, undefined).CLAUDE_CONFIG_DIR, '');
-  // Same, but the launcher happens to have an inherited CLAUDE_CONFIG_DIR — the Windows
-  // `setx` case (kev4 #1) — it must NOT survive.
-  assert.equal(spawnEnv({}, undefined, '/launcher/.claude-other').CLAUDE_CONFIG_DIR, '');
-  // An EXPLICIT "default" choice (ACCOUNT_DEFAULT) — kev3/(e)'s exact repro — must land on
-  // the empty string too, NEVER on defaultClaudeProfileId, even when one is configured for
-  // the human's exact scenario (account 1 default, cuenta-2 near-exhausted).
+  //
+  // t-2133: win32/linux land on the CLI's own default dir now, not ''; darwin omits the key,
+  // so an inherited value (when present) survives there — the one platform-specific exception
+  // to "an inherited CLAUDE_CONFIG_DIR can never silently win" that t-2133 deliberately opens.
+  for (const platform of ['win32', 'linux']) {
+    assert.equal(spawnEnv({}, undefined, undefined, platform).CLAUDE_CONFIG_DIR, DEFAULT_DIR);
+    // Same, but the launcher happens to have an inherited CLAUDE_CONFIG_DIR — the Windows
+    // `setx` case (kev4 #1) — it must NOT survive on these platforms.
+    assert.equal(spawnEnv({}, undefined, '/launcher/.claude-other', platform).CLAUDE_CONFIG_DIR, DEFAULT_DIR);
+    // An EXPLICIT "default" choice (ACCOUNT_DEFAULT) — kev3/(e)'s exact repro — must land on
+    // the default dir too, NEVER on defaultClaudeProfileId, even when one is configured for
+    // the human's exact scenario (account 1 default, cuenta-2 near-exhausted), and NEVER on
+    // the empty string (t-2133's exact Windows regression).
+    assert.equal(
+      spawnEnv({ claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' }, acc.ACCOUNT_DEFAULT, undefined, platform).CLAUDE_CONFIG_DIR,
+      DEFAULT_DIR
+    );
+  }
+  // darwin: the untouched-agent and explicit-default cases omit the key entirely, so an
+  // inherited CLAUDE_CONFIG_DIR (when present) is what the agent gets -- never '', never the
+  // default dir named out loud.
+  assert.equal(spawnEnv({}, undefined, undefined, 'darwin').CLAUDE_CONFIG_DIR, undefined);
+  assert.equal(spawnEnv({}, undefined, '/launcher/.claude-other', 'darwin').CLAUDE_CONFIG_DIR, '/launcher/.claude-other');
   assert.equal(
-    spawnEnv({ claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' }, acc.ACCOUNT_DEFAULT, undefined).CLAUDE_CONFIG_DIR,
-    ''
+    spawnEnv({ claudeProfiles: [CUENTA2], defaultClaudeProfileId: 'cuenta-2' }, acc.ACCOUNT_DEFAULT, undefined, 'darwin').CLAUDE_CONFIG_DIR,
+    undefined
   );
-  // A real profile (cuenta-2) — its own dir, every time.
-  assert.equal(spawnEnv({ claudeProfiles: [CUENTA2] }, 'cuenta-2', undefined).CLAUDE_CONFIG_DIR, CUENTA2.configDir);
-  // A real profile, with an inherited dir ALSO present — the profile still wins. This is
-  // KT3's old shape (claudeConfigDirOverride falling back to process.env.CLAUDE_CONFIG_DIR):
-  // the function no longer even takes an env parameter, so the mutant is structurally
-  // impossible to reintroduce here, not merely behaviorally unlikely.
-  assert.equal(
-    spawnEnv({ claudeProfiles: [CUENTA2] }, 'cuenta-2', '/launcher/.claude-other').CLAUDE_CONFIG_DIR,
-    CUENTA2.configDir
-  );
+  // A real profile (cuenta-2) — its own dir, every time, on every platform.
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    assert.equal(spawnEnv({ claudeProfiles: [CUENTA2] }, 'cuenta-2', undefined, platform).CLAUDE_CONFIG_DIR, CUENTA2.configDir);
+    // A real profile, with an inherited dir ALSO present — the profile still wins, on every
+    // platform (the darwin key-omission only applies to the no-profile branch). This is
+    // KT3's old shape (claudeConfigDirOverride falling back to process.env.CLAUDE_CONFIG_DIR):
+    // the function no longer even takes an env parameter, so the mutant is structurally
+    // impossible to reintroduce here, not merely behaviorally unlikely.
+    assert.equal(
+      spawnEnv({ claudeProfiles: [CUENTA2] }, 'cuenta-2', '/launcher/.claude-other', platform).CLAUDE_CONFIG_DIR,
+      CUENTA2.configDir
+    );
+  }
 });
