@@ -183,6 +183,15 @@ const HEADLESS_SHIM = path.join(__dirname, 't2063-headless-shim.cjs');
  *  node_modules/electron/dist already — nothing to install. Order matters for exactly one reason: `-r` is
  *  Node's own flag and must precede the app's script path in argv, or it is read as an argument TO the script
  *  instead of a Node flag — everything here is meant to go BEFORE `args`, never appended after it. */
+/** t-2122: how long a REAL Electron preflight may take to print its readyPattern. It is a LAUNCH budget, not a
+ *  hang detector: with a readyPattern the probe returns the moment the landmark appears, so a healthy launch pays
+ *  nothing for a large bound. 12s was too tight: measured on this box (8 cores), time to `READY pty=` is ~4s idle,
+ *  11-13.5s with 16 busy loops and 17-22s with 32, never a hang. In the full heavy suite (concurrency 2 on a busy floor),
+ *  t552b's 12s preflight timed out (k2112 gate), and under T2063_REQUIRE_HEADLESS=1 that is a red. 75s matches the
+ *  launch budget the tests already give the real launch (t552b readyTimeoutMs). Every `.electron.test.cjs` caller
+ *  uses THIS constant (t2122-electron-probe-budget.test.cjs pins it), so the two can't drift apart again. */
+const ELECTRON_PROBE_MS = 75_000;
+
 const HEADLESS_OZONE_FLAGS = ['--ozone-platform=headless', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ozone-override-screen-size=1280,800'];
 
 function withHeadlessElectronFlags(args) {
@@ -291,7 +300,7 @@ async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunnin
         }
         return { ok: true, out }; // still running (the expected shape), or exited clean in the gap
       }
-      return { ok: false, reason: `no result within ${probeMs}ms (confirmed to hang headless here as of 2026-10-23 — see t-2063)`, out };
+      return { ok: false, reason: `no result within ${probeMs}ms: a hang, or a launch starved by load past this budget (see t-2063, t-2122)`, out };
     }
     if (outcome.signal || (outcome.code !== null && outcome.code !== 0)) {
       return { ok: false, reason: `crashed headless (code=${outcome.code}, signal=${outcome.signal}) — see t-2063`, out };
@@ -317,4 +326,4 @@ function resetHeadlessPreflightMemoForTests() {
   memo.clear();
 }
 
-module.exports = { headlessEnv, spawnHeadless, spawnHeadlessElectron, withHeadlessElectronFlags, HEADLESS_OZONE_FLAGS, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars, assertBuiltEnvIsPrivate };
+module.exports = { ELECTRON_PROBE_MS, headlessEnv, spawnHeadless, spawnHeadlessElectron, withHeadlessElectronFlags, HEADLESS_OZONE_FLAGS, headlessWorks, headlessWorksOnce, resetHeadlessPreflightMemoForTests, DISPLAY_VARS, checkNoCompositorSocket, assertNoDisplayVars, assertBuiltEnvIsPrivate };

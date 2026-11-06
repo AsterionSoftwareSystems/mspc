@@ -29,7 +29,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-const { headlessWorksOnce, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
+const { ELECTRON_PROBE_MS, headlessWorksOnce, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t552b: POSIX-only — Windows delivers no SIGTERM/SIGHUP/SIGINT, so nothing to register', () => {
@@ -47,7 +47,7 @@ if (process.platform === 'win32') {
   // t-2063 (Jim): headless now actually works (Ozone + SwiftShader + the frame:false shim) —
   // `electron: true` probes it the SAME way attemptFixture below launches it.
   const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=fixed', '--no-sandbox'], {
-    probeMs: 12_000,
+    probeMs: ELECTRON_PROBE_MS, // t-2122: a launch budget, shared; 12s timed out under suite load
     readyPattern: /READY pty=/,
     electron: true
   });

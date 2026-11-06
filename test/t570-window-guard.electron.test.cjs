@@ -27,7 +27,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { headlessWorksOnce, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
+const { ELECTRON_PROBE_MS, headlessWorksOnce, spawnHeadlessElectron } = require('./fixtures/t2063-headless-preflight.cjs');
 
 if (process.platform === 'win32') {
   test('t570 guard: POSIX-only fixture (the agent is /bin/sh)', () => { assert.ok(true); });
@@ -43,7 +43,7 @@ if (process.platform === 'win32') {
   // t-2063 (Jim): headless now actually works (Ozone + SwiftShader + the frame:false shim) — `electron: true`
   // probes it the SAME way run() below launches it, so the preflight's verdict actually predicts that launch.
   const preflight = () => headlessWorksOnce(electronBin, [fixture, '--mode=crash', '--no-sandbox'], {
-    probeMs: 12_000,
+    probeMs: ELECTRON_PROBE_MS, // t-2122: a launch budget, shared; 12s timed out under suite load
     readyPattern: /READY pty=/,
     electron: true
   });

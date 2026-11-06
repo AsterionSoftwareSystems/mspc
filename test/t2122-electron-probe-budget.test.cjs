@@ -1,0 +1,39 @@
+'use strict';
+
+// t-2122 (677 blocker): t552b's headless preflight gave a REAL Electron launch 12s to print `READY pty=`. That is
+// a launch budget, not a hang detector, and 12s was crossed by load alone: measured on this box (8 cores), ~4s
+// idle, 11-13.5s with 16 busy loops, 17-22s with 32, never a hang. In the full heavy suite (k2112 gate) it timed
+// out, and with T2063_REQUIRE_HEADLESS=1 that is a red for a working recipe. The fix is ONE shared budget,
+// ELECTRON_PROBE_MS, used by every real-Electron preflight caller. These pins keep it that way.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { ELECTRON_PROBE_MS } = require('./fixtures/t2063-headless-preflight.cjs');
+
+const TEST_DIR = __dirname;
+const callers = fs.readdirSync(TEST_DIR)
+  .filter((f) => f.endsWith('.electron.test.cjs'))
+  .map((f) => ({ f, src: fs.readFileSync(path.join(TEST_DIR, f), 'utf8') }))
+  .filter(({ src }) => /\bheadlessWorks(Once)?\s*\(/.test(src));
+
+test('t-2122: the shared real-Electron probe budget is a launch budget (>= 60s), not the 12s that load alone crossed', () => {
+  assert.strictEqual(typeof ELECTRON_PROBE_MS, 'number');
+  assert.ok(ELECTRON_PROBE_MS >= 60_000, `ELECTRON_PROBE_MS=${ELECTRON_PROBE_MS}: under load a healthy launch measured 17-22s; keep >= 60s`);
+});
+
+test('t-2122: there ARE real-Electron preflight callers to check (t552b and t570) — an empty list would pass vacuously', () => {
+  const names = callers.map((c) => c.f);
+  for (const f of ['t552b-sigterm.electron.test.cjs', 't570-window-guard.electron.test.cjs']) {
+    assert.ok(names.includes(f), `${f} no longer calls headlessWorks/headlessWorksOnce; found: ${names.join(', ')}`);
+  }
+});
+
+test('t-2122: every real-Electron preflight caller uses ELECTRON_PROBE_MS, never its own literal probeMs', () => {
+  for (const { f, src } of callers) {
+    const literal = src.match(/probeMs\s*:\s*[\d_]+/);
+    assert.strictEqual(literal, null, `${f}: a literal ${literal && literal[0]} — use ELECTRON_PROBE_MS (t-2122)`);
+    assert.match(src, /probeMs\s*:\s*ELECTRON_PROBE_MS\b/, `${f}: its preflight must pass probeMs: ELECTRON_PROBE_MS`);
+  }
+});
