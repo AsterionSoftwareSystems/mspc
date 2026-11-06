@@ -65,6 +65,9 @@ import { osVariant } from '@/i18n/platformCopy';
 // TerminalZoomControl so the worker fullscreen Header can mount the identical zoom without
 // duplicating it — one source of truth: composer, terminal and every zoom control scale together.
 import { TerminalZoomControl } from './TerminalZoomControl';
+// t-1048: god's engine-row account picker, same source list and label helper EditAgentModal uses.
+import { accountChangeStartsNewSession, type ClaudeAccountConfig, type ClaudeProfile } from '@shared/claudeProfiles';
+import { shownAccountLabel } from '@/i18n/shownAccountLabel';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
  *  when the god agent is selected: terminal + queue, the floor roster (with
@@ -692,6 +695,14 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
   const [restarting, setRestarting] = useState<string | null>(null);
   const [engineProvider, setEngineProvider] = useState<AgentProvider>('claude');
   const [engineModel, setEngineModel] = useState<string | undefined>(undefined);
+  // t-1048: god's own Claude account, the same field workers already have (`Agent.account`) —
+  // there was never a backend gap, only no control here to set it. Seeded once on mount from
+  // god's own record, the same "seeded once, Apply is the sync point" convention engineProvider/
+  // engineModel already use (seeded from config there; account lives on the agent, not config).
+  const [engineAccount, setEngineAccount] = useState<string | undefined>(undefined);
+  // The claudeProfiles list (for the picker's options) and the config shape
+  // accountChangeStartsNewSession needs — fetched once alongside the other engine seeds below.
+  const [accountCfg, setAccountCfg] = useState<ClaudeAccountConfig | undefined>(undefined);
   const [restartErrors, setRestartErrors] = useState<Record<string, string>>({});
   // t-524 stage 4: agents whose restart stopped at a missing folder, and the one being recovered.
   const [folderGone, setFolderGone] = useState<Record<string, string>>({});
@@ -723,6 +734,10 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       setEngineProvider(c.godProvider ?? 'claude');
       setEngineModel(c.godModel);
       setDefaultModel(c.defaultModel);
+      // t-1048: `c` already structurally satisfies ClaudeAccountConfig (claudeProfiles +
+      // defaultClaudeProfileId) — the same object EditAgentModal keeps as its own `config` state.
+      setAccountCfg(c);
+      setEngineAccount(agents.find((a) => a.isGod)?.account);
     }).catch(() => { /* noop */ });
   }, []);
 
@@ -751,6 +766,11 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
        *  error. A model change wants the soft one: the user asked to change
        *  model, and an agent with no recorded session still has to get one. */
       resumeOptional?: boolean;
+      /** t-1048: explicit account override, used for god's engine-row picker.
+       *  `undefined` means "use `a.account` unchanged" (every existing caller);
+       *  an explicit `string | undefined` here (distinguished from "not passed"
+       *  by `'account' in opts`) lets the caller clear it back to the default. */
+      account?: string;
     } = {}
   ) => {
     if (!a.ptyId) return;
@@ -856,8 +876,12 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         resume,
         resumeSessionId,
         requireResume: resume,
-        // The agent's own account (t-480); null = explicitly the default.
-        account: a.account ?? null
+        // The agent's own account (t-480); null = explicitly the default. t-1048: an EXPLICIT
+        // `account` in opts (god's engine-row picker — checked by key presence, not truthiness,
+        // so picking "default" there, which passes `account: undefined`, still clears it) wins
+        // over the agent's currently-persisted one; every other existing caller omits the key
+        // entirely and this is unchanged for them.
+        account: ('account' in opts ? opts.account : a.account) ?? null
       });
       if (!res.ok) throw new Error(res.error ?? t('commandCenter.restartFailed'));
       if (resume && res.resumed !== true) {
@@ -871,20 +895,25 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         // while the selector and the persisted agent kept the old one, and the
         // next restore relaunched the old command. `command` is rebuilt from the
         // selected model above, so on a genuine no-change restart this is a no-op.
+        // t-1048: persist the account the SAME way `provider`/`model` already are, so the
+        // record stays in sync with what just actually spawned — only when this call named one.
+        const accountPatch = 'account' in opts ? { account: opts.account } : {};
         const patch = resume
           ? {
               command: command.trim(),
               provider,
               model,
               status: 'idle' as const,
-              action: 'continuing…'
+              action: 'continuing…',
+              ...accountPatch
             }
           : {
               command: command.trim(),
               provider,
               model,
               status: 'idle' as const,
-              action: provider === previousProvider ? t('common.restarting') : t('commandCenter.switchingTo', { engine: engineName(providerPreset(provider), t) })
+              action: provider === previousProvider ? t('common.restarting') : t('commandCenter.switchingTo', { engine: engineName(providerPreset(provider), t) }),
+              ...accountPatch
             };
         updateAgent(a.id, patch);
       }
@@ -1082,6 +1111,24 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
           </optgroup>
         )}
       </Select>
+      {/* t-1048 (human request, account 1 at 97% weekly, no way to move god to account 2 from
+          the UI): the SAME account picker EditAgentModal already gives every worker
+          (EditAgentModal.tsx:289-294's claude branch — same default-option shape, same
+          shownAccountLabel, same source list), extended to god. Claude-only on purpose, same as
+          EditAgentModal's own gate (god's spec: no Codex account picker here). */}
+      {isClaudeProvider(engineProvider) && (
+        <Select
+          value={engineAccount ?? ''}
+          disabled={restarting === a.id}
+          onChange={(v) => setEngineAccount(v || undefined)}
+        >
+          {[{ id: undefined as string | undefined, label: t('addAgent.accountDefault') },
+            ...(accountCfg?.claudeProfiles ?? [])
+          ].map((p) => (
+            <option key={p.id ?? ''} value={p.id ?? ''}>{shownAccountLabel(p, t)}</option>
+          ))}
+        </Select>
+      )}
       <PixelButton
         variant="secondary"
         size="sm"
@@ -1090,9 +1137,16 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
           const currentProvider = inferAgentProvider(a.command, a.provider);
           if (engineProvider !== currentProvider) {
             if (!window.confirm(t('commandCenter.confirmRestartEngine', { name: a.name }))) return;
+          } else if (isClaudeProvider(engineProvider) && accountCfg
+            && accountChangeStartsNewSession(accountCfg, a.account, engineAccount)) {
+            // t-1048: SAME confirm EditAgentModal shows for a worker's account change (a Claude
+            // account change starts a NEW session — --resume cannot cross CLAUDE_CONFIG_DIRs).
+            // god's memory.md persists across that (it is not session state), but the confirm
+            // still has to say a new session is starting, the same way it does for a worker.
+            if (!window.confirm(t('editAgent.confirmAccountChange', { name: a.name }))) return;
           }
           await window.cth.updateConfig({ godProvider: engineProvider, godModel: engineModel });
-          await restartWithModel(a, engineModel, { provider: engineProvider, resume: false });
+          await restartWithModel(a, engineModel, { provider: engineProvider, resume: false, account: engineAccount });
         }}
       >
         {restarting === a.id ? t('common.restarting') : t('commandCenter.apply')}

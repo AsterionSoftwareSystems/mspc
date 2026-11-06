@@ -118,9 +118,14 @@ test('the pickers can no longer drop the account (regression: AddAgentModal:236-
   assert.match(read('src/renderer/src/components/EditAgentModal.tsx'), /keepLegacyWrapper\(agent\.command, buildSpawnCommand\(config, model, provider\)\)/);
   // The account is its own field, carried on every respawn path.
   assert.match(read('src/renderer/src/store/store.ts'), /\n  account\?: string;\n/);
-  for (const f of ['src/renderer/src/hooks/useRestoreTeam.ts', 'src/renderer/src/components/CommandCenterPanel.tsx', 'src/renderer/src/hooks/useHive.ts']) {
+  for (const f of ['src/renderer/src/hooks/useRestoreTeam.ts', 'src/renderer/src/hooks/useHive.ts']) {
     assert.match(read(f), /account: a\.account \?\? null/, f);
   }
+  // t-1048: CommandCenterPanel's own spawnPty call gained an explicit override for god's
+  // engine-row account picker, but every OTHER caller (every existing one) still falls back to
+  // `a.account` unchanged — same guarantee this test pins for the other two call sites above.
+  assert.match(read('src/renderer/src/components/CommandCenterPanel.tsx'),
+    /account: \('account' in opts \? opts\.account : a\.account\) \?\? null/);
 });
 
 test('only {id, label, configDir} is ever kept — a token field is dropped', () => {

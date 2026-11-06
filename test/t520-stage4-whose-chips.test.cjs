@@ -97,6 +97,9 @@ const STUBS = {
   '@/store/store': { useStore, triggerHistoryVisible: () => false },
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
   '@shared/agentProvider': { isGodEligible: () => true },
+  // t-1048: god's engine-row account picker, same source list and label helper EditAgentModal uses.
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   '@shared/imeGuard': { isComposingKey: () => false },
   '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },
   '@/design/skin': { useAppSkin: () => 'professional' },

@@ -151,6 +151,7 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-559 S5 (Prompt opens the agent with its composer focused): re-pinned. The reconstructions of
 // cc284e0's file and of this one differ by exactly two hunks: FloorTab's setFullscreen selector replaced
 // by openAgentFromAgentsPage (+ a comment), and the card's Prompt onClick calling it (checked with a line diff).
+const T1048 = require('./t1048-source-edits.cjs'); // t-1048 (NEWEST, undone first): god's own Claude account picker
 const T937 = require('./t937-source-edits.cjs'); // t-937 (NEWEST, undone first): older models in their own <optgroup>
 const T387 = require('./t387-source-edits.cjs'); // t-387 (NEWEST, undone first): the engine Select's ctx% comment
 const T876 = require('./t876-source-edits.cjs'); // t-876/W1 (NEWEST, undone first): the terminal zoom moved out to TerminalZoomControl
@@ -191,7 +192,8 @@ function reconstructPreT517a(source) {
   // required, which reads as enforcement; it never was. Same module t532 uses, which is where
   // the pair and the reason live. Registering an edit does not weaken this pin, it makes the
   // reconstruction true again.
-  s = T937.undo(s); // t-937 is now the newest edit to this file: its undo runs before t-387's
+  s = T1048.undo(s); // t-1048 is now the newest edit to this file: its undo runs before t-937's
+  s = T937.undo(s); // t-937's undo runs before t-387's
   s = T387.undo(s);
   s = replaceOnce(s,
     '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',

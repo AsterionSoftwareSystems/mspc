@@ -147,6 +147,9 @@ const STUBS = {
   // already exists instead of a second copy of it). Stubbed to nothing: no assertion in this
   // file is about Teams, and without the stub the harness dies on the unresolved import.
   './TeamsSidebarSection': { TeamsSidebarSection: () => null },
+  // t-1048: god's own engine row gained an account picker.
+  '@shared/claudeProfiles': { accountChangeStartsNewSession: () => false },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label },
   // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
   // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
   // REAL module, not a stub: it is pure (no React, no window), so it costs nothing and cannot lie.
@@ -201,10 +204,13 @@ async function renderHashes(source) {
   }
   return out;
 }
+// t-1048: re-pinned. The only diff from 6cb0a54's renders is god's new account <Select> in his
+// engine row (same row the provider/model selects already render in, unconditionally, in both
+// skins — the account picker follows that existing precedent, not a new skin rule).
 const PINS = {
-  'plain-office': '5a2b2967bc37d43da83039baf13b0b1cd712d7e16e8c803627f0071182d434f5',
-  'rich-office': 'b351b5085fbc8b9edb0f6da28af796d02ee01407923d379d5f25686a8e75b404',
-  'error-office': '6baa81b27ab998a67235b5c07cfe63f8b550e98e6e00804670ce506f18cbac51'
+  'plain-office': 'b35bc6ec5d1f36876ee42c117bd79ecf5e3fb4777278cffb204fcd4ef73334cf',
+  'rich-office': '43064ae6e40d257927c705ae4821cd9c73b0479860fb1797f61ffd3a2ef5fd55',
+  'error-office': '7783798f07755180009cea493fca135184af8a469e30c1539a3d6adb2861d03d'
 };
 
 test('Office renders BYTE-IDENTICALLY to 6cb0a54: plain, telemetry-rich and restart-error states', async () => {

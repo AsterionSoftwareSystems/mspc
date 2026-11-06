@@ -56,6 +56,7 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // setFullscreen selector replaced by openAgentFromAgentsPage, and the card's Prompt onClick calling it.
 const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
+const T1048 = require('./t1048-source-edits.cjs'); // t-1048 (NEWEST, undone first): god's own Claude account picker
 const T937 = require('./t937-source-edits.cjs'); // t-937 (NEWEST, undone first): older models in their own <optgroup>
 const T387 = require('./t387-source-edits.cjs'); // t-387 (NEWEST, undone first): the engine Select's ctx% comment
 const T876 = require('./t876-source-edits.cjs'); // t-876/W1 (NEWEST, undone first): the terminal zoom moved out to TerminalZoomControl
@@ -130,7 +131,8 @@ function strip(s) {
   // Select's docstring described the ctx% signal as something the god filter required, which
   // reads as enforcement; it never was. Its module explains the pair, why there is only one,
   // and why the labels above are not the order — the order of these calls is.
-  s = T937.undo(s); // t-937 is now the newest edit to this file: its undo runs before t-387's
+  s = T1048.undo(s); // t-1048 is now the newest edit to this file: its undo runs before t-937's
+  s = T937.undo(s); // t-937's undo runs before t-387's
   s = T387.undo(s);
   s = replaceOnce(s,
     '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',
