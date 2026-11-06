@@ -1,4 +1,3 @@
-- **Windows: background agents' status no longer freezes.**
-- **Windows: agent terminals get the right PATH.**
-- **The circuit breaker no longer pauses agents running tests.**
-- **Every release is tied to the ASTRAL that main pins.**
+- **Windows: the app opens again** (ASTRAL's native core crashed it; it no longer loads there).
+- **No more silent exit** when another copy is already open: a prompt offers to close it.
+- **Everything else is 0.4.678.**

@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.679] — 2026-11-06
+
+**Español.** 0.4.678 con un arreglo urgente para Windows, donde 0.4.678 no abría. Cómo actualizar:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: la app vuelve a abrir.** El núcleo nativo de ASTRAL hacía caer la app en Windows antes de
+  mostrar la ventana. En Windows ASTRAL ahora usa siempre su núcleo JavaScript y nunca carga sus módulos
+  nativos (núcleo ni vigilante de archivos), sea cual sea la configuración (t-2131).
+
+- **Ya no se cierra en silencio si hay otra copia abierta.** Si otra copia de la app sigue corriendo, en
+  Windows aparece un aviso a los 3 segundos: **«Salir»** (por defecto) o **«Cerrarla y abrir esta»**, que
+  cierra solo las copias tuyas de la app, con sus agentes, y la vuelve a abrir una sola vez (también la
+  versión portable). Y abrir la app otra vez cuando la que corre no tiene ventana ahora muestra una
+  (t-2131).
+
+**English.** 0.4.678 with an urgent fix for Windows, where 0.4.678 did not open. How to update:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Windows: the app opens again.** ASTRAL's native core crashed the app on Windows before its window
+  appeared. On Windows ASTRAL now always uses its JavaScript core and never loads its native modules (core
+  or file watcher), whatever the settings say (t-2131).
+
+- **No more silent exit when another copy is open.** If another copy of the app is still running, Windows
+  shows a prompt after 3 seconds: **"Quit"** (the default) or **"Close it and open this one"**, which closes
+  only your own copies of the app, with their agents, and reopens it once (the portable build too). And
+  starting the app again when the running one has no window now shows one (t-2131).
+
 ## [0.4.678] — 2026-11-06
 
 **Español.** Una release de arreglos sobre 0.4.677; sigue la línea de 0.4.668 (0.4.670 y 0.4.671 quedaron
