@@ -261,12 +261,17 @@ async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunnin
   // 'exit' never replays for a late subscriber).
   const spawnError = new Promise((resolve) => child.once('error', (e) => resolve({ spawnError: e })));
   const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ exited: true, code, signal })));
+  // t-2122: every timer this probe arms is cleared when it returns. A probe that resolves early (readyPattern) used
+  // to leave its probeMs timer pending, which kept the caller's process alive for the whole budget after its tests
+  // were done (t552b's file ran ~77s for ~48s of tests once the budget became 75s).
+  const timers = [];
+  const after = (ms, value) => new Promise((r) => { timers.push(setTimeout(() => r(value), ms)); });
   try {
     const early = await Promise.race([
       spawnError,
       exited,
       readyPattern ? ready : new Promise(() => {}),
-      new Promise((r) => setTimeout(() => r(null), 400))
+      after(400, null)
     ]);
     if (early?.spawnError) return { ok: false, reason: `failed to spawn: ${early.spawnError.message}`, out };
     if (early?.ready) return { ok: true, out }; // the real fixture is already up — no need to wait further
@@ -287,7 +292,7 @@ async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunnin
       exited,
       spawnError,
       readyPattern ? ready : new Promise(() => {}),
-      new Promise((r) => setTimeout(() => r({ exited: false }), probeMs))
+      after(probeMs, { exited: false })
     ]);
     if (outcome.spawnError) return { ok: false, reason: `failed to spawn: ${outcome.spawnError.message}`, out };
     if (outcome.ready) return { ok: true, out };
@@ -307,6 +312,7 @@ async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunnin
     }
     return { ok: true, out };
   } finally {
+    for (const t of timers) clearTimeout(t);
     try { child.kill('SIGKILL'); } catch { /* already gone */ }
   }
 }

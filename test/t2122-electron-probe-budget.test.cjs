@@ -37,3 +37,18 @@ test('t-2122: every real-Electron preflight caller uses ELECTRON_PROBE_MS, never
     assert.match(src, /probeMs\s*:\s*ELECTRON_PROBE_MS\b/, `${f}: its preflight must pass probeMs: ELECTRON_PROBE_MS`);
   }
 });
+
+// A large budget is only free if an early READY really ends the probe: its probeMs timer must not outlive it. Run in
+// a CHILD process, because only process exit shows a leaked timer (the test runner's own handles would hide it).
+test('t-2122: a probe that sees READY early leaves no timer behind, so a 60s budget does not keep its process alive', () => {
+  const { spawnSync } = require('node:child_process');
+  const pf = path.join(__dirname, 'fixtures', 't2063-headless-preflight.cjs');
+  const probe = path.join(__dirname, 'fixtures', 't2063-preflight-probe.cjs');
+  const code = `require(${JSON.stringify(pf)}).headlessWorks(process.execPath, [${JSON.stringify(probe)}, 'hang-and-print'],` +
+    ` { probeMs: 60000, readyPattern: /PROBE-READY/ }).then((r) => console.log('OK=' + r.ok));`;
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', timeout: 45_000, env: { ...process.env, T2063_REQUIRE_HEADLESS: '' } });
+  const ms = Date.now() - t0;
+  assert.match(r.stdout, /OK=true/, `the probe itself must succeed; stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.ok(r.signal === null && ms < 30_000, `the process stayed alive ${ms}ms after an early READY (signal=${r.signal}) — a probe timer leaked (t-2122)`);
+});
