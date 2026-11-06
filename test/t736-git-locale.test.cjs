@@ -62,9 +62,13 @@ function loadMutant(edits) {
 const NO_C = loadMutant([[ENV_LINE, "spawn('git', args, { cwd })"]]);
 
 // Setup git runs in C with an explicit identity, so the fixture never depends on the machine it runs on.
+// t-2118: the identity goes in the ENV too. git ranks GIT_AUTHOR_*/GIT_COMMITTER_* above `-c user.*`, and the floor's
+// gate exports them (bc12/F1: a decoy HOME has no identity), so with `-c` alone the author became the gate's and the
+// 'José Ñúñez' assertion below went red on main under every gate run.
+const FIXTURE_IDENTITY = { GIT_AUTHOR_NAME: 'José Ñúñez', GIT_AUTHOR_EMAIL: 'j@x', GIT_COMMITTER_NAME: 'José Ñúñez', GIT_COMMITTER_EMAIL: 'j@x' };
 function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'user.name=José Ñúñez', '-c', 'user.email=j@x', '-c', 'commit.gpgsign=false', ...args],
-    { cwd, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
+    { cwd, encoding: 'utf8', env: { ...process.env, ...FIXTURE_IDENTITY, LC_ALL: 'C' } });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout;
 }
