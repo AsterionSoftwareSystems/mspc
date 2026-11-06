@@ -32,7 +32,7 @@ import {
 import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { freemem, homedir, hostname, totalmem } from 'node:os';
+import { freemem, homedir, hostname, totalmem, userInfo } from 'node:os';
 import { request as httpsRequest } from 'node:https';
 import { PtyManager, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, claudeNpmPackageOf } from './shellEnv';
@@ -2939,12 +2939,16 @@ if (process.defaultApp) {
 //
 // t-2131 (0.4.679): a leftover or hung copy holding the lock used to make every new start quit SILENTLY (no window,
 // no log), which reads as "the app does not open" on Windows. Now the losing start says so and, on Windows, offers to
-// close the other copy and relaunch. The dialog runs inside whenReady (dialogs need a ready app) and ends in app.exit,
-// synchronously, so the app's own whenReady handler below never runs in the losing process.
+// close the other copy and relaunch. The dialog runs from whenReady (dialogs need a ready app) and ends in app.exit;
+// the app's own whenReady handler returns at once in the losing process (`if (!gotInstanceLock) return;`).
+// Jim B1: a second click on a HEALTHY copy also lands here. So the dialog waits SINGLE_INSTANCE_DIALOG_DELAY_MS (the
+// healthy copy's own window surfaces first, via second-instance), 'Salir' is the default, and the text says the kill
+// takes the agents with it.
 // Jim's review (t-2131): only OUR copies are closed (same executable path, same Windows session; never this process,
 // never one of its own children, and no /T so a tree that holds this process is not taken down); the relaunch happens
 // at most ONCE (SINGLE_INSTANCE_RELAUNCHED_FLAG): a relaunched start that still loses the lock says so and quits.
 const SINGLE_INSTANCE_RELAUNCHED_FLAG = '--mspc-relaunched';
+const SINGLE_INSTANCE_DIALOG_DELAY_MS = 3_000;
 function otherCopiesOfThisApp(): number[] {
   const ps = [
     '$self = [int]$env:MSPC_SELF_PID; $exe = $env:MSPC_SELF_EXE;',
@@ -2965,15 +2969,15 @@ const gotInstanceLock = app.requestSingleInstanceLock();
 if (!gotInstanceLock) {
   allowQuit = true;
   if (process.platform === 'win32') {
-    void app.whenReady().then(() => {
+    void app.whenReady().then(() => setTimeout(() => {
       const es = app.getLocale().toLowerCase().startsWith('es');
       if (process.argv.includes(SINGLE_INSTANCE_RELAUNCHED_FLAG)) {
         dialog.showMessageBoxSync({
           type: 'error',
           title: 'Michael Scott Paper Company',
           message: es
-            ? 'No se pudo cerrar la otra copia de Michael Scott Paper Company. Cerrala desde el Administrador de tareas y volvé a abrir la app.'
-            : 'The other copy of Michael Scott Paper Company could not be closed. Close it from Task Manager and open the app again.',
+            ? 'No se pudo cerrar la otra copia. Reiniciá Windows y volvé a abrir.'
+            : 'The other copy could not be closed. Restart Windows and open the app again.',
           buttons: es ? ['Salir'] : ['Quit'],
           noLink: true
         });
@@ -2984,10 +2988,10 @@ if (!gotInstanceLock) {
         type: 'warning',
         title: 'Michael Scott Paper Company',
         message: es
-          ? 'Ya hay otra copia de Michael Scott Paper Company abierta (puede estar colgada).'
-          : 'Another copy of Michael Scott Paper Company is already open (it may be hung).',
+          ? 'Ya hay otra copia de Michael Scott Paper Company abierta. Si su ventana no apareció, puede estar colgada. «Cerrarla y abrir esta» también corta a sus agentes.'
+          : 'Another copy of Michael Scott Paper Company is already open. If its window did not appear, it may be hung. "Close it and open this one" also stops its agents.',
         buttons: es ? ['Cerrarla y abrir esta', 'Salir'] : ['Close it and open this one', 'Quit'],
-        defaultId: 0,
+        defaultId: 1,
         cancelId: 1,
         noLink: true
       });
@@ -2996,21 +3000,21 @@ if (!gotInstanceLock) {
         try { others = otherCopiesOfThisApp(); } catch { /* no PowerShell/CIM: nothing is killed, the relaunch reports it */ }
         for (const pid of others) {
           try {
-            execFileSync('taskkill', ['/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+            execFileSync('taskkill', ['/F', '/FI', `USERNAME eq ${userInfo().username}`, '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
           } catch { /* already gone, or not ours to kill */ }
         }
         app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== SINGLE_INSTANCE_RELAUNCHED_FLAG), SINGLE_INSTANCE_RELAUNCHED_FLAG] });
       }
       app.exit(0);
-    });
+    }, SINGLE_INSTANCE_DIALOG_DELAY_MS));
   } else {
     app.quit();
   }
 } else {
   app.on('second-instance', (_evt, argv) => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
+    if ((!mainWindow || mainWindow.isDestroyed()) && !allowQuit) {
       // t-2131: the running copy has no window left (closed, or never created): a second start must show one, not
-      // vanish into a process the person cannot see.
+      // vanish into a process the person cannot see. Not while it is shutting down (allowQuit).
       createWindow();
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -10978,6 +10982,7 @@ function onSystemResume(reason: string): void {
 }
 
 app.whenReady().then(() => {
+  if (!gotInstanceLock) return; // t-2131: the losing start only shows its dialog (above) and exits
   // t-552 / t-552b: register the OS quit signals HERE, inside whenReady — NOT at
   // module top level. Electron/Chromium installs its own SIGTERM/SIGHUP handler
   // during startup that turns the signal into an internal app.quit() and never
