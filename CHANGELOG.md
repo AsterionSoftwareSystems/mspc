@@ -6,6 +6,47 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.682] — 2026-12-05
+
+**Español.** 0.4.681 con Codex y Kimi funcionando como Claude. Cómo actualizar: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Los errores de Codex y Kimi ahora se ven.** Si Codex o Kimi terminan un turno por límite de uso o por
+  un problema de inicio de sesión, la app deja de insistirle a ese agente hasta la hora en que se renueva
+  el límite y lo dice en una sola tarjeta, que no pausa nada si la cerrás. Antes el agente parecía quieto
+  y se le volvía a escribir cada minuto, por horas (t-2138).
+- **Entrega más confiable para Codex y Kimi:** la app confirma la entrega con el registro del propio
+  motor, y deja de repetir el mismo aviso cada minuto si el agente no cambió nada (espera cada vez más,
+  hasta 30 minutos).
+- **Codex se actualiza desde la app:** en Ajustes → cuentas de Codex se ve la versión instalada y la
+  última, con un botón para actualizar. Nunca corta un turno: detiene los agentes de Codex, instala y los
+  retoma en su misma sesión. Los agentes ya no muestran el aviso de actualización de Codex.
+- **Varias cuentas de Codex trabajando juntas (Plus + Pro):** si la cuenta de un agente llega a su
+  límite, la app lo pasa a la siguiente cuenta con margen y retoma su sesión. El orden se elige en
+  Ajustes (por defecto Pro primero).
+- **Selector de modelos de Codex al día** con la lista del Codex instalado; los modelos que tu Codex no
+  conoce aparecen marcados «requiere actualizar Codex».
+- **Claude: Fable 5.2, Mythos 5.2 y Mythos 5.1** (estos dos con acceso restringido) en el selector, con
+  sus precios. Nada más cambia para Claude.
+
+**English.** 0.4.681 with Codex and Kimi working the way Claude does. How to update: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Codex and Kimi errors are visible now.** When Codex or Kimi ends a turn on a usage limit or a login
+  problem, the app stops nudging that agent until the limit resets and says so on one card, which pauses
+  nothing if you close it. Before, the agent looked idle and was re-nudged every minute for hours (t-2138).
+- **More reliable delivery for Codex and Kimi:** delivery is confirmed by the engine's own record, and the
+  same nudge is no longer repeated every minute when nothing changed (it waits longer each time, up to
+  30 minutes).
+- **Codex updates from the app:** Settings → Codex accounts shows the installed and latest versions with
+  an update button. It never interrupts a turn: it stops the Codex agents, installs, and resumes each one
+  in its own session. Agents no longer show Codex's own update prompt.
+- **Several Codex accounts working together (Plus + Pro):** when an agent's account hits its limit, the
+  app moves it to the next account with headroom and resumes its session. The order is set in Settings
+  (Pro first by default).
+- **Codex model picker up to date** with the installed Codex's own list; models your Codex does not know
+  are marked "needs Codex update".
+- **Claude: Fable 5.2, Mythos 5.2 and Mythos 5.1** (the last two restricted access) in the picker, with
+  their prices. Nothing else changes for Claude.
+
 ## [0.4.681] — 2026-11-06
 
 **Español.** 0.4.680 con ASTRAL al día. Cómo actualizar: [`docs/UPDATING.md`](docs/UPDATING.md).

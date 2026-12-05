@@ -1,3 +1,4 @@
-- **Windows: ASTRAL's native core and file watcher are back** (fixed in ASTRAL 8f2dc66).
-- **ASTRAL_NATIVE=off / ASTRAL_WATCH=off** in the environment are still honoured.
-- **Everything else is 0.4.680.**
+- **Codex and Kimi errors are visible**; nudges wait for the limit to reset.
+- **Update Codex from the app** (Settings → Codex accounts).
+- **Several Codex accounts work together** (Plus + Pro).
+- **Claude: Fable 5.2, Mythos 5.2 and 5.1** in the picker.
