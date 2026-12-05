@@ -44,6 +44,9 @@ const HAIKU: ModelPrice = { inputPerM: 1, outputPerM: 5, cacheReadPerM: 0.1, cac
 const HAIKU_5_5: ModelPrice = { inputPerM: 0.1, outputPerM: 0.5, cacheReadPerM: 0.01, cacheWritePerM: 0.125 };
 // t-937: Fable had no row and fell through to Sonnet — while Fable 5.1 is the app's own default.
 // Both list $10/$50; the cache read differs (5.1: $0.25, 5: $1).
+// t-2138: Fable 5.2 / Mythos 5.2 — $8 in, $40 out, cache hits 0.025x ($0.20), 5m writes $10
+// (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-05). Mythos 5.x is priced as its Fable twin.
+const FABLE_5_2: ModelPrice = { inputPerM: 8, outputPerM: 40, cacheReadPerM: 0.2, cacheWritePerM: 10 };
 const FABLE_5_1: ModelPrice = { inputPerM: 10, outputPerM: 50, cacheReadPerM: 0.25, cacheWritePerM: 12.5 };
 const FABLE_5: ModelPrice = { inputPerM: 10, outputPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 };
 
@@ -68,8 +71,10 @@ export function priceFor(model: string | undefined | null): ModelPrice {
   if (m.includes('opus-5-5') || m.includes('opus-5.5')) return OPUS_5_5;
   if (m.includes('opus')) return OPUS;
   // t-937: the same rule for the families below — the specific id before the generic word.
+  if (/(fable|mythos)-5[-.]2/.test(m)) return FABLE_5_2;
   if (m.includes('fable-5-1') || m.includes('fable-5.1')) return FABLE_5_1;
-  if (m.includes('fable')) return FABLE_5;
+  if (m.includes('mythos-5-1') || m.includes('mythos-5.1')) return FABLE_5_1;
+  if (m.includes('fable') || m.includes('mythos')) return FABLE_5;
   if (m.includes('haiku-5-5') || m.includes('haiku-5.5')) return HAIKU_5_5;
   if (m.includes('haiku')) return HAIKU;
   if (m.includes('sonnet-5')) return SONNET_5;   // sonnet-5, sonnet-5-5, sonnet-5.5

@@ -270,8 +270,9 @@ interface ModelCatalog {
  *
  *  - claude: transcribed from the verified Anthropic table supplied for t-443.
  *    The ids are COMPLETE as written — no date suffixes appended — and
- *    claude-mythos-5-1 is deliberately absent (restricted-access programme, not a
- *    general-selector entry). One id predates that rule and was left alone:
+ *    claude-mythos-5-1 was deliberately absent (restricted-access programme, not a
+ *    general-selector entry) until t-2138: the human holds that access and asked for
+ *    Mythos 5.1 and 5.2, so both are listed with an honest "(restricted access)" label. One id predates that rule and was left alone:
  *    `claude-haiku-4-5-20251001` carries a date because that is how it already
  *    shipped here, and rewriting a working selection on a table that disagrees
  *    with the file was not a change worth making unasked — see the t-443 report.

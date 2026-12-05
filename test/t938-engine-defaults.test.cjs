@@ -100,10 +100,12 @@ test('t938: the Crush default rides the provider the generated crush.json sends 
 
 test('t938: Fable 5.1 and Fable 5 are still offered, with the marks t-937 gave them', () => {
   const byId = new Map(CATALOG.claude.map((m) => [m.id, m]));
-  assert.ok(byId.has('claude-fable-5-1') && byId.get('claude-fable-5-1').legacy === undefined, 'Fable 5.1 current');
+  // t-2138: Fable 5.2 is the current Fable; 5.1 stays offered under "Show older".
+  assert.ok(byId.has('claude-fable-5-2') && byId.get('claude-fable-5-2').legacy === undefined, 'Fable 5.2 current');
+  assert.ok(byId.has('claude-fable-5-1') && byId.get('claude-fable-5-1').legacy === true, 'Fable 5.1 offered, under Show older');
   assert.ok(byId.has('claude-fable-5') && byId.get('claude-fable-5').legacy === true, 'Fable 5 offered, under Show older');
   const ids = CATALOG.claude.map((m) => m.id);
-  assert.ok(ids.indexOf('claude-fable-5-1') < ids.indexOf('claude-opus-5-5'), 'catalog order unchanged: Fable first');
+  assert.ok(ids.indexOf('claude-fable-5-2') === 0 && ids.indexOf('claude-fable-5-1') < ids.indexOf('claude-opus-5-5'), 'Fable first');
 });
 
 test('t938: EVERY engine default is an id its catalog offers and not legacy (explicit exceptions only)', () => {

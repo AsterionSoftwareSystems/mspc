@@ -2,7 +2,10 @@
   "version": 1,
   "providers": {
     "claude": [
-      { "id": "claude-fable-5-1", "label": "Fable 5.1 · 1M", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-fable-5-2", "label": "Fable 5.2 · 1M", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-mythos-5-2", "label": "Mythos 5.2 (restricted access) · 1M", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-fable-5-1", "label": "Fable 5.1 · 1M", "minAppVersion": null, "maxAppVersion": null, "legacy": true },
+      { "id": "claude-mythos-5-1", "label": "Mythos 5.1 (restricted access) · 1M", "minAppVersion": null, "maxAppVersion": null, "legacy": true },
       { "id": "claude-fable-5", "label": "Fable 5", "minAppVersion": null, "maxAppVersion": null, "legacy": true },
       { "id": "claude-opus-5-5", "label": "Opus 5.5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-5", "label": "Opus 5 · 1M", "minAppVersion": null, "maxAppVersion": null, "legacy": true },

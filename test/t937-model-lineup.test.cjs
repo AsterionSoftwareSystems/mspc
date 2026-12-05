@@ -94,7 +94,8 @@ test('t937: what the report could not verify is NOT invented', () => {
 
 test('t937: the rows the report calls old are marked legacy — and the current ones are not', () => {
   const legacy = {
-    claude: ['claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-8[1m]', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-6[1m]'],
+    // t-2138: Fable 5.2 supersedes Fable 5.1 (same tier); Mythos 5.1 likewise under Mythos 5.2.
+    claude: ['claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-8[1m]', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-6[1m]'],
     codex: ['gpt-5.5'], grok: ['grok-4.5'], kimi: ['kimi-code/kimi-for-coding-highspeed'],
     // t-2091 (2026-10-31): the Claude options were stale at the 4.6 generation, now folded
     // legacy alongside the pre-existing four. "Gemini 3.1 Pro (High)" stays current and
@@ -112,7 +113,7 @@ test('t937: the rows the report calls old are marked legacy — and the current 
     const marked = entries(p).filter((m) => m.legacy).map((m) => m.id);
     assert.deepEqual(marked, ids, `${p}: legacy set`);
   }
-  for (const id of ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5-20251001']) {
+  for (const id of ['claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5-20251001']) {
     assert.equal(byId('claude', id).legacy, undefined, `${id} is current`);
   }
 });

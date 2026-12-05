@@ -54,3 +54,17 @@ test('Claude picker unchanged: only codex merges the live list', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/store/config.ts'), 'utf8');
   assert.match(src, /if \(provider !== 'codex' \|\| !codexLive\) return list;/);
 });
+
+test('C: Mythos 5.1/5.2 and Fable 5.2 are offered and priced from the published table', () => {
+  const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/shared/modelCatalog.json'), 'utf8')).providers.claude;
+  const byId = new Map(cat.map((m) => [m.id, m]));
+  for (const id of ['claude-fable-5-2', 'claude-mythos-5-2', 'claude-mythos-5-1']) assert.ok(byId.has(id), id);
+  assert.match(byId.get('claude-mythos-5-2').label, /restricted access/);
+  const { priceFor } = loadTs('src/main/pricing.ts');
+  const p = (id) => { const x = priceFor(id); return [x.inputPerM, x.outputPerM, x.cacheReadPerM, x.cacheWritePerM]; };
+  assert.deepEqual(p('claude-fable-5-2'), [8, 40, 0.2, 10]);
+  assert.deepEqual(p('claude-mythos-5-2'), [8, 40, 0.2, 10]);
+  assert.deepEqual(p('claude-mythos-5-1'), [10, 50, 0.25, 12.5]);
+  assert.deepEqual(p('claude-fable-5-1'), [10, 50, 0.25, 12.5], 'unchanged');
+  assert.deepEqual(p('claude-opus-5-5'), [4, 20, 0.2, 5], 'unchanged');
+});
