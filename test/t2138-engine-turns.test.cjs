@@ -133,10 +133,31 @@ test('Claude connector unchanged: verification, cadence and the draft hold stay 
   assert.equal(shouldVerifySubmit('codex', nudge), false, 'Codex/Kimi stay off the forever-Enter path');
   assert.equal(shouldVerifySubmit('kimi', nudge), false);
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
-  assert.match(src, /\.\.\.\(inferAgentProvider\(undefined, a\?\.provider\) !== 'claude'\s*\n\s*\? \{ inboxKey:/, 'no inboxKey (no back-off) for Claude workers');
+  assert.match(src, /\.\.\.\(inferAgentProvider\(undefined, a\?\.provider\) !== 'claude'\s*\n(?:\s*\/\/.*\n)*\s*\? \{ inboxKey:/, 'no inboxKey (no back-off) for Claude workers');
   assert.match(src, /\.\.\.\(provider !== 'claude' && marker \? \{ marker \} : \{\}\)/, 'main: marker only off-Claude');
   assert.match(src, /\(provider === 'codex' \|\| provider === 'kimi'\)\s*\n\s*\? \(\) => workerWake\.lastPromptSubmit/, 'main: evidence only for codex/kimi');
   assert.match(src, /function engineHoldsNudge\(agentId: string, provider: AgentProvider \| undefined, now: number\): boolean \{\n\s*if \(provider !== 'codex' && provider !== 'kimi'\) return false;/, 'engine gate never touches Claude');
   const r = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/hooks/useHive.ts'), 'utf8');
   assert.match(r, /const draftMarker = inferAgentProvider\(target\.command, target\.provider\) !== 'claude' \? nudgeMarker\(typed\) : undefined;/);
+});
+
+test("Jim's P2-a/P3: non-string codex_error_info, same-day reset form", () => {
+  const { lastCodexTurn, parseResetAt } = loadTs('src/main/engineTurns.ts');
+  const odd = JSON.stringify({ timestamp: '2026-10-04T05:00:00.000Z', type: 'event_msg', payload: { type: 'task_complete', error: { message: "You've hit your usage limit.", codex_error_info: { usage_limit_exceeded: { resets_in: 3600 } } } } });
+  const t = lastCodexTurn([codexOk, odd]);
+  assert.equal(t.ok, false, 'the newest record wins; it is not skipped as torn');
+  assert.equal(t.cls, 'quota');
+  const base = new Date(2026, 9, 4, 18, 0).getTime();
+  assert.equal(parseResetAt('try again at 7:43 PM.', base), new Date(2026, 9, 4, 19, 43).getTime());
+  assert.equal(parseResetAt('try again at 5:10 PM.', base), new Date(2026, 9, 5, 17, 10).getTime(), 'already past today: tomorrow');
+  assert.equal(parseResetAt('try again at 7:43 PM.'), undefined, 'no base, no guess');
+});
+
+test("Jim's P2-b: the engine hold uses its own question-less card, never the pausing wedge ask", () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const body = src.slice(src.indexOf('function engineHoldsNudge('), src.indexOf('function engineHoldsNudge(') + 1500);
+  assert.ok(!body.includes('askAboutTerminalWedge'), 'no wedge ask from the engine gate');
+  const card = src.slice(src.indexOf('function noteEngineCard('), src.indexOf('function engineHoldsNudge('));
+  assert.ok(!card.includes('humanQA'), 'no question: dismissing it cannot pause delivery');
+  assert.match(card, /hive\.patchTask\(id, \{ status: 'done' \}\)/, 'closed by the next successful turn');
 });

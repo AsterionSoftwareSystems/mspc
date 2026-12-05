@@ -18,7 +18,7 @@
  *
  * Pure parsing is exported separately from the file walk so the tests need no file system.
  */
-import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type EngineErrorClass = 'quota' | 'auth' | 'policy' | 'capacity' | 'connection' | 'other';
@@ -56,10 +56,20 @@ export function classifyEngineError(e: { code?: string; info?: string; name?: st
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-/** "… try again at Oct 9th, 2026 7:43 PM." (Codex). Local time, as the CLI printed it. */
-export function parseResetAt(message: string | undefined): number | undefined {
+/** "… try again at Oct 9th, 2026 7:43 PM." (Codex), or the same-day form "… try again at 7:43 PM."
+ *  (Jim P3), which is the next such clock time at or after `base` (the failure's own time).
+ *  Local time, as the CLI printed it. */
+export function parseResetAt(message: string | undefined, base?: number): number | undefined {
   const m = /try again at ([A-Za-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}),? (\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(message ?? '');
-  if (!m) return undefined;
+  if (!m) {
+    const t = /try again at (\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(message ?? '');
+    if (!t || base === undefined) return undefined;
+    let hh = Number(t[1]);
+    if (t[3]) { const pm = t[3].toUpperCase() === 'PM'; if (hh === 12) hh = pm ? 12 : 0; else if (pm) hh += 12; }
+    const d = new Date(base); d.setHours(hh, Number(t[2]), 0, 0);
+    if (d.getTime() < base) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
   const mon = MONTHS.indexOf(m[1].toLowerCase());
   if (mon < 0) return undefined;
   let h = Number(m[4]);
@@ -72,7 +82,7 @@ function turn(ok: boolean, at: number, err?: { code?: string; info?: string; nam
   if (ok || !err) return { ok: true, at };
   const message = (err.message ?? '').slice(0, MESSAGE_CAP);
   const cls = classifyEngineError(err);
-  const resetAt = cls === 'quota' ? parseResetAt(err.message) : undefined;
+  const resetAt = cls === 'quota' ? parseResetAt(err.message, at) : undefined;
   return { ok: false, at, cls, message, ...(resetAt ? { resetAt } : {}) };
 }
 
@@ -82,11 +92,14 @@ export function lastCodexTurn(lines: readonly string[]): EngineTurn | null {
     const l = lines[i];
     if (!l.includes('"task_complete"')) continue;
     try {
-      const e = JSON.parse(l) as { timestamp?: string; payload?: { type?: string; error?: { message?: string; codex_error_info?: string } | null } };
+      const e = JSON.parse(l) as { timestamp?: string; payload?: { type?: string; error?: { message?: unknown; codex_error_info?: unknown } | null } };
       if (e.payload?.type !== 'task_complete') continue;
       const at = Date.parse(e.timestamp ?? '') || 0;
       const err = e.payload.error;
-      return turn(!err, at, err ? { message: err.message, info: err.codex_error_info } : undefined);
+      // Jim P2-a: codex_error_info is not always a string (an object/variant on some errors);
+      // a throw here made this line look torn and an OLDER task_complete win.
+      const info = err?.codex_error_info;
+      return turn(!err, at, err ? { message: typeof err.message === 'string' ? err.message : JSON.stringify(err.message ?? ''), info: typeof info === 'string' ? info : info == null ? undefined : JSON.stringify(info) } : undefined);
     } catch { /* a torn last line: keep looking further up */ }
   }
   return null;
@@ -107,8 +120,20 @@ export function lastKimiTurn(lines: readonly string[]): EngineTurn | null {
   return null;
 }
 
-/** Newest file matching `pick` under `dir`, at most `depth` levels down. */
-function newestFile(dir: string, depth: number, pick: (name: string) => boolean): string | null {
+/** Jim P3: the evidence poll runs every 100 ms during a hold; walking the sessions tree each time
+ *  is wasted work. The newest file is re-resolved at most every NEWEST_TTL_MS per directory (a new
+ *  session file appears only on a respawn, and the tail read below is always fresh). */
+const NEWEST_TTL_MS = 5000;
+const newestCache = new Map<string, { at: number; path: string | null }>();
+function newestFile(dir: string, depth: number, pick: (name: string) => boolean, now = Date.now()): string | null {
+  const c = newestCache.get(dir);
+  if (c && now - c.at < NEWEST_TTL_MS && (c.path === null || existsSync(c.path))) return c.path;
+  const p = walkNewest(dir, depth, pick);
+  newestCache.set(dir, { at: now, path: p });
+  return p;
+}
+
+function walkNewest(dir: string, depth: number, pick: (name: string) => boolean): string | null {
   let best: string | null = null; let bestM = -1;
   const walk = (d: string, left: number): void => {
     let names: string[];

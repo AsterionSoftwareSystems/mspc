@@ -179,7 +179,7 @@ import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
 import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, WORKER_WAKE_HOLDING_REPEATS, WORKER_WAKE_IDLE_MS, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
-import { EngineErrorGate, engineTurnStartedSince, readLastEngineTurn } from './engineTurns';
+import { EngineErrorGate, engineTurnStartedSince, readLastEngineTurn, type EngineTurn } from './engineTurns';
 import { CODEX_NPM_PACKAGE, codexInstallArgs, compareVersions, parseCodexVersion, planCodexUpdate, type CodexAgentState } from './codexUpdate';
 import { parseCodexModelsCache, pickNewestCatalog, type LiveCodexCatalog } from '../shared/codexModels';
 import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
@@ -10263,6 +10263,34 @@ let workerWakeTimer: ReturnType<typeof setInterval> | null = null;
  *  engine's own reset time (or a 30-min probe) and raises the agent's ONE wedge card with the
  *  engine's words; every distinct failure is logged once as `engine-error`. */
 const engineGate = new EngineErrorGate();
+/** Jim P2-b: the engine hold has its OWN card, not the terminal-wedge ask. That card carries a
+ *  humanQA whose answer/dismissal PAUSES delivery until Resume, so a human dismissing a quota
+ *  notice would have left the agent paused past the reset. This one has no question: it informs,
+ *  is updated in place on each new failure, and is closed by the agent's next successful turn.
+ *  Dismissing (closing) it changes nothing about delivery; the gate resumes at the reset itself. */
+const engineCardOpen = new Set<string>();
+function noteEngineCard(agentId: string, provider: 'codex' | 'kimi', t: EngineTurn | null): void {
+  const id = `engine-error-${agentId}`;
+  try {
+    if (!t) {
+      if (engineCardOpen.delete(agentId)) hive.patchTask(id, { status: 'done' });
+      return;
+    }
+    const name = hive.registry().agents[agentId]?.name ?? agentId;
+    const engine = provider === 'codex' ? 'Codex' : 'Kimi';
+    const what = t.cls === 'quota' ? 'usage limit' : 'login/auth error';
+    const until = t.resetAt ? `resumes automatically at ${new Date(t.resetAt).toLocaleString()}` : 're-checks every 30 min';
+    const text = {
+      title: `${name}: ${engine} ${what}; ${until}`,
+      description: `${engine} ended ${name}'s last turn with: "${t.message}". The app stopped nudging ${name} and ${until}; nothing is paused, and closing this card changes nothing about delivery.`
+        + (t.cls === 'auth' ? ` To fix it now, log the ${engine} account in again (Settings → accounts).` : '')
+    };
+    if (!hive.patchTask(id, { ...text, status: 'blocked' })) {
+      hive.addTask({ id, ...text, status: 'blocked', dependsOn: [], priority: 2, createdAt: new Date().toISOString() });
+    }
+    engineCardOpen.add(agentId);
+  } catch { /* a card is best-effort; the hold itself already happened */ }
+}
 function engineHoldsNudge(agentId: string, provider: AgentProvider | undefined, now: number): boolean {
   if (provider !== 'codex' && provider !== 'kimi') return false;
   const root = hive.root();
@@ -10274,12 +10302,9 @@ function engineHoldsNudge(agentId: string, provider: AgentProvider | undefined, 
       hive.appendLog({ kind: 'engine-error', agentId, provider, cls: t.cls, message: t.message, at: t.at,
         ...(t.resetAt ? { resetAt: t.resetAt } : {}), held: g.hold });
     } catch { /* logging never blocks the watchdog */ }
-    if (g.hold) {
-      const engine = provider === 'codex' ? 'Codex' : 'Kimi';
-      const until = t.resetAt ? `; holding nudges until ${new Date(t.resetAt).toISOString()}` : '; holding nudges, re-checking every 30 min';
-      askAboutTerminalWedge(agentId, `${engine} ${t.cls} error on its last turn: ${t.message}${until}`, t.at);
-    }
+    if (g.hold) noteEngineCard(agentId, provider, t);
   }
+  if (!g.turn || g.turn.ok) noteEngineCard(agentId, provider, null);
   if (g.hold) console.log(`[worker-wake] ${agentId}: engine reports ${g.turn?.cls}, not nudging`);
   return g.hold;
 }
@@ -10991,7 +11016,8 @@ function runWorkerWakeBeat(): void {
       // Codex/Kimi only, by the human's rule that the Claude connector does not change: without
       // an inboxKey a Claude worker keeps the exact 60 s cadence it has today.
       ...(inferAgentProvider(undefined, a?.provider) !== 'claude'
-        ? { inboxKey: inbox.map((m) => m.id).filter(Boolean).sort().join('|') } : {}),
+        // Jim P3: an id-less message is keyed on what identifies it, so it still counts.
+        ? { inboxKey: inbox.map((m) => m.id || `${m.from ?? ''}@${m.created_at ?? ''}:${m.subject ?? ''}`).sort().join('|') } : {}),
       assignedDoing: assignedDoing.has(agentId),
       autoDeliveryPaused: snap.autoDeliveryPaused,
       paused: snap.paused,
