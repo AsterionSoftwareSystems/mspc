@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { sanitizeProviderPlans } from '../shared/providerPlans';
-import { sanitizeCodexAccountLabels } from '../shared/codexAccounts';
+import { sanitizeCodexAccountLabels, sanitizeCodexAccountName } from '../shared/codexAccounts';
 import { DEFAULT_TASK_ARCHIVE_DAYS } from '../shared/taskArchive';
 import { clampWindowTripPercent } from './usageWindows';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -509,6 +509,9 @@ export interface HarnessConfig {
   /** t-948: the operator's name for each Codex account, keyed by account name ('default' =
    *  ~/.codex). Labels only; writeConfig drops invalid names and empty labels. */
   codexAccountLabels?: Record<string, string>;
+  /** t-2138 (E): the human's preference order for the Codex account pool (account names; the
+   *  default ~/.codex login is 'default'). Unset = Pro first, then Plus, by the plan Codex reports. */
+  codexAccountOrder?: string[];
 
   // ─── Card archiving (t-2004) ───────────────────────────────────────────────
   /** Master toggle for moving settled `done` cards out of `tasks.json` into
@@ -965,6 +968,11 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   if (patch.providerPlans !== undefined) next.providerPlans = sanitizeProviderPlans(patch.providerPlans);
   // t-948: Codex account names are labels keyed by a valid account name, nothing else.
   if (patch.codexAccountLabels !== undefined) next.codexAccountLabels = sanitizeCodexAccountLabels(patch.codexAccountLabels);
+  // t-2138 (E): an order is a de-duplicated list of valid account names, nothing else.
+  if (patch.codexAccountOrder !== undefined) {
+    const raw = Array.isArray(patch.codexAccountOrder) ? patch.codexAccountOrder : [];
+    next.codexAccountOrder = [...new Set(raw.map((n) => (n === 'default' ? 'default' : sanitizeCodexAccountName(n))).filter((n): n is string => !!n))].slice(0, 50);
+  }
   // t-583 S2b (Kelly's S3 note 3): the window brake's percent is clamped here too, not only in Settings.
   if (patch.circuitBreaker && 'windowTripPercent' in patch.circuitBreaker) {
     next.circuitBreaker = { ...patch.circuitBreaker, windowTripPercent: clampWindowTripPercent(patch.circuitBreaker.windowTripPercent) };

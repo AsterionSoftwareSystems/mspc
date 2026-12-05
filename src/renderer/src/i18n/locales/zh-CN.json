@@ -350,7 +350,15 @@
       "cliCheck": "重新检查",
       "cliUpdateWait": "等待中：{{reason}}。更新不会打断正在进行的回合。",
       "cliUpdated": "已安装 Codex CLI {{version}}；已恢复 {{count}} 个代理。",
-      "cliUpdateFailed": "Codex CLI 更新失败：{{error}}"
+      "cliUpdateFailed": "Codex CLI 更新失败：{{error}}",
+      "poolHeading": "账户池",
+      "poolExplainer": "当 Codex 代理的账户达到使用上限时，应用会将其切换到此处下一个已登录且有余量的账户，并恢复其会话。",
+      "poolWindow": "{{window}} 已用 {{used}}% · {{at}} 重置",
+      "poolExhausted": "已达上限，直到 {{at}}",
+      "poolNoData": "尚无使用记录",
+      "poolNotLoggedIn": "未登录",
+      "poolUp": "↑",
+      "poolDown": "↓"
     },
     "accounts": {
       "otherProviders": "Other engines",

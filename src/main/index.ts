@@ -179,7 +179,9 @@ import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
 import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, WORKER_WAKE_HOLDING_REPEATS, WORKER_WAKE_IDLE_MS, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
-import { EngineErrorGate, engineTurnStartedSince, readLastEngineTurn, type EngineTurn } from './engineTurns';
+import { EngineErrorGate, codexRolloutTail, engineTurnStartedSince, readLastEngineTurn, type EngineTurn } from './engineTurns';
+import { effectiveOrder, exhausted, lastRateLimits, pickAccount, type AccountWindows } from '../shared/codexPool';
+import { listCodexAccounts } from '../shared/codexAccounts';
 import { CODEX_NPM_PACKAGE, codexInstallArgs, compareVersions, parseCodexVersion, planCodexUpdate, type CodexAgentState } from './codexUpdate';
 import { parseCodexModelsCache, pickNewestCatalog, type LiveCodexCatalog } from '../shared/codexModels';
 import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
@@ -10281,6 +10283,92 @@ let workerWakeTimer: ReturnType<typeof setInterval> | null = null;
  *  engine's own reset time (or a 30-min probe) and raises the agent's ONE wedge card with the
  *  engine's words; every distinct failure is logged once as `engine-error`. */
 const engineGate = new EngineErrorGate();
+
+// ─── t-2138 (E): the Codex account pool ─────────────────────────────────────
+/** account → until (epoch ms): a usage-limit error seen on that account, not yet reset. */
+const codexExhaustedUntil = new Map<string, number>();
+/** agentId → when the pool's earliest account resets (a held agent re-tries the move then). */
+const codexPoolRetryAt = new Map<string, number>();
+/** Each Codex account's windows, from the newest `rate_limits` any of its workers' rollouts
+ *  recorded, plus the usage-limit errors seen; the accounts, which are logged in, and the order. */
+function codexPoolState(now = Date.now()): { windows: Map<string, AccountWindows>; order: string[]; loggedIn: Set<string>; entries: ReturnType<typeof listCodexAccounts> } {
+  const windows = new Map<string, AccountWindows>();
+  const root = hive.root();
+  const reg = hive.registry();
+  if (root) {
+    for (const [id, a] of Object.entries(reg.agents)) {
+      if (a?.archived || inferAgentProvider(undefined, a?.provider) !== 'codex') continue;
+      const account = a?.account || 'default';
+      const rl = lastRateLimits(codexRolloutTail(join(root, 'agents', id)));
+      if (rl && !((windows.get(account)?.at ?? -1) >= rl.at)) windows.set(account, { account, ...rl });
+    }
+  }
+  for (const [account, until] of codexExhaustedUntil) {
+    if (until <= now) { codexExhaustedUntil.delete(account); continue; }
+    const w = windows.get(account) ?? { account, planType: null, primary: null, secondary: null, at: 0 };
+    windows.set(account, { ...w, exhaustedUntil: until });
+  }
+  const entries = (() => { try { return listCodexAccounts(); } catch { return []; } })();
+  const loggedIn = new Set(entries.filter((e) => e.login === 'logged-in').map((e) => e.name));
+  return { windows, order: effectiveOrder(readConfig().codexAccountOrder, entries.map((e) => e.name), windows), loggedIn, entries };
+}
+
+/** Move a Codex agent whose account hit its usage limit to the next account with headroom.
+ *  Its session lives in its OWN CODEX_HOME (only auth.json points at the account), so the
+ *  respawn resumes the same session under the new login. True when a move started. Never for a
+ *  paused/halted agent, an ephemeral worker or an isolated worktree (the same refusals as
+ *  UNSTICK's restart). */
+function codexPoolMove(agentId: string, t: EngineTurn, now: number): boolean {
+  try {
+    const from = hive.registry().agents[agentId]?.account || 'default';
+    codexExhaustedUntil.set(from, t.resetAt && t.resetAt > now ? t.resetAt : now + 30 * 60_000);
+    const pool = codexPoolState(now);
+    const pick = pickAccount(from, pool.order, pool.loggedIn, pool.windows, now);
+    if (pick.kind === 'none') {
+      // Every logged-in account is out too. The hold + ONE card apply (the caller), and the move is
+      // re-tried when the EARLIEST account resets, not only when this agent's own one does.
+      if (pick.earliestReset) codexPoolRetryAt.set(agentId, pick.earliestReset); else codexPoolRetryAt.delete(agentId);
+      try { hive.appendLog({ kind: 'codex-pool-none', agentId, from, earliestReset: pick.earliestReset }); } catch { /* best-effort */ }
+      return false;
+    }
+    codexPoolRetryAt.delete(agentId);
+    const ptyId = restartPorts.ptyFor(agentId);
+    const snap = control.snapshot(agentId);
+    if (!ptyId || snap.paused || snap.halted || restartPorts.isWorker(ptyId) || restartPorts.hasWorktree(ptyId)) return false;
+    const owner = restartPorts.ownerOf(ptyId);
+    if (!owner) return false;
+    const label = (a: string): string => { const w = pool.windows.get(a); return `${a}${w?.planType ? ` (${w.planType})` : ''}`; };
+    const resetAt = codexExhaustedUntil.get(from) ?? null;
+    engineGate.clearBefore(agentId, now);
+    noteEngineCard(agentId, 'codex', null);
+    void restartPorts.forceStop(ptyId).then((r) => {
+      if (!r.ok || owner.isDestroyed()) return;
+      owner.send('agent:codexAccountMove', { ptyId, agentId, account: pick.to,
+        note: `moved from ${label(from)} to ${label(pick.to)}; ${from} resets at ${resetAt ? new Date(resetAt).toLocaleString() : 'an unknown time'}` });
+    });
+    try { hive.appendLog({ kind: 'codex-account-move', agentId, from, to: pick.to, fromResetsAt: resetAt }); } catch { /* best-effort */ }
+    return true;
+  } catch { return false; }
+}
+
+ipcMain.handle('codex:pool', () => {
+  const now = Date.now();
+  const p = codexPoolState(now);
+  const labels = readConfig().codexAccountLabels ?? {};
+  return {
+    order: p.order,
+    accounts: p.order.map((name) => {
+      const w = p.windows.get(name);
+      const ex = exhausted(w, now);
+      return { name, label: labels[name], loggedIn: p.loggedIn.has(name), planType: w?.planType ?? null,
+        primary: w?.primary ?? null, secondary: w?.secondary ?? null, exhaustedUntil: ex.out ? ex.until : null, seenAt: w?.at ?? null };
+    })
+  };
+});
+ipcMain.handle('codex:setAccountOrder', (_evt, order: unknown) => {
+  writeConfig({ codexAccountOrder: Array.isArray(order) ? order.filter((x): x is string => typeof x === 'string') : [] });
+  return { ok: true };
+});
 /** Jim P2-b: the engine hold has its OWN card, not the terminal-wedge ask. That card carries a
  *  humanQA whose answer/dismissal PAUSES delivery until Resume, so a human dismissing a quota
  *  notice would have left the agent paused past the reset. This one has no question: it informs,
@@ -10297,7 +10385,10 @@ function noteEngineCard(agentId: string, provider: 'codex' | 'kimi', t: EngineTu
     const name = hive.registry().agents[agentId]?.name ?? agentId;
     const engine = provider === 'codex' ? 'Codex' : 'Kimi';
     const what = t.cls === 'quota' ? 'usage limit' : 'login/auth error';
-    const until = t.resetAt ? `resumes automatically at ${new Date(t.resetAt).toLocaleString()}` : 're-checks every 30 min';
+    const poolAt = provider === 'codex' ? codexPoolRetryAt.get(agentId) : undefined;
+    const until = poolAt && (!t.resetAt || poolAt < t.resetAt)
+      ? `every logged-in Codex account is at its limit; the earliest resets at ${new Date(poolAt).toLocaleString()}, and the agent moves there then`
+      : t.resetAt ? `resumes automatically at ${new Date(t.resetAt).toLocaleString()}` : 're-checks every 30 min';
     const text = {
       title: `${name}: ${engine} ${what}; ${until}`,
       description: `${engine} ended ${name}'s last turn with: "${t.message}". The app stopped nudging ${name} and ${until}; nothing is paused, and closing this card changes nothing about delivery.`
@@ -10314,6 +10405,15 @@ function engineHoldsNudge(agentId: string, provider: AgentProvider | undefined, 
   const root = hive.root();
   if (!root) return false;
   const g = engineGate.check(agentId, readLastEngineTurn(provider, join(root, 'agents', agentId)), now);
+  // t-2138 (E): a Codex usage limit first tries the account pool — move this agent to another
+  // logged-in account with headroom and respawn it resuming. Only when no account can take it
+  // does the hold below (and its card) apply.
+  if (g.fresh && g.hold && g.turn && provider === 'codex' && g.turn.cls === 'quota' && codexPoolMove(agentId, g.turn, now)) return true;
+  // Held because the whole pool was out: re-try the move once the earliest account has reset.
+  if (!g.fresh && g.hold && g.turn && provider === 'codex' && g.turn.cls === 'quota' && (codexPoolRetryAt.get(agentId) ?? Infinity) <= now) {
+    codexPoolRetryAt.delete(agentId);
+    if (codexPoolMove(agentId, g.turn, now)) return true;
+  }
   if (g.fresh && g.turn && !g.turn.ok) {
     const t = g.turn;
     try {

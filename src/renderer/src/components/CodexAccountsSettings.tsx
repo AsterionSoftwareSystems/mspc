@@ -187,6 +187,7 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
         {t('settings.codexAccounts.explainer')}
       </div>
       <CodexCliUpdateRow />
+      <CodexPoolSection />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {accounts.map((entry) => entry.name === 'default'
@@ -334,6 +335,50 @@ function CodexCliUpdateRow() {
       </div>
       {st?.plan.action === 'wait' && <div style={{ color: 'var(--cth-ink-500)' }}>{t('settings.codexAccounts.cliUpdateWait', { reason: st.plan.reason })}</div>}
       {msg && <div style={{ color: 'var(--cth-ink-500)' }}>{msg}</div>}
+    </div>
+  );
+}
+
+/** t-2138 (E): the Codex account pool. Accounts in preference order (the next one an agent moves
+ *  to when its account hits its usage limit), with the usage windows Codex itself reported. */
+function CodexPoolSection() {
+  const { t } = useTranslation();
+  const [pool, setPool] = useState<Awaited<ReturnType<typeof window.cth.codexPool>> | null>(null);
+  const load = async () => { try { setPool(await window.cth.codexPool()); } catch { /* panel stays empty */ } };
+  useEffect(() => { void load(); const h = setInterval(() => { void load(); }, 60_000); return () => clearInterval(h); }, []);
+  if (!pool || pool.accounts.length < 2) return null;
+  const move = async (i: number, d: -1 | 1) => {
+    const order = [...pool.order];
+    const j = i + d;
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    await window.cth.codexSetAccountOrder(order);
+    void load();
+  };
+  const fmtWin = (w: { usedPercent: number; windowMinutes: number | null; resetsAt: number | null } | null) => !w ? null
+    : t('settings.codexAccounts.poolWindow', {
+      used: Math.round(w.usedPercent),
+      window: w.windowMinutes === null ? '?' : w.windowMinutes >= 1440 ? `${Math.round(w.windowMinutes / 1440)}d` : `${Math.round(w.windowMinutes / 60)}h`,
+      at: w.resetsAt ? new Date(w.resetsAt).toLocaleString() : '?'
+    });
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+      <div style={{ fontWeight: 600 }}>{t('settings.codexAccounts.poolHeading')}</div>
+      <div style={{ color: 'var(--cth-ink-500)' }}>{t('settings.codexAccounts.poolExplainer')}</div>
+      {pool.accounts.map((a, i) => (
+        <div key={a.name} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ minWidth: 18 }}>{i + 1}.</span>
+          <span style={{ fontWeight: 600 }}>{a.label || a.name}</span>
+          {a.planType && <span>({a.planType})</span>}
+          <span style={{ color: 'var(--cth-ink-500)' }}>
+            {!a.loggedIn ? t('settings.codexAccounts.poolNotLoggedIn')
+              : a.exhaustedUntil ? t('settings.codexAccounts.poolExhausted', { at: new Date(a.exhaustedUntil).toLocaleString() })
+              : [fmtWin(a.primary), fmtWin(a.secondary)].filter(Boolean).join(' · ') || t('settings.codexAccounts.poolNoData')}
+          </span>
+          <PixelButton size="sm" variant="ghost" disabled={i === 0} onClick={() => void move(i, -1)}>{t('settings.codexAccounts.poolUp')}</PixelButton>
+          <PixelButton size="sm" variant="ghost" disabled={i === pool.accounts.length - 1} onClick={() => void move(i, 1)}>{t('settings.codexAccounts.poolDown')}</PixelButton>
+        </div>
+      ))}
     </div>
   );
 }

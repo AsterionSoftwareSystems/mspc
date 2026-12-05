@@ -350,7 +350,15 @@
       "cliCheck": "Volver a revisar",
       "cliUpdateWait": "Esperando: {{reason}}. La actualización nunca corta un turno.",
       "cliUpdated": "Codex CLI {{version}} instalado; {{count}} agente(s) reanudados.",
-      "cliUpdateFailed": "Falló la actualización de Codex CLI: {{error}}"
+      "cliUpdateFailed": "Falló la actualización de Codex CLI: {{error}}",
+      "poolHeading": "Grupo de cuentas",
+      "poolExplainer": "Cuando la cuenta de un agente Codex llega a su límite de uso, la app lo pasa a la siguiente cuenta con sesión iniciada y margen, y retoma su sesión.",
+      "poolWindow": "{{used}}% de {{window}} · se renueva {{at}}",
+      "poolExhausted": "en el límite hasta {{at}}",
+      "poolNoData": "sin uso registrado todavía",
+      "poolNotLoggedIn": "sin sesión iniciada",
+      "poolUp": "↑",
+      "poolDown": "↓"
     },
     "accounts": {
       "otherProviders": "Otros motores",

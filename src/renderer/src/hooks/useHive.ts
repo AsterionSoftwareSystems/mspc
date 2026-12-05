@@ -1864,6 +1864,14 @@ export function useHive(config: HarnessConfig | null): void {
     const offUnstick = window.cth.onUnstickRestart?.((e) => {
       if (typeof e?.ptyId === 'string') void revive(e.ptyId, 'restarted by the orchestrator (unstick)');
     });
+    // t-2138 (E): main stopped a Codex agent whose account hit its usage limit — switch it to the
+    // pool's next account (null = the default ~/.codex login), then respawn RESUMING its session
+    // (its sessions live in its own CODEX_HOME; only auth.json follows the account).
+    const offCodexMove = window.cth.onCodexAccountMove?.((e) => {
+      if (typeof e?.ptyId !== 'string' || typeof e.agentId !== 'string' || typeof e.account !== 'string') return;
+      useStore.getState().updateAgent(e.agentId, { account: e.account === 'default' ? undefined : e.account });
+      void revive(e.ptyId, e.note || `moved to Codex account ${e.account}`);
+    });
     // t-2025: main stopped this agent for the `rotate` context trigger — respawn fresh
     // (no --resume) and type the seed text (notice + memory.md) as its first turn.
     const offRotate = window.cth.onRotateSession?.((e) => {
@@ -1874,6 +1882,6 @@ export function useHive(config: HarnessConfig | null): void {
         });
       }
     });
-    return () => { offPower?.(); offUnstick?.(); offRotate?.(); };
+    return () => { offPower?.(); offUnstick?.(); offRotate?.(); offCodexMove?.(); };
   }, [config?.onboardingComplete]);
 }

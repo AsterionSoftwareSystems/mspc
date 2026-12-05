@@ -350,7 +350,15 @@
       "cliCheck": "تحقق مجددًا",
       "cliUpdateWait": "بانتظار: {{reason}}. لا يقاطع التحديث أي دور جارٍ.",
       "cliUpdated": "تم تثبيت Codex CLI {{version}}؛ استُؤنف {{count}} وكيل.",
-      "cliUpdateFailed": "فشل تحديث Codex CLI: {{error}}"
+      "cliUpdateFailed": "فشل تحديث Codex CLI: {{error}}",
+      "poolHeading": "مجموعة الحسابات",
+      "poolExplainer": "عندما يبلغ حساب وكيل Codex حد الاستخدام، ينقله التطبيق إلى الحساب التالي المسجَّل دخوله والذي لديه متسع، ويستأنف جلسته.",
+      "poolWindow": "{{used}}% من {{window}} · يُعاد ضبطه {{at}}",
+      "poolExhausted": "عند الحد حتى {{at}}",
+      "poolNoData": "لا استخدام مسجَّل بعد",
+      "poolNotLoggedIn": "غير مسجَّل الدخول",
+      "poolUp": "↑",
+      "poolDown": "↓"
     },
     "accounts": {
       "otherProviders": "Other engines",

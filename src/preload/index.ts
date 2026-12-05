@@ -561,6 +561,15 @@ export interface CodexUpdateResult {
   error?: string;
 }
 
+/** t-2138 (E) */
+export interface CodexAccountMoveEvent { ptyId: string; agentId: string; account: string; note: string }
+export interface CodexPoolWindow { usedPercent: number; windowMinutes: number | null; resetsAt: number | null }
+export interface CodexPoolView {
+  order: string[];
+  accounts: Array<{ name: string; label?: string; loggedIn: boolean; planType: string | null;
+    primary: CodexPoolWindow | null; secondary: CodexPoolWindow | null; exhaustedUntil: number | null; seenAt: number | null }>;
+}
+
 export interface UnstickRestartEvent {
   ptyId: string;
   agentId: string;
@@ -1397,6 +1406,16 @@ const api = {
     return () => ipcRenderer.removeListener('power:resume', listener);
   },
   /** t-624b: god's UNSTICK restart rung stopped this agent; respawn it resuming its session. */
+  /** t-2138 (E): main stopped this Codex agent because its account hit its usage limit; the
+   *  renderer switches the agent to `account` and respawns it resuming its session. */
+  onCodexAccountMove: (cb: (e: CodexAccountMoveEvent) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: CodexAccountMoveEvent) => cb(payload);
+    ipcRenderer.on('agent:codexAccountMove', listener);
+    return () => ipcRenderer.removeListener('agent:codexAccountMove', listener);
+  },
+  /** t-2138 (E): the Codex account pool — order, and each account's usage windows. */
+  codexPool: (): Promise<CodexPoolView> => ipcRenderer.invoke('codex:pool'),
+  codexSetAccountOrder: (order: string[]): Promise<{ ok: boolean }> => ipcRenderer.invoke('codex:setAccountOrder', order),
   onUnstickRestart: (cb: (e: UnstickRestartEvent) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, payload: UnstickRestartEvent) => cb(payload);
     ipcRenderer.on('agent:unstickRestart', listener);

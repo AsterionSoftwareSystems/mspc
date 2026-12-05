@@ -167,6 +167,12 @@ function tailLines(file: string): string[] {
   finally { if (fd !== null) try { closeSync(fd); } catch { /* ignore */ } }
 }
 
+/** t-2138 (E): the tail of a Codex worker's newest rollout (for its account's rate_limits). */
+export function codexRolloutTail(agentDir: string): string[] {
+  const f = newestFile(join(agentDir, '.codex', 'sessions'), 3, (n) => n.startsWith('rollout-') && n.endsWith('.jsonl'));
+  return f ? tailLines(f) : [];
+}
+
 /** The agent's last engine turn, or null when the engine is not Codex/Kimi or left no record. */
 export function readLastEngineTurn(provider: string | undefined, agentDir: string): EngineTurn | null {
   if (provider === 'codex') {
@@ -224,8 +230,14 @@ export const ENGINE_BLOCK_RECHECK_MS = 30 * 60_000;
  */
 export class EngineErrorGate {
   private seen = new Map<string, number>(); // agentId → `at` of the failure already reported
+  /** t-2138 (E): failures recorded at or before this time no longer count (the agent was moved
+   *  to another account and respawned; its rollout still ends in the old account's error). */
+  private ignoreUntil = new Map<string, number>();
+
+  clearBefore(agentId: string, at: number): void { this.ignoreUntil.set(agentId, at); this.seen.delete(agentId); }
 
   check(agentId: string, t: EngineTurn | null, now: number): { hold: boolean; fresh: boolean; turn?: EngineTurn } {
+    if (t && !t.ok && t.at <= (this.ignoreUntil.get(agentId) ?? 0)) t = null;
     if (!t || t.ok || !t.cls) { this.seen.delete(agentId); return { hold: false, fresh: false }; }
     const fresh = this.seen.get(agentId) !== t.at;
     if (fresh) this.seen.set(agentId, t.at);
@@ -234,5 +246,5 @@ export class EngineErrorGate {
     return { hold: now < until, fresh, turn: t };
   }
 
-  forget(agentId: string): void { this.seen.delete(agentId); }
+  forget(agentId: string): void { this.seen.delete(agentId); /* ignoreUntil survives a respawn on purpose */ }
 }

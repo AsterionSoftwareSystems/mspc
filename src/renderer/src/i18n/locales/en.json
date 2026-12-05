@@ -350,7 +350,15 @@
       "cliCheck": "Check again",
       "cliUpdateWait": "Waiting: {{reason}}. The update never interrupts a turn.",
       "cliUpdated": "Codex CLI {{version}} installed; {{count}} agent(s) resumed.",
-      "cliUpdateFailed": "The Codex CLI update failed: {{error}}"
+      "cliUpdateFailed": "The Codex CLI update failed: {{error}}",
+      "poolHeading": "Account pool",
+      "poolExplainer": "When a Codex agent's account hits its usage limit, the app moves it to the next logged-in account here with headroom and resumes its session.",
+      "poolWindow": "{{used}}% of {{window}} · resets {{at}}",
+      "poolExhausted": "at its limit until {{at}}",
+      "poolNoData": "no usage seen yet",
+      "poolNotLoggedIn": "not logged in",
+      "poolUp": "↑",
+      "poolDown": "↓"
     },
     "accounts": {
       "otherProviders": "Other engines",
