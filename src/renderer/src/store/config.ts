@@ -19,6 +19,8 @@ import type {
 } from '@shared/triggers';
 import { isNewer } from '@shared/updateState';
 import modelCatalog from '@shared/modelCatalog.json';
+import { mergeCodexModels } from '@shared/codexModels';
+import { codexLiveCatalog } from './codexLive';
 import type { ClaudeProfile } from '@shared/claudeProfiles';
 
 export {
@@ -223,6 +225,8 @@ export interface ModelOption {
   label: string;
   /** t-937: an older model, folded under "Show older" in the pickers. Still offered. */
   legacy?: boolean;
+  /** t-2138 (B): Codex only — the installed CLI does not list this model; updating it should. */
+  needsCliUpdate?: boolean;
 }
 
 /** One row of the model catalog. `minAppVersion` / `maxAppVersion` are INCLUSIVE
@@ -422,8 +426,15 @@ export { tokenizeCommand } from '@shared/commandLine';
 
 /** The model preset list for a given provider's picker, on this build. */
 export function modelsForProvider(provider: AgentProvider): ModelOption[] {
-  return modelsForProviderAtVersion(provider, runningAppVersion());
+  const list = modelsForProviderAtVersion(provider, runningAppVersion());
+  // t-2138 (B): Codex only — merge the installed CLI's live list (see refreshCodexLiveModels).
+  // Every other provider, Claude included, returns the catalog exactly as before.
+  const codexLive = provider === 'codex' ? codexLiveCatalog() : null;
+  if (provider !== 'codex' || !codexLive) return list;
+  return mergeCodexModels(list, codexLive, CODEX_NEEDS_UPDATE_SUFFIX) as ModelOption[];
 }
+
+const CODEX_NEEDS_UPDATE_SUFFIX = ' · needs Codex update';
 
 /** The Claude presets, for the surfaces that only ever offer Claude models. */
 export const AGENT_MODELS: ModelOption[] = modelsForProvider('claude');

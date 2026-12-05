@@ -180,7 +180,8 @@ import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } f
 import type { TreeKillResult } from './procTree';
 import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, WORKER_WAKE_HOLDING_REPEATS, WORKER_WAKE_IDLE_MS, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
 import { EngineErrorGate, engineTurnStartedSince, readLastEngineTurn } from './engineTurns';
-import { CODEX_NPM_PACKAGE, codexInstallArgs, parseCodexVersion, planCodexUpdate, type CodexAgentState } from './codexUpdate';
+import { CODEX_NPM_PACKAGE, codexInstallArgs, compareVersions, parseCodexVersion, planCodexUpdate, type CodexAgentState } from './codexUpdate';
+import { parseCodexModelsCache, pickNewestCatalog, type LiveCodexCatalog } from '../shared/codexModels';
 import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
@@ -5478,6 +5479,22 @@ async function codexUpdateStatus(): Promise<{ installed: string | null; latest: 
   const latest = l.code === 0 ? parseCodexVersion(l.out) : null;
   return { installed, latest, plan: planCodexUpdate(installed, latest, codexAgentStates()) };
 }
+
+/** t-2138 (B): the installed Codex CLI's own model list. Read from models_cache.json (the CLI
+ *  refreshes it on start) in the user's ~/.codex and every worker's CODEX_HOME; the newest CLI's
+ *  copy wins. No credential and no network: a file the CLI already wrote. */
+ipcMain.handle('codex:liveModels', (): LiveCodexCatalog | null => {
+  const files = [join(homedir(), '.codex', 'models_cache.json')];
+  const root = hive.root();
+  if (root) {
+    try { for (const id of readdirSync(join(root, 'agents'))) files.push(join(root, 'agents', id, '.codex', 'models_cache.json')); } catch { /* no agents dir */ }
+  }
+  const cats: LiveCodexCatalog[] = [];
+  for (const f of files) {
+    try { if (existsSync(f)) { const c = parseCodexModelsCache(readFileSync(f, 'utf8')); if (c) cats.push(c); } } catch { /* unreadable: skip */ }
+  }
+  return pickNewestCatalog(cats, compareVersions);
+});
 
 let codexUpdateRunning = false;
 ipcMain.handle('codex:updateStatus', () => codexUpdateStatus());

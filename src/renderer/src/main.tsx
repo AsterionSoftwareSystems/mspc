@@ -6,6 +6,14 @@ import brandLogo from '@brand/logo.png?url';
 import { FORK_NAME } from '@shared/fork';
 import './design/global.css';
 import './i18n';
+import { refreshCodexLiveModels } from './store/codexLive';
+
+// t-2138 (B): the Codex model pickers merge the installed CLI's live list (store/config's
+// modelsForProvider reads the cached copy synchronously). Fetched at startup and every 10 min, so a
+// Codex CLI update — after which the respawned workers rewrite their models_cache.json — shows up
+// without reopening the app.
+void refreshCodexLiveModels();
+setInterval(() => { void refreshCodexLiveModels(); }, 10 * 60_000);
 
 const favicon = document.createElement('link');
 favicon.rel = 'icon';

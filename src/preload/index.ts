@@ -1061,6 +1061,8 @@ const api = {
   codexUpdateStatus: (): Promise<CodexUpdateStatus> => ipcRenderer.invoke('codex:updateStatus'),
   /** t-2138 (A): stop the Codex agents, npm-install the latest CLI, respawn them resuming their sessions. */
   codexUpdate: (): Promise<CodexUpdateResult> => ipcRenderer.invoke('codex:update'),
+  /** t-2138 (B): the installed Codex CLI's live model list (its models_cache.json), or null. */
+  codexLiveModels: (): Promise<import('../shared/codexModels').LiveCodexCatalog | null> => ipcRenderer.invoke('codex:liveModels'),
   /** t-696: create the account's EMPTY dir under ~/.codex-accounts (the app-side
    *  "add" — the registry IS the filesystem). Resolves with the SANITIZED name
    *  on success so the caller can chain the login with the name the list shows. */
