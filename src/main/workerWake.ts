@@ -54,6 +54,14 @@ export const WORKER_WAKE_IDLE_MS = 12_000;
 export const WORKER_WAKE_BOOT_GRACE_MS = 35_000;
 /** Minimum gap between two watchdog nudges of the same worker. */
 export const WORKER_WAKE_COOLDOWN_MS = 60_000;
+/** t-2138: ceiling of the repeat back-off. A nudge naming the SAME pending ids as the last one
+ *  (the agent took the turn and left that mail where it was) waits COOLDOWN × 2^repeats, capped
+ *  here. Without it, an agent that deliberately holds a message (Kimi andy: "Holding.", ~5,000
+ *  turns over five days at ~211k tokens each) or whose engine fails every turn invisibly (Codex
+ *  ryan: "usage limit", ~1 s turns) was re-nudged every 60 s forever. New mail resets it. */
+export const WORKER_WAKE_REPEAT_CAP_MS = 30 * 60_000;
+/** t-2138: re-nudges of an unchanged pending set before the watchdog logs `inbox-holding`. */
+export const WORKER_WAKE_HOLDING_REPEATS = 6;
 /**
  * t-792 (B): minimum gap between two "continue your card" nudges of the same worker.
  *
@@ -103,6 +111,9 @@ export interface WorkerWakeFacts {
   lastOutputAt: number;
   /** Count of undrained inbox messages (0 → nothing to wake for ON THE MAIL PATH). */
   inboxCount: number;
+  /** t-2138: identity of the pending set (sorted ids, joined). Same key as the last nudge ⇒
+   *  the repeat back-off applies. Absent ⇒ every nudge counts as new mail (old behaviour). */
+  inboxKey?: string;
   /** t-792 (B): this worker is the assignee of a card sitting in `doing`. The second
    *  wake reason, and the ONLY one that can fire on an empty inbox. */
   assignedDoing?: boolean;
@@ -124,11 +135,21 @@ export function deliveryPendingField(unsubmittedSinceMs: number): { deliveryPend
   return unsubmittedSinceMs > 0 ? { deliveryPending: unsubmittedSinceMs } : {};
 }
 
+/** t-2138: cooldown before re-nudging an unchanged pending set for the (repeats+1)-th time:
+ *  60 s, 2 min, 4 min … capped at WORKER_WAKE_REPEAT_CAP_MS. */
+export function repeatCooldownMs(repeats: number): number {
+  return Math.min(WORKER_WAKE_COOLDOWN_MS * 2 ** Math.max(0, Math.min(repeats, 30)), WORKER_WAKE_REPEAT_CAP_MS);
+}
+
 export class WorkerWakeWatchdog {
   /** ptyId → spawn timestamp (boot grace). */
   private spawnedAt = new Map<string, number>();
   /** agentId → last nudge timestamp (cooldown). */
   private lastNudgeAt = new Map<string, number>();
+  /** t-2138: agentId → inboxKey of the last mail nudge, and how many times in a row that same
+   *  key has been nudged since (0 = the last nudge was the first for its key). */
+  private lastNudgeKey = new Map<string, string>();
+  private repeatNudgeCount = new Map<string, number>();
   /** t-792 (B): agentId → last "continue your card" nudge. Its OWN map: sharing the mail
    *  cooldown would let either reason silence the other. */
   private lastAssignedNudgeAt = new Map<string, number>();
@@ -319,6 +340,8 @@ export class WorkerWakeWatchdog {
   /** Forget per-agent state (e.g. the agent's PTY was closed). */
   forget(agentId: string, ptyId?: string): void {
     this.lastNudgeAt.delete(agentId);
+    this.lastNudgeKey.delete(agentId); // t-2138: a new PTY is a new conversation
+    this.repeatNudgeCount.delete(agentId);
     this.lastAssignedNudgeAt.delete(agentId); // t-792: a new PTY is a new screen here too
     this.lastHumanNeedsAt.delete(agentId);
     this.unsubmittedAt.delete(agentId);
@@ -367,8 +390,13 @@ export class WorkerWakeWatchdog {
       if (f.inboxCount <= 0) continue;
       if (!this.screenReady(f, now)) continue;
       const lastNudge = this.lastNudgeAt.get(f.agentId) ?? 0;
-      if (lastNudge > 0 && now - lastNudge < WORKER_WAKE_COOLDOWN_MS) continue;
+      const same = f.inboxKey !== undefined && this.lastNudgeKey.get(f.agentId) === f.inboxKey;
+      const repeats = same ? (this.repeatNudgeCount.get(f.agentId) ?? 0) : 0;
+      const cooldown = same ? repeatCooldownMs(repeats) : WORKER_WAKE_COOLDOWN_MS;
+      if (lastNudge > 0 && now - lastNudge < cooldown) continue;
       this.lastNudgeAt.set(f.agentId, now);
+      if (f.inboxKey !== undefined) this.lastNudgeKey.set(f.agentId, f.inboxKey);
+      this.repeatNudgeCount.set(f.agentId, same ? repeats + 1 : 0);
       out.push(f.agentId);
     }
     return out;
@@ -410,6 +438,12 @@ export class WorkerWakeWatchdog {
   /** t-792: last time this worker was nudged to continue its card (0 = never). */
   lastAssignedNudge(agentId: string): number {
     return this.lastAssignedNudgeAt.get(agentId) ?? 0;
+  }
+
+  /** t-2138: how many times in a row the CURRENT pending set has been re-nudged unchanged
+   *  (0 = the last nudge carried new mail). The caller surfaces a holding card from this. */
+  repeatNudges(agentId: string): number {
+    return this.repeatNudgeCount.get(agentId) ?? 0;
   }
 
   /** Last time this worker was nudged (0 = never) — useful for diagnostics. */

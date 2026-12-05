@@ -1309,8 +1309,12 @@ export function useHive(config: HarnessConfig | null): void {
           });
           console.warn(`[queue-drain] ${target.id}: unverified, holding for confirmation`);
           const ptyId = target.ptyId!;
+          // t-2138 (Jim's F2): match this nudge's id marker, not the 16-char tail every nudge
+          // shares. Non-Claude only: Claude's path through here (a slash command) is unchanged.
+          const draftMarker = inferAgentProvider(target.command, target.provider) !== 'claude' ? nudgeMarker(typed) : undefined;
           void awaitDraftConsumed(() => peekTerminalTail(ptyId, 40).join('\n'), typed, {
-            sleep: (ms) => new Promise((r) => setTimeout(r, ms))
+            sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+            ...(draftMarker ? { marker: draftMarker } : {})
           }).then(({ consumed, ms }) => {
             // Either way the local hold lifts: settleAutomationDraft arms lateSubmittedId (it was
             // set by markAutomationDraft above), so the NEXT drain pass's isLateSubmitted check

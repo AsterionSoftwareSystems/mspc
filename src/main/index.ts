@@ -178,7 +178,8 @@ import { ControlRegistry, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, type Deliv
 import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_CARD_PREFIX, type AdoptableCard } from './wedgeAsk';
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
-import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
+import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, WORKER_WAKE_HOLDING_REPEATS, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
+import { EngineErrorGate, engineTurnStartedSince, readLastEngineTurn } from './engineTurns';
 import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
@@ -772,7 +773,7 @@ function teardownPty(id: string, opts: { naturalExit?: boolean; exitCode?: numbe
   if (agentId) {
     ptyToAgent.delete(id);
     // Drop watchdog state so a dead agent can't get nudged or leak its grace.
-    try { workerWake.forget(agentId, id); } catch { /* best-effort */ }
+    try { workerWake.forget(agentId, id); engineGate.forget(agentId); } catch { /* best-effort */ }
     // Drop breaker state so a dead agent can't leak/zombie a tripped level.
     try { breaker.forget(agentId); } catch { /* best-effort */ }
     // A replacement using this id needs a new usage counter, not the dead PTY's.
@@ -10148,6 +10149,34 @@ function bootstrapHiveServices(): HiveOpenGate {
 const WORKER_WAKE_POLL_MS = 15_000;
 let workerWakeTimer: ReturnType<typeof setInterval> | null = null;
 
+/** t-2138: Codex/Kimi record every failed turn in their own session files; the hive never read
+ *  them, so a quota or login failure looked like an idle agent and was re-nudged every minute
+ *  (ryan: "usage limit" for 9 h; andy: "weekly (7-day) usage limit", 5,074 failed turns).
+ *  Asked before every watchdog nudge. A BLOCKING failure (quota, auth) holds the nudge until the
+ *  engine's own reset time (or a 30-min probe) and raises the agent's ONE wedge card with the
+ *  engine's words; every distinct failure is logged once as `engine-error`. */
+const engineGate = new EngineErrorGate();
+function engineHoldsNudge(agentId: string, provider: AgentProvider | undefined, now: number): boolean {
+  if (provider !== 'codex' && provider !== 'kimi') return false;
+  const root = hive.root();
+  if (!root) return false;
+  const g = engineGate.check(agentId, readLastEngineTurn(provider, join(root, 'agents', agentId)), now);
+  if (g.fresh && g.turn && !g.turn.ok) {
+    const t = g.turn;
+    try {
+      hive.appendLog({ kind: 'engine-error', agentId, provider, cls: t.cls, message: t.message, at: t.at,
+        ...(t.resetAt ? { resetAt: t.resetAt } : {}), held: g.hold });
+    } catch { /* logging never blocks the watchdog */ }
+    if (g.hold) {
+      const engine = provider === 'codex' ? 'Codex' : 'Kimi';
+      const until = t.resetAt ? `; holding nudges until ${new Date(t.resetAt).toISOString()}` : '; holding nudges, re-checking every 30 min';
+      askAboutTerminalWedge(agentId, `${engine} ${t.cls} error on its last turn: ${t.message}${until}`, t.at);
+    }
+  }
+  if (g.hold) console.log(`[worker-wake] ${agentId}: engine reports ${g.turn?.cls}, not nudging`);
+  return g.hold;
+}
+
 /** Type the renderer's guarded nudge into one worker's PTY — text first, Enter a
  *  tick later (the exact submitToPty pattern: a single-chunk write would land the
  *  "\r" inside the input box and never submit). Best-effort + never throws.
@@ -10277,8 +10306,21 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
         try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
       }
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
+      // t-2138: Codex/Kimi record the start of every turn; that record is the positive evidence
+      // the screen floor cannot give (Codex echoes our text into its transcript after a real submit).
+      const root = hive.root();
+      // Jim's F3: both bridges register UserPromptSubmit and it does fire (lateVia:'hook' 33×
+      // Codex, 75× Kimi) — taken as evidence HERE rather than by flipping shouldVerifySubmit,
+      // which would route a missed hook into the forever-Enter retry (t-2021): it is too sparse
+      // for that (33 hooks against ~700 Codex deliveries). Claude never reaches this branch.
+      const engineEvidence = agentId && root && (provider === 'codex' || provider === 'kimi')
+        ? () => workerWake.lastPromptSubmit(agentId) >= since || engineTurnStartedSince(provider, join(root, 'agents', agentId), since)
+        : undefined;
       void awaitDraftConsumed(() => screenText(ptyManager.tail(ptyId)), text, {
-        sleep: (ms) => new Promise((res) => setTimeout(res, ms))
+        sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+        ...(engineEvidence ? { evidence: engineEvidence } : {}),
+        // Jim's F2: the nudge's own id marker, never the constant 16-char tail every nudge shares.
+        ...(provider !== 'claude' && marker ? { marker } : {})
       }).then(({ consumed, ms }) => {
         if (!agentId) return;
         workerWake.settleUnverifiedHold(agentId);
@@ -10286,10 +10328,15 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
           workerWake.noteUnverifiedSettled(agentId);
           // t-951: "the draft left the box" is not a confirmed delivery — an unpaid Kimi consumes
           // it and prints an error. Not confirmed: the card stays and the book stays unarmed.
+          // t-2138: the engine RECORDING a new turn is stronger, but still only proves the prompt
+          // was taken, not that the turn succeeded (that is engineHoldsNudge's job, next beat) —
+          // so it is logged as its own evidence and the card logic is unchanged.
           resolveTerminalWedgeAsk(agentId, false);
+          let engineConfirmed = false;
+          try { engineConfirmed = !!engineEvidence && engineEvidence(); } catch { /* no evidence */ }
           workerWake.noteDelivered(agentId);
           availability.clear(agentId, 'terminal');
-          log('deliver', { outcome: r.outcome, draftConsumed: true, draftConsumedMs: ms });
+          log('deliver', { outcome: r.outcome, draftConsumed: true, draftConsumedMs: ms, ...(engineConfirmed ? { engineTurnStarted: true } : {}) });
         } else {
           // t-896: RELEASE, not silence: the queue still moves on (see above), but this is
           // never logged as a real success — holdResolution:'released' is the honest marker
@@ -10826,12 +10873,18 @@ function runWorkerWakeBeat(): void {
     const ptyId = ptyForAgent(agentId);
     if (!ptyId) continue;
     const snap = control.snapshot(agentId);
+    const inbox = hive.inbox(agentId);
     facts.push({
       agentId,
       isGod: agentId === reg.godId,
       ptyId,
       lastOutputAt: ptyManager.lastOutputAt(ptyId) ?? 0,
-      inboxCount: hive.inbox(agentId).length,
+      inboxCount: inbox.length,
+      // t-2138: the pending set's identity feeds the repeat back-off (same ids ⇒ longer wait).
+      // Codex/Kimi only, by the human's rule that the Claude connector does not change: without
+      // an inboxKey a Claude worker keeps the exact 60 s cadence it has today.
+      ...(inferAgentProvider(undefined, a?.provider) !== 'claude'
+        ? { inboxKey: inbox.map((m) => m.id).filter(Boolean).sort().join('|') } : {}),
       assignedDoing: assignedDoing.has(agentId),
       autoDeliveryPaused: snap.autoDeliveryPaused,
       paused: snap.paused,
@@ -10846,6 +10899,13 @@ function runWorkerWakeBeat(): void {
     // is the exact staleness #187 exists to stop.
     const ids = hive.inbox(agentId).map((m) => m.id).filter(Boolean);
     if (!ids.length) { console.log(`[worker-wake] ${agentId} drained before delivery, skipping`); continue; }
+    if (engineHoldsNudge(agentId, reg.agents[agentId]?.provider, now)) continue;
+    // t-2138 (Jim's F5): ONE signal when an agent keeps the same mail through repeated nudges
+    // (andy held one id through ~5,000). The back-off has slowed it to ~30 min by the 6th repeat;
+    // logged once per pending set (the count only passes 6 once before new mail resets it).
+    if (workerWake.repeatNudges(agentId) === WORKER_WAKE_HOLDING_REPEATS) {
+      try { hive.appendLog({ kind: 'inbox-holding', agentId, ids, repeats: WORKER_WAKE_HOLDING_REPEATS }); } catch { /* never blocks */ }
+    }
     console.log(`[worker-wake] nudging ${agentId} on ${ptyId} (${ids.length} pending)`);
     nudgeWorker(ptyId, reg.agents[agentId]?.provider, ids, agentId);
   }
@@ -10859,6 +10919,7 @@ function runWorkerWakeBeat(): void {
     // if mail landed during the beat, the mail nudge is the better one and the next beat
     // will send it. Never send "continue your card" to a worker that now has unread mail.
     if (hive.inbox(agentId).length > 0) { console.log(`[worker-wake] ${agentId} got mail during the beat, leaving it to the mail pass`); continue; }
+    if (engineHoldsNudge(agentId, reg.agents[agentId]?.provider, now)) continue;
     console.log(`[worker-wake] nudging ${agentId} on ${ptyId} (holds a card in doing)`);
     nudgeWorker(ptyId, reg.agents[agentId]?.provider, [], agentId, WORKER_WAKE_ASSIGNED_NUDGE);
   }

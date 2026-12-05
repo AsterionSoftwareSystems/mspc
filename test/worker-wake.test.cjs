@@ -149,3 +149,33 @@ test('the nudge text matches the renderer guardrail exactly', () => {
   assert.equal(WORKER_WAKE_NUDGE.length > 100, true);
   assert.match(WORKER_WAKE_NUDGE, /read your inbox/i);
 });
+// t-2138: an unchanged pending set is re-nudged on an exponential back-off, not every 60 s
+// (Kimi andy held one message and was nudged ~5,000 times; Codex ryan failed every turn on a
+// usage limit and was nudged every minute for 9 h). New mail goes back to the normal cadence.
+test('t-2138: same pending ids back off exponentially up to the cap; new mail resets', () => {
+  const { repeatCooldownMs, WORKER_WAKE_REPEAT_CAP_MS } = loadTs('src/main/workerWake.ts');
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('pty-alice', 0);
+  let now = 1_000_000;
+  const at = (key) => w.decide([fact({ lastOutputAt: 0 + 1, inboxKey: key })], now);
+  assert.deepEqual(at('a'), ['alice']);
+  assert.equal(w.repeatNudges('alice'), 0);
+  now += WORKER_WAKE_COOLDOWN_MS; assert.deepEqual(at('a'), ['alice']); // 1st repeat after 60 s
+  assert.equal(w.repeatNudges('alice'), 1);
+  now += WORKER_WAKE_COOLDOWN_MS; assert.deepEqual(at('a'), [], 'second repeat waits 2 min');
+  now += WORKER_WAKE_COOLDOWN_MS; assert.deepEqual(at('a'), ['alice']);
+  assert.equal(w.repeatNudges('alice'), 2);
+  assert.equal(repeatCooldownMs(2), 4 * WORKER_WAKE_COOLDOWN_MS);
+  assert.equal(repeatCooldownMs(50), WORKER_WAKE_REPEAT_CAP_MS);
+  now += WORKER_WAKE_COOLDOWN_MS; assert.deepEqual(at('a|b'), ['alice'], 'new mail: normal cooldown');
+  assert.equal(w.repeatNudges('alice'), 0);
+});
+
+test('t-2138: facts without inboxKey keep the plain 60 s cadence', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('pty-alice', 0);
+  let now = 1_000_000;
+  for (let i = 0; i < 4; i++, now += WORKER_WAKE_COOLDOWN_MS) {
+    assert.deepEqual(w.decide([fact({ lastOutputAt: 1 })], now), ['alice']);
+  }
+});

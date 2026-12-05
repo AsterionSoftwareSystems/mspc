@@ -47,6 +47,7 @@ function loadInstallCodexHooks(mutate) {
     homedir: () => global.__T758_USER_HOME__,
     codexAuthLinkPlan: () => ({ action: 'skip' }),
     seedReasoningEffort: (s) => s,
+    seedTopLevelSetting: (s) => s, // t-2138
     CODEX_REASONING_EFFORT: 'high',
     preserveProjectTrust
   };

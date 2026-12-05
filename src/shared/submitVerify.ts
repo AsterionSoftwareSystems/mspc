@@ -611,15 +611,28 @@ export function isOwnLeftoverOnPrompt(box: string | null, typed: string): boolea
 export async function awaitDraftConsumed(
   screen: () => string | Promise<string>,
   typedText: string,
-  opts: { timeoutMs?: number; pollMs?: number; sleep: (ms: number) => Promise<void> }
+  opts: {
+    timeoutMs?: number; pollMs?: number; sleep: (ms: number) => Promise<void>;
+    /** t-2138: stronger positive evidence when the caller has it (the engine's own record of a
+     *  turn starting). True ends the wait as consumed; a throw counts as "no evidence". */
+    evidence?: () => boolean | Promise<boolean>;
+    /** t-2138 (Jim's F2): the nudge's own id marker (hiveNudge.nudgeMarker). draftTail is the
+     *  last 16 characters, and every nudge ends with the same sentence, so the echo of ANY
+     *  earlier nudge read as "our draft is still there" — the hold ran out and was released
+     *  (ryan: 596 released vs 59 consumed). With a marker, only text naming THESE ids counts.
+     *  Same anchoring rule as retryUnsubmittedEnter's t-2081 marker. */
+    marker?: string;
+  }
 ): Promise<{ consumed: boolean; ms: number }> {
   const timeoutMs = opts.timeoutMs ?? DRAFT_HOLD_TIMEOUT_MS;
   const pollMs = opts.pollMs ?? SUBMIT_POLL_MS;
-  const tail = draftTail(typedText);
+  const squashedMarker = opts.marker ? opts.marker.replace(/\s+/g, '') : '';
+  const tail = squashedMarker && typedText.replace(/\s+/g, '').includes(squashedMarker) ? squashedMarker : draftTail(typedText);
   let waited = 0;
   for (;;) {
     let stillThere = true;
     try { stillThere = !draftConsumedByScreen(await screen(), tail); } catch { /* fails safe: still there */ }
+    if (stillThere && opts.evidence) { try { if (await opts.evidence()) stillThere = false; } catch { /* no evidence */ } }
     if (!stillThere) return { consumed: true, ms: waited };
     if (waited >= timeoutMs) return { consumed: false, ms: waited };
     const step = Math.min(pollMs, timeoutMs - waited);
@@ -893,6 +906,8 @@ export interface DeliveryLogEvent {
    *  slash, so phase A2 can measure whether the first-Enter-loss theory holds across engines. */
   draftConsumedMs?: number;
   draftConsumed?: boolean;
+  /** t-2138: the engine (Codex/Kimi) recorded a turn starting after this delivery's Enter. */
+  engineTurnStarted?: boolean;
   /** t-896: what became of a bounded hold — 'consumed' (positive evidence arrived) or
    *  'released' (the timeout won; the item is still acknowledged so the queue is not stalled
    *  forever, but this MUST be read as "unconfirmed", never as a real submit). Absent for an
@@ -961,6 +976,7 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     out.draftConsumedMs = r.draftConsumedMs as number;
   }
   if (typeof r.draftConsumed === 'boolean') out.draftConsumed = r.draftConsumed;
+  if (r.engineTurnStarted === true) out.engineTurnStarted = true; // t-2138
   if (r.holdResolution === 'consumed' || r.holdResolution === 'released') out.holdResolution = r.holdResolution;
   if (typeof r.menuFooter === 'string') {
     // Same treatment as `reason` below, and for the same reason: it arrives over IPC. Bounded well

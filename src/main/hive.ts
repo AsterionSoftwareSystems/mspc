@@ -220,6 +220,20 @@ export const CODEX_REASONING_EFFORT = 'high';
  * Only the preamble is rewritten: an occurrence inside `[profiles.foo]` is that profile's
  * business and is left exactly as it is.
  */
+/** t-2138: set one TOP-LEVEL `key = literal` in a TOML string, in the preamble before the first
+ *  table header (a bare key after a header belongs to that table). Replaces an existing preamble
+ *  value; never touches a same-named key inside a table. */
+export function seedTopLevelSetting(config: string, key: string, literal: string): string {
+  const firstTable = config.search(/^\s*\[/m);
+  const preamble = firstTable < 0 ? config : config.slice(0, firstTable);
+  const rest = firstTable < 0 ? '' : config.slice(firstTable);
+  const line = `${key} = ${literal}`;
+  const existing = new RegExp(`^[ \\t]*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*=.*$`, 'm');
+  if (existing.test(preamble)) return preamble.replace(existing, line) + rest;
+  const lead = preamble.length && !preamble.endsWith('\n') ? '\n' : '';
+  return `${preamble}${lead}${line}\n${rest}`;
+}
+
 export function seedReasoningEffort(config: string, effort: string): string {
   const firstTable = config.search(/^\s*\[/m);
   const preamble = firstTable < 0 ? config : config.slice(0, firstTable);
@@ -4555,6 +4569,12 @@ export class HiveManager {
       // t-792 (C): before the hooks tables go on the end — a bare key after a table header
       // would belong to that table, not the top level.
       config = seedReasoningEffort(config, CODEX_REASONING_EFFORT);
+      // t-2138: a live worker must never stop at Codex's startup "update available" prompt — it is
+      // an interactive menu, so every nudge is refused ('an interactive menu is open') until a
+      // human picks an option, and the human's report was Codex "half dead with autoupdate ON".
+      // Upgrades are the human's call with the floor stopped (the same rule t-2029 applies to
+      // Claude). The key is read by the codex binary itself (codex-cli 0.154).
+      config = seedTopLevelSetting(config, 'check_for_update_on_startup', 'false');
       // t-758 root cause #1: carry over any project trust the freshly-seeded config is silent
       // about, so regenerating this file every spawn does not erase what Codex itself decided.
       config = preserveProjectTrust(config, previousAgentConfig);
