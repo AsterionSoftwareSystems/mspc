@@ -341,7 +341,16 @@
       "add": "add account",
       "addPrompt": "account name (lowercase letters, digits, _ and -)",
       "addCreate": "create account",
-      "removeConfirm": "move to trash?"
+      "removeConfirm": "move to trash?",
+      "cliChecking": "Checking the Codex CLI version…",
+      "cliUpToDate": "Codex CLI {{version}} is up to date.",
+      "cliUpdateAvailable": "Codex CLI {{installed}} → {{latest}} available.",
+      "cliUpdate": "Update Codex CLI to {{version}}",
+      "cliUpdating": "Updating…",
+      "cliCheck": "Check again",
+      "cliUpdateWait": "Waiting: {{reason}}. The update never interrupts a turn.",
+      "cliUpdated": "Codex CLI {{version}} installed; {{count}} agent(s) resumed.",
+      "cliUpdateFailed": "The Codex CLI update failed: {{error}}"
     },
     "accounts": {
       "otherProviders": "Other engines",

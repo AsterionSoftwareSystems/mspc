@@ -341,7 +341,16 @@
       "add": "add account",
       "addPrompt": "account name (lowercase letters, digits, _ and -)",
       "addCreate": "create account",
-      "removeConfirm": "move to trash?"
+      "removeConfirm": "move to trash?",
+      "cliChecking": "جارٍ التحقق من إصدار Codex CLI…",
+      "cliUpToDate": "Codex CLI {{version}} محدَّث.",
+      "cliUpdateAvailable": "يتوفر Codex CLI {{latest}} (المثبَّت {{installed}}).",
+      "cliUpdate": "تحديث Codex CLI إلى {{version}}",
+      "cliUpdating": "جارٍ التحديث…",
+      "cliCheck": "تحقق مجددًا",
+      "cliUpdateWait": "بانتظار: {{reason}}. لا يقاطع التحديث أي دور جارٍ.",
+      "cliUpdated": "تم تثبيت Codex CLI {{version}}؛ استُؤنف {{count}} وكيل.",
+      "cliUpdateFailed": "فشل تحديث Codex CLI: {{error}}"
     },
     "accounts": {
       "otherProviders": "Other engines",

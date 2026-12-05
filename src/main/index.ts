@@ -178,8 +178,9 @@ import { ControlRegistry, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, type Deliv
 import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_CARD_PREFIX, type AdoptableCard } from './wedgeAsk';
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
-import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, WORKER_WAKE_HOLDING_REPEATS, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
+import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, WORKER_WAKE_HOLDING_REPEATS, WORKER_WAKE_IDLE_MS, deliveryPendingField, type WorkerWakeFacts } from './workerWake';
 import { EngineErrorGate, engineTurnStartedSince, readLastEngineTurn } from './engineTurns';
+import { CODEX_NPM_PACKAGE, codexInstallArgs, parseCodexVersion, planCodexUpdate, type CodexAgentState } from './codexUpdate';
 import { inboxNudgeText, nudgeMarker } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
@@ -5430,6 +5431,83 @@ ipcMain.handle('tools:status', (): ToolStatus[] => {
   });
 });
 
+// ─── IPC: harness-managed Codex CLI update (t-2138 A) ───────────────────────
+/** Run a CLI to completion, capturing output. Main process only — never inside an agent sandbox.
+ *  Windows: npm/codex are .cmd shims, which spawn refuses without a shell. */
+function runCapture(cmd: string, args: string[], timeoutMs: number): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolveRun) => {
+    let out = '';
+    let done = false;
+    const finish = (code: number | null): void => { if (!done) { done = true; resolveRun({ code, out: out.slice(-8000) }); } };
+    try {
+      const child = spawn(resolveCliCommand(cmd), args, { shell: process.platform === 'win32', windowsHide: true, env: process.env });
+      child.stdout?.on('data', (d) => { out += String(d); });
+      child.stderr?.on('data', (d) => { out += String(d); });
+      child.on('error', (e) => { out += String(e); finish(null); });
+      child.on('close', (code) => finish(code));
+      setTimeout(() => { try { child.kill(); } catch { /* gone */ } out += '\n[timed out]'; finish(null); }, timeoutMs);
+    } catch (e) { out += String(e); finish(null); }
+  });
+}
+
+/** Every live Codex agent, with what the update needs to know about it. */
+function codexAgentStates(now = Date.now()): CodexAgentState[] {
+  const reg = hive.registry();
+  const out: CodexAgentState[] = [];
+  for (const [agentId, a] of Object.entries(reg.agents)) {
+    if (a?.archived || inferAgentProvider(undefined, a?.provider) !== 'codex') continue;
+    const ptyId = ptyForAgent(agentId);
+    if (!ptyId) continue;
+    const last = ptyManager.lastOutputAt(ptyId) ?? 0;
+    out.push({
+      agentId,
+      name: a?.name ?? agentId,
+      idle: last > 0 && now - last >= WORKER_WAKE_IDLE_MS,
+      // A paused or halted agent is never stopped here: forceStopPty would lift the human's own hold
+      // (Kelly §0 on UNSTICK). It is reported as skipped and keeps the old binary until respawned.
+      restartable: !restartPorts.isWorker(ptyId) && !restartPorts.hasWorktree(ptyId) && !!restartPorts.ownerOf(ptyId)
+        && !(() => { const c = control.snapshot(agentId); return c.paused || c.halted; })()
+    });
+  }
+  return out;
+}
+
+async function codexUpdateStatus(): Promise<{ installed: string | null; latest: string | null; plan: ReturnType<typeof planCodexUpdate> }> {
+  const [v, l] = await Promise.all([runCapture('codex', ['--version'], 20_000), runCapture('npm', ['view', CODEX_NPM_PACKAGE, 'version'], 30_000)]);
+  const installed = v.code === 0 ? parseCodexVersion(v.out) : null;
+  const latest = l.code === 0 ? parseCodexVersion(l.out) : null;
+  return { installed, latest, plan: planCodexUpdate(installed, latest, codexAgentStates()) };
+}
+
+let codexUpdateRunning = false;
+ipcMain.handle('codex:updateStatus', () => codexUpdateStatus());
+ipcMain.handle('codex:update', async () => {
+  if (codexUpdateRunning) return { ok: false, error: 'an update is already running' };
+  codexUpdateRunning = true;
+  try {
+    const st = await codexUpdateStatus();
+    if (st.plan.action !== 'update' || !st.latest) return { ok: st.plan.action === 'none', ...st, error: st.plan.action === 'wait' ? st.plan.reason : undefined };
+    // Stop every restartable Codex agent FIRST (Windows cannot replace a running codex.exe), then
+    // install, then respawn each one RESUMING its session (the same renderer path as UNSTICK's rung).
+    const stopped: Array<{ agentId: string; ptyId: string; owner: Electron.WebContents }> = [];
+    for (const agentId of st.plan.restart) {
+      const ptyId = restartPorts.ptyFor(agentId);
+      const owner = ptyId ? restartPorts.ownerOf(ptyId) : null;
+      if (!ptyId || !owner) continue;
+      const r = await restartPorts.forceStop(ptyId);
+      if (r.ok) stopped.push({ agentId, ptyId, owner });
+    }
+    const inst = await runCapture('npm', codexInstallArgs(st.latest), 10 * 60_000);
+    const after = parseCodexVersion((await runCapture('codex', ['--version'], 20_000)).out);
+    for (const s of stopped) {
+      try { if (!s.owner.isDestroyed()) s.owner.send('agent:unstickRestart', { ptyId: s.ptyId, agentId: s.agentId }); } catch { /* window gone: recover button */ }
+    }
+    const ok = inst.code === 0 && after === st.latest;
+    hive.appendLog({ kind: 'codex-update', ok, from: st.installed, to: st.latest, installed: after, restarted: stopped.map((s) => s.agentId), skipped: st.plan.skipped, ...(ok ? {} : { output: inst.out.slice(-1500) }) });
+    return { ok, installed: after, latest: st.latest, restarted: stopped.map((s) => s.agentId), skipped: st.plan.skipped, ...(ok ? {} : { error: inst.out.slice(-1500) || 'npm install failed' }) };
+  } finally { codexUpdateRunning = false; }
+});
+
 // ─── IPC: semantic memory (MemPalace CLI) ───────────────────────────────────
 // refresh() = resetBinCache + an idempotent start(). The poll is the one thing
 // that reliably notices mempalace being installed after boot, so it is what arms
@@ -5633,6 +5711,18 @@ const closingTime = new ClosingTimeController(
   availability // t-620a: steered workers read NOT ACCEPTING until the protocol ends
 );
 // t-624b: god's UNSTICK action (unstick.ts): resend the new shift, or restart the session.
+// t-2138: the same restart ports UNSTICK's rung builds below (kept as its own literal there, unchanged),
+// for the Codex CLI update, which must stop every Codex agent BEFORE npm replaces the binary and
+// respawn them, resuming, AFTER — so it cannot use makeRestart's stop-then-respawn in one step.
+const restartPorts = {
+  ptyFor: ptyForAgent,
+  isWorker: (ptyId: string) => liveWorkers.has(ptyId),
+  hasWorktree: (ptyId: string) => worktreePaths.has(ptyId),
+  // Kelly (R3): the pty's owner window, read before the stop drops the session. No recorded owner = the
+  // default sink, the primary window, the same place its output goes; a destroyed owner = none.
+  ownerOf: (ptyId: string) => { const o = ptyManager.ownerOf(ptyId); return o ? (o.isDestroyed() ? null : o) : liveWebContents(); },
+  forceStop: forceStopPty
+};
 const unstick = new UnstickController({
   godId: () => hive.registry().godId,
   isAgent: (id) => !!hive.registry().agents[id],

@@ -186,6 +186,7 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
       <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px' }}>
         {t('settings.codexAccounts.explainer')}
       </div>
+      <CodexCliUpdateRow />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {accounts.map((entry) => entry.name === 'default'
@@ -286,6 +287,53 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** t-2138 (A): the harness-managed Codex CLI update. A worker's own updater cannot run inside its
+ *  sandbox, and its startup update prompt is a menu that blocks delivery, so the app does it:
+ *  versions shown, one click, never while a Codex agent is mid-turn, agents resumed afterwards. */
+function CodexCliUpdateRow() {
+  const { t } = useTranslation();
+  const [st, setSt] = useState<Awaited<ReturnType<typeof window.cth.codexUpdateStatus>> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [msg, setMsg] = useState('');
+  const check = async () => {
+    setChecking(true);
+    try { setSt(await window.cth.codexUpdateStatus()); } catch (e) { setMsg(String(e)); } finally { setChecking(false); }
+  };
+  useEffect(() => { void check(); }, []);
+  const update = async () => {
+    setRunning(true); setMsg('');
+    try {
+      const r = await window.cth.codexUpdate();
+      setMsg(r.ok
+        ? t('settings.codexAccounts.cliUpdated', { version: r.installed ?? '?', count: r.restarted?.length ?? 0 })
+        : t('settings.codexAccounts.cliUpdateFailed', { error: r.error ?? '' }));
+    } finally { setRunning(false); void check(); }
+  };
+  const installed = st?.installed ?? t('settings.accounts.notInstalled');
+  const line = !st ? t('settings.codexAccounts.cliChecking')
+    : st.plan.action === 'none' && st.latest && st.installed ? t('settings.codexAccounts.cliUpToDate', { version: st.installed })
+    : st.latest ? t('settings.codexAccounts.cliUpdateAvailable', { installed, latest: st.latest })
+    : st.plan.reason;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span>{line}</span>
+        {st?.plan.action === 'update' && (
+          <PixelButton size="sm" variant="primary" disabled={running} onClick={() => void update()}>
+            {running ? t('settings.codexAccounts.cliUpdating') : t('settings.codexAccounts.cliUpdate', { version: st.latest ?? '' })}
+          </PixelButton>
+        )}
+        <PixelButton size="sm" variant="ghost" disabled={checking || running} onClick={() => void check()}>
+          {t('settings.codexAccounts.cliCheck')}
+        </PixelButton>
+      </div>
+      {st?.plan.action === 'wait' && <div style={{ color: 'var(--cth-ink-500)' }}>{t('settings.codexAccounts.cliUpdateWait', { reason: st.plan.reason })}</div>}
+      {msg && <div style={{ color: 'var(--cth-ink-500)' }}>{msg}</div>}
     </div>
   );
 }

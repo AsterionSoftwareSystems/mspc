@@ -546,6 +546,21 @@ export interface PowerResumeEvent {
 
 /** t-624b: main stopped this agent for god's UNSTICK restart rung (src/main/unstick.ts); the
  *  renderer respawns `ptyId` resuming its session, like the sleep auto-revive. */
+/** t-2138 (A): see codexUpdate.ts. */
+export interface CodexUpdateStatus {
+  installed: string | null;
+  latest: string | null;
+  plan: { action: 'none' | 'update' | 'wait'; reason: string; restart: string[]; skipped: string[] };
+}
+export interface CodexUpdateResult {
+  ok: boolean;
+  installed?: string | null;
+  latest?: string | null;
+  restarted?: string[];
+  skipped?: string[];
+  error?: string;
+}
+
 export interface UnstickRestartEvent {
   ptyId: string;
   agentId: string;
@@ -1041,6 +1056,11 @@ const api = {
   /** Every account dir under ~/.codex-accounts plus a synthetic 'default' entry
    *  for ~/.codex — login state by file EXISTENCE only, never a token read. */
   codexAccountsList: (): Promise<CodexAccountEntry[]> => ipcRenderer.invoke('accounts:codexList'),
+  /** t-2138 (A): installed vs latest Codex CLI, and whether an update can run now (no Codex agent
+   *  mid-turn). The app updates the CLI itself: a worker's own updater cannot work in its sandbox. */
+  codexUpdateStatus: (): Promise<CodexUpdateStatus> => ipcRenderer.invoke('codex:updateStatus'),
+  /** t-2138 (A): stop the Codex agents, npm-install the latest CLI, respawn them resuming their sessions. */
+  codexUpdate: (): Promise<CodexUpdateResult> => ipcRenderer.invoke('codex:update'),
   /** t-696: create the account's EMPTY dir under ~/.codex-accounts (the app-side
    *  "add" — the registry IS the filesystem). Resolves with the SANITIZED name
    *  on success so the caller can chain the login with the name the list shows. */

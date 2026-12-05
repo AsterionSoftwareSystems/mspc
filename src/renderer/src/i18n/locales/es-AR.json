@@ -341,7 +341,16 @@
       "add": "agregar cuenta",
       "addPrompt": "nombre de la cuenta (letras minúsculas, números, _ y -)",
       "addCreate": "crear cuenta",
-      "removeConfirm": "¿mover a la papelera?"
+      "removeConfirm": "¿mover a la papelera?",
+      "cliChecking": "Revisando la versión de Codex CLI…",
+      "cliUpToDate": "Codex CLI {{version}} está al día.",
+      "cliUpdateAvailable": "Hay Codex CLI {{latest}} (tenés {{installed}}).",
+      "cliUpdate": "Actualizar Codex CLI a {{version}}",
+      "cliUpdating": "Actualizando…",
+      "cliCheck": "Volver a revisar",
+      "cliUpdateWait": "Esperando: {{reason}}. La actualización nunca corta un turno.",
+      "cliUpdated": "Codex CLI {{version}} instalado; {{count}} agente(s) reanudados.",
+      "cliUpdateFailed": "Falló la actualización de Codex CLI: {{error}}"
     },
     "accounts": {
       "otherProviders": "Otros motores",

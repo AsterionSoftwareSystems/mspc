@@ -341,7 +341,16 @@
       "add": "add account",
       "addPrompt": "account name (lowercase letters, digits, _ and -)",
       "addCreate": "create account",
-      "removeConfirm": "move to trash?"
+      "removeConfirm": "move to trash?",
+      "cliChecking": "正在检查 Codex CLI 版本…",
+      "cliUpToDate": "Codex CLI {{version}} 已是最新。",
+      "cliUpdateAvailable": "Codex CLI {{installed}} → {{latest}} 可更新。",
+      "cliUpdate": "将 Codex CLI 更新到 {{version}}",
+      "cliUpdating": "正在更新…",
+      "cliCheck": "重新检查",
+      "cliUpdateWait": "等待中：{{reason}}。更新不会打断正在进行的回合。",
+      "cliUpdated": "已安装 Codex CLI {{version}}；已恢复 {{count}} 个代理。",
+      "cliUpdateFailed": "Codex CLI 更新失败：{{error}}"
     },
     "accounts": {
       "otherProviders": "Other engines",
