@@ -631,8 +631,26 @@ const reflector = new MemoryReflector(
   () => readConfig().defaultCommand ?? 'claude',
   () => memory.env(),
   reflectSettings,
-  (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
+  (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  // t-2138 (D): Codex/Kimi agents only — skip when there is no usable Claude login to run the
+  // hidden summarizer (Claude agents keep exactly today's behaviour: this returns null for them).
+  (id) => {
+    const provider = inferAgentProvider(undefined, hive.registry().agents[id]?.provider);
+    if (provider !== 'codex' && provider !== 'kimi') return null;
+    return hasUsableClaudeLogin() ? null : 'no-claude-login';
+  }
 );
+
+/** t-2138 (D): is there a Claude login the hidden summarizer can use? File EXISTENCE only, never a
+ *  token read (the app's doctrine): an API key in the environment, or Claude Code's credentials
+ *  file in its config dir. macOS keeps the login in the Keychain, which existence cannot see, so
+ *  there this fails OPEN (assume yes) rather than switch condense off for a logged-in user. */
+function hasUsableClaudeLogin(): boolean {
+  if (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) return true;
+  if (process.platform === 'darwin') return true;
+  const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  try { return existsSync(join(dir, '.credentials.json')); } catch { return true; }
+}
 // Durable harness state (SQLite, main process). Phase A: window bounds (kv) +
 // net-new command history. Opened in whenReady, closed in the teardown blocks.
 const persist = new PersistStore();

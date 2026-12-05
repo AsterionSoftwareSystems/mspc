@@ -145,8 +145,15 @@ export class MemoryReflector {
     private getCommand: () => string,
     private getMemoryEnv: () => Record<string, string>,
     private getSettings: () => ReflectSettings,
-    private appendLog: (event: Record<string, unknown>) => void
+    private appendLog: (event: Record<string, unknown>) => void,
+    /** t-2138 (D): a reason NOT to condense this agent at all (null = go ahead). The summarizer is
+     *  always a hidden Claude session; for a Codex/Kimi agent on a machine with no usable Claude
+     *  login every attempt ended 'hidden session timed out'. Absent = old behaviour exactly. */
+    private skipReason?: (id: string) => string | null
   ) {}
+
+  /** t-2138 (D): agents whose skip was already logged (once per agent per reason, not per tick). */
+  private skipLogged = new Map<string, string>();
 
   // — lifecycle (mirrors MemoryManager) —
 
@@ -217,6 +224,15 @@ export class MemoryReflector {
           // A manual single-agent call condenses on demand (skips the trigger);
           // the autonomous loop honors the threshold.
           if (!onlyId && !this.shouldCondense(id, bytes, mem, settings, Date.now())) continue;
+          const why = this.skipReason?.(id) ?? null;
+          if (why) {
+            if (this.skipLogged.get(id) !== why) {
+              this.skipLogged.set(id, why);
+              try { this.appendLog({ kind: 'condense-skip', agentId: id, reason: why, bytes }); } catch { /* best-effort */ }
+            }
+            continue;
+          }
+          this.skipLogged.delete(id);
           text = readFileSync(mem, 'utf8');
         } catch { continue; }
         const result = await this.condense(home, id, mem, text, settings);
