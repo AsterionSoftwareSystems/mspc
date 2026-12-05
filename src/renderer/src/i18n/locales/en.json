@@ -358,7 +358,8 @@
       "poolNoData": "no usage seen yet",
       "poolNotLoggedIn": "not logged in",
       "poolUp": "↑",
-      "poolDown": "↓"
+      "poolDown": "↓",
+      "modelNeedsUpdate": " · needs Codex update"
     },
     "accounts": {
       "otherProviders": "Other engines",

@@ -6,12 +6,16 @@ import brandLogo from '@brand/logo.png?url';
 import { FORK_NAME } from '@shared/fork';
 import './design/global.css';
 import './i18n';
-import { refreshCodexLiveModels } from './store/codexLive';
+import { refreshCodexLiveModels, setCodexNeedsUpdateSuffix } from './store/codexLive';
+import i18next from 'i18next';
 
 // t-2138 (B): the Codex model pickers merge the installed CLI's live list (store/config's
 // modelsForProvider reads the cached copy synchronously). Fetched at startup and every 10 min, so a
 // Codex CLI update — after which the respawned workers rewrite their models_cache.json — shows up
 // without reopening the app.
+const setSuffix = (): void => setCodexNeedsUpdateSuffix(i18next.t('settings.codexAccounts.modelNeedsUpdate'));
+setSuffix();
+i18next.on('languageChanged', setSuffix);
 void refreshCodexLiveModels();
 setInterval(() => { void refreshCodexLiveModels(); }, 10 * 60_000);
 

@@ -20,7 +20,7 @@ import type {
 import { isNewer } from '@shared/updateState';
 import modelCatalog from '@shared/modelCatalog.json';
 import { mergeCodexModels } from '@shared/codexModels';
-import { codexLiveCatalog } from './codexLive';
+import { codexLiveCatalog, codexNeedsUpdateSuffix } from './codexLive';
 import type { ClaudeProfile } from '@shared/claudeProfiles';
 
 export {
@@ -432,10 +432,9 @@ export function modelsForProvider(provider: AgentProvider): ModelOption[] {
   // Every other provider, Claude included, returns the catalog exactly as before.
   const codexLive = provider === 'codex' ? codexLiveCatalog() : null;
   if (provider !== 'codex' || !codexLive) return list;
-  return mergeCodexModels(list, codexLive, CODEX_NEEDS_UPDATE_SUFFIX) as ModelOption[];
+  return mergeCodexModels(list, codexLive, codexNeedsUpdateSuffix()) as ModelOption[];
 }
 
-const CODEX_NEEDS_UPDATE_SUFFIX = ' · needs Codex update';
 
 /** The Claude presets, for the surfaces that only ever offer Claude models. */
 export const AGENT_MODELS: ModelOption[] = modelsForProvider('claude');

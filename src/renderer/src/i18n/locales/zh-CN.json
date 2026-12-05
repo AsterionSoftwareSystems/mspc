@@ -358,7 +358,8 @@
       "poolNoData": "尚无使用记录",
       "poolNotLoggedIn": "未登录",
       "poolUp": "↑",
-      "poolDown": "↓"
+      "poolDown": "↓",
+      "modelNeedsUpdate": " · 需要更新 Codex"
     },
     "accounts": {
       "otherProviders": "Other engines",

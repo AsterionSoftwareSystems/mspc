@@ -35,6 +35,8 @@ function flat(node, prefix = '') {
 // identical in Spanish (General, Color, terminal, monitor, auto, Plan,
 // experimental, Director, ok). See t590-es-gaps-jim.md (a.2).
 const ALLOWED_IDENTICAL = new Set([
+  // t-2138: the Codex account-pool reorder buttons are arrows in every language.
+  'settings.codexAccounts.poolUp', 'settings.codexAccounts.poolDown',
   // t-889: an IPv4 example in a placeholder box. The same four digits in every locale on
   // purpose — translating an address would make it a wrong address.
   'teams.pairByAddressHostPlaceholder',

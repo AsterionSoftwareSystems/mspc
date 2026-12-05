@@ -7,6 +7,13 @@ import type { LiveCodexCatalog } from '@shared/codexModels';
 
 let codexLive: LiveCodexCatalog | null = null;
 
+/** The (translated) label suffix for a Codex model the installed CLI does not list. Set by the
+ *  renderer entry, which owns i18n — this module and store/config stay i18n-free (both are
+ *  loaded bare by node tests). Empty until set: no suffix rather than an untranslated one. */
+let needsUpdateSuffix = '';
+export function setCodexNeedsUpdateSuffix(s: string): void { needsUpdateSuffix = s; }
+export function codexNeedsUpdateSuffix(): string { return needsUpdateSuffix; }
+
 export function codexLiveCatalog(): LiveCodexCatalog | null {
   return codexLive;
 }

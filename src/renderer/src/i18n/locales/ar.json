@@ -358,7 +358,8 @@
       "poolNoData": "لا استخدام مسجَّل بعد",
       "poolNotLoggedIn": "غير مسجَّل الدخول",
       "poolUp": "↑",
-      "poolDown": "↓"
+      "poolDown": "↓",
+      "modelNeedsUpdate": " · يتطلب تحديث Codex"
     },
     "accounts": {
       "otherProviders": "Other engines",

@@ -358,7 +358,8 @@
       "poolNoData": "sin uso registrado todavía",
       "poolNotLoggedIn": "sin sesión iniciada",
       "poolUp": "↑",
-      "poolDown": "↓"
+      "poolDown": "↓",
+      "modelNeedsUpdate": " · requiere actualizar Codex"
     },
     "accounts": {
       "otherProviders": "Otros motores",
