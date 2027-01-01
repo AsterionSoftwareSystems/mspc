@@ -14,7 +14,11 @@ const loadTs = require('./load-ts.cjs');
 const { chooseInstallRung, buildMissingCliScript } = loadTs('src/main/cliInstall.ts');
 const { installInfoForProvider } = loadTs('src/shared/agentProvider.ts');
 
-const script = (provider, npmAvailable, platform) =>
+// Default to a fixed, non-win32 platform (t-2154): buildMissingCliScript's own default is
+// process.platform, so leaving it unset here means the generic bash/echo-shaped assertions
+// below silently became a Windows-shape test whenever CI ran on windows-2022. Tests that want
+// the win32 shape already pass 'win32' explicitly (see the powershell assertion further down).
+const script = (provider, npmAvailable, platform = 'linux') =>
   buildMissingCliScript(provider, provider, npmAvailable, platform);
 
 test('with npm present the ladder is unchanged — npm install, for every provider', () => {
@@ -68,7 +72,7 @@ test('the no-node script explains the real problem instead of failing at it', ()
 test('the native rung actually runs, and says why it differs', () => {
   const out = script('claude', false);
   assert.match(out, /no Node needed/);
-  const native = installInfoForProvider('claude').nativeCommand;
+  const native = installInfoForProvider('claude', 'linux').nativeCommand;
   assert.ok(out.split('\n').includes(native), 'the installer must be an executed line, not only echoed');
 });
 
