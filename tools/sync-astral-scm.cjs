@@ -410,10 +410,14 @@ function main() {
     fs.mkdirSync(dest, { recursive: true });
     // npm tarballs always wrap their content in a single top-level "package/" dir.
     // --force-local (t-2154): a Windows path's drive-letter colon (C:\...) otherwise reads
-    // as a GNU-tar remote host:path spec ("tar: Cannot connect to C: resolve failed").
+    // as a GNU-tar remote host:path spec ("tar: Cannot connect to C: resolve failed"). Forward
+    // slashes (tar/MSYS tools accept them fine on Windows) avoid a second, path-dependent bug:
+    // GNU tar's own argv handling there can read a literal "\t"/"\n" etc. inside a backslash
+    // path (e.g. a random temp-dir suffix that happens to start with "t") as an escape sequence.
+    const forTar = (p) => p.split(path.sep).join('/');
     execFileSync(
       'tar',
-      ['-xzf', tarballPath, '-C', dest, '--strip-components=1', '--force-local'],
+      ['-xzf', forTar(tarballPath), '-C', forTar(dest), '--strip-components=1', '--force-local'],
       { stdio: 'inherit' },
     );
   } finally {

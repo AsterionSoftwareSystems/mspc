@@ -92,14 +92,23 @@ test('the dotted legacy twin loses to the dotted current spelling', () => {
   });
 });
 
-test('a legacy-only install still resolves, so old transcripts stay readable', () => {
+// transcript.ts's legacyProjectKey() deliberately makes the "legacy" key equal to the current
+// key on win32 (there was no Windows-targeting Claude Code before the dash-everything naming
+// convention landed, so no old-style undashed transcript directory can exist to fall back to) —
+// these two tests simulate exactly that pre-dash POSIX-only install shape, so they have nothing
+// to assert on win32 (t-2154).
+const WIN32_NO_LEGACY_POSIX_KEY = process.platform === 'win32'
+  ? 'the undashed legacy naming predates Windows support; legacyProjectKey() is a no-op there by design'
+  : false;
+
+test('a legacy-only install still resolves, so old transcripts stay readable', { skip: WIN32_NO_LEGACY_POSIX_KEY }, () => {
   withHome((_home, mkProject) => {
     const legacy = mkProject('Users-me-app');
     assert.equal(projectDir('/Users/me/app'), legacy);
   });
 });
 
-test('a legacy-only install with dots resolves to its undashed twin', () => {
+test('a legacy-only install with dots resolves to its undashed twin', { skip: WIN32_NO_LEGACY_POSIX_KEY }, () => {
   withHome((_home, mkProject) => {
     // The legacy key kept dots, so the fallback has to keep them too — deriving
     // it from the new key by stripping the leading dash would look for
