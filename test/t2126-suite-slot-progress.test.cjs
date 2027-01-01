@@ -32,6 +32,13 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const { parseLockAgent, holdsSuiteSlot } = loadTs('src/main/suiteLock.ts');
 const { CircuitBreaker } = loadTs('src/main/breaker.ts');
 
+// suiteLock.ts's default isFlockHeld is a real, non-blocking `flock` on the lock file by design
+// (t-817) -- flock does not exist on win32, so the two INTEGRATION tests that exercise the real
+// default IO (rather than injected fakes) have nothing to run there (t-2154).
+const WIN32_NO_FLOCK = process.platform === 'win32'
+  ? 'isFlockHeld is a real POSIX flock by design (t-817); no Windows equivalent is wired up'
+  : false;
+
 // --------------------------------------------------------------------- parseLockAgent (pure)
 
 test('parseLockAgent reads bin/heavy\'s held and queued line shapes', () => {
@@ -138,7 +145,7 @@ test('locksDir === null (no hive home configured) is always false, never throws'
   assert.equal(holdsSuiteSlot('kevin-mtwyqtsq', null), false);
 });
 
-test('INTEGRATION (real fs + real flock, no injected IO): a genuinely empty locks dir is false, not a throw', () => {
+test('INTEGRATION (real fs + real flock, no injected IO): a genuinely empty locks dir is false, not a throw', { skip: WIN32_NO_FLOCK }, () => {
   // Exercises the REAL default readFirstLine/listTickets/isFlockHeld -- every test above
   // injects fakes for all three, which would stay green even if a default implementation
   // itself were broken. No timing or real flock contention here (deliberately, to keep this
@@ -162,7 +169,7 @@ test('INTEGRATION (real fs + real flock, no injected IO): a genuinely empty lock
   }
 });
 
-test('Kelly\'s review B5 (P2) — INTEGRATION (real flock from a SEPARATE process): the real default IO reports a GENUINELY held lock as true', async () => {
+test('Kelly\'s review B5 (P2) — INTEGRATION (real flock from a SEPARATE process): the real default IO reports a GENUINELY held lock as true', { skip: WIN32_NO_FLOCK }, async () => {
   // The mutant that survived: isFlockHeld's held branch (`return true`) flipped to `return
   // false` stayed green, because the integration test above only ever drove isFlockHeld's
   // FREE/missing paths — its one positive case (a lock or ticket really held right now) was

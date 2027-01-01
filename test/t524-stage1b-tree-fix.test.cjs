@@ -58,7 +58,7 @@ test('REAL tree (Kelly\'s probe): a member that starts a new child on SIGTERM le
 
 const CG = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/mspc-agent-pty-a1-kx2.scope\n';
 
-test('scopeCgroupDir: only the agent\'s OWN mspc-agent scope, read from its leader; anything else is null', () => {
+test('scopeCgroupDir: only the agent\'s OWN mspc-agent scope, read from its leader; anything else is null', { skip: !onLinux && 'cgroup v2 is a Linux-only mechanism (t-2154)' }, () => {
   const read = () => CG;
   const yes = () => true;
   assert.equal(P.scopeCgroupDir(42, 'mspc-agent-pty-a1-kx2.scope', read, yes),
@@ -70,7 +70,7 @@ test('scopeCgroupDir: only the agent\'s OWN mspc-agent scope, read from its lead
   assert.equal(P.scopeCgroupDir(42, 'mspc-agent-pty-a1-kx2.scope', read, () => false), null, 'no cgroup.kill (kernel < 5.14)');
 });
 
-test('killScopeVerified: writes cgroup.kill once and verifies cgroup.procs is EMPTY; what is still listed is reported', async () => {
+test('killScopeVerified: writes cgroup.kill once and verifies cgroup.procs is EMPTY; what is still listed is reported', { skip: !onLinux && 'cgroup v2 is a Linux-only mechanism (t-2154)' }, async () => {
   const run = async (sequence) => {
     let i = 0;
     const writes = [];
