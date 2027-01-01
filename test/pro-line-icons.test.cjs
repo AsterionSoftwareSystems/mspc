@@ -185,7 +185,7 @@ test('lucide-react is pinned exactly, imported by name from Icon.tsx only, and c
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(tsx?|jsx?)$/.test(e.name) && fs.readFileSync(p, 'utf8').includes("from 'lucide-react'")) importers.push(path.relative(root, p));
+      else if (/\.(tsx?|jsx?)$/.test(e.name) && fs.readFileSync(p, 'utf8').includes("from 'lucide-react'")) importers.push(path.relative(root, p).split(path.sep).join('/'));
     }
   })(path.join(root, 'src'));
   assert.deepEqual(importers, ['src/renderer/src/components/Icon.tsx'], 'one skin switch, in one place');
