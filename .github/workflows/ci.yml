@@ -43,7 +43,12 @@ jobs:
     name: Build
     # ubuntu-latest, gating: matches the test matrix's own OSes (which never
     # included macOS), and isn't subject to the macOS runner pool's capacity
-    # cancellations that left main's CI unreliable (t-2155).
+    # cancellations that left main's CI unreliable (t-2155). No separate
+    # non-gating macOS build either: continue-on-error only neutralizes an
+    # outright job FAILURE for the run's overall conclusion, not a CANCELLED
+    # one -- and the macOS runner pool cancels jobs queued too long often
+    # enough that a "non-gating" macOS job still left main's run conclusion
+    # failure, defeating the point of adding it.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,23 +61,6 @@ jobs:
           python-version: "3.11"
       - name: Provide distutils for node-gyp
         run: python -m pip install --upgrade setuptools
-      - run: npm ci
-      - run: npm run build
-
-  build-macos:
-    name: Build (macos, non-gating)
-    runs-on: macos-latest
-    # Non-gating insurance only: exercises the native node-pty rebuild on macOS,
-    # which the gating `build`/`test` jobs above no longer cover now that they're
-    # ubuntu-only. Never blocks on this job -- the macOS runner pool is the exact
-    # capacity problem that made the OLD gating macOS build/typecheck unreliable.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 20
-          cache: npm
       - run: npm ci
       - run: npm run build
 
