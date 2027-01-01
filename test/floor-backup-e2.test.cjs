@@ -174,7 +174,11 @@ test('replace + restore, on a real home: the pre-restore backup lands in roster-
   assert.equal(b.ok, true, b.error);
   assert.equal(path.dirname(b.path), R.rosterBackupDir(home), 'in the append-only folder the roster already uses');
   assert.match(path.basename(b.path), /^pre-restore-.*\.mdfloor\.json$/);
-  assert.equal(fs.statSync(b.path).mode & 0o077, 0, 'written private (0600)');
+  // NTFS has no POSIX mode bits — a file written with mode 0600 does not come
+  // back that way from fs.statSync on win32 (t-2154).
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(b.path).mode & 0o077, 0, 'written private (0600)');
+  }
   assert.equal(fs.readFileSync(b.rosterCopy, 'utf8'), rosterBefore, 'and roster.json itself is copied, byte for byte');
   const again = await h['floor:preRestoreBackup']({}, JSON.stringify(beforePkg));
   assert.notEqual(again.path, b.path, 'a second backup never overwrites the first');

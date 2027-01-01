@@ -231,7 +231,11 @@ test('main: login state by file existence, ~/.claude-alt offered, add/register/r
   assert.equal(added.profile.label, accountN(3));
   assert.equal(added.profile.configDir, path.join(tmp, 'claude-profiles', 'cuenta-3'));
   assert.ok(fs.statSync(added.profile.configDir).isDirectory(), 'an empty dir for the CLI to log into');
-  assert.equal(fs.statSync(added.profile.configDir).mode & 0o077, 0, 'private to the user (0700)');
+  // NTFS has no POSIX mode bits — the mkdir mode option is a no-op on win32,
+  // so this assertion cannot hold there (t-2154).
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(added.profile.configDir).mode & 0o077, 0, 'private to the user (0700)');
+  }
   assert.equal(mainAcc.addClaudeProfile(cfg, { configDir: 'relative' }, tmp).ok, false);
   assert.equal(mainAcc.addClaudeProfile(cfg, { configDir: legacy }, tmp).ok, false, 'no duplicate folder');
 

@@ -38,8 +38,12 @@ test('t-2063: headlessEnv never carries DISPLAY/WAYLAND_DISPLAY, whatever proces
     assert.ok(env.HOME && env.HOME.startsWith(tmp) && env.HOME !== process.env.HOME, `HOME is not private: ${env.HOME}`);
     assert.ok(env.XDG_RUNTIME_DIR && env.XDG_RUNTIME_DIR.startsWith(tmp) && env.XDG_RUNTIME_DIR !== '/run/user/1000', `XDG_RUNTIME_DIR is not private: ${env.XDG_RUNTIME_DIR}`);
     assert.ok(env.DBUS_SESSION_BUS_ADDRESS && env.DBUS_SESSION_BUS_ADDRESS.startsWith(`unix:path=${tmp}`), `DBUS_SESSION_BUS_ADDRESS is not private: ${env.DBUS_SESSION_BUS_ADDRESS}`);
-    // t-2063 (Jim, H1-style): a real desktop session sets XDG_RUNTIME_DIR to mode 0700 -- so does this one
-    assert.equal(require('node:fs').statSync(env.XDG_RUNTIME_DIR).mode & 0o777, 0o700);
+    // t-2063 (Jim, H1-style): a real desktop session sets XDG_RUNTIME_DIR to mode 0700 -- so does
+    // this one. NTFS has no POSIX mode bits, and XDG_RUNTIME_DIR is a Linux-desktop concept Windows
+    // doesn't have anyway (t-2154).
+    if (process.platform !== 'win32') {
+      assert.equal(require('node:fs').statSync(env.XDG_RUNTIME_DIR).mode & 0o777, 0o700);
+    }
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
@@ -92,13 +96,23 @@ test('t-2063: a process that exits non-zero is NOT a pass (the probe must not re
   assert.match(r.reason, /crashed/);
 });
 
-test('t-2063: a process that HANGS (no exit) within the probe window is NOT a pass, without expectRunning', async () => {
+// compositorSocketOf can never observe anything without /proc, so on win32 a still-running
+// process always gets the "could not be ruled out" refusal instead of whatever else would
+// otherwise happen — these three assert the OTHER reason string / ok value that only the
+// real (Linux) compositor-socket path reaches (t-2154).
+const WIN32_NO_PROC = process.platform === 'win32'
+  ? 'compositorSocketOf always refuses without /proc on win32, masking the behavior under test'
+  : false;
+
+test('t-2063: a process that HANGS (no exit) within the probe window is NOT a pass, without expectRunning',
+  { skip: WIN32_NO_PROC }, async () => {
   const r = await headlessWorks(process.execPath, [probeScript, 'hang'], { probeMs: 1500 });
   assert.equal(r.ok, false);
   assert.match(r.reason, /no result within/);
 });
 
-test('t-2063 N3 (Kelly): T2063_REQUIRE_HEADLESS=1 turns a failed preflight into a THROW, not a quiet {ok:false} a caller could skip on', async () => {
+test('t-2063 N3 (Kelly): T2063_REQUIRE_HEADLESS=1 turns a failed preflight into a THROW, not a quiet {ok:false} a caller could skip on',
+  { skip: WIN32_NO_PROC }, async () => {
   const saved = process.env.T2063_REQUIRE_HEADLESS;
   process.env.T2063_REQUIRE_HEADLESS = '1';
   try {
@@ -118,7 +132,8 @@ test('t-2063 N3 (Kelly): unset (the default), the SAME failing preflight still r
   assert.equal(r.ok, false);
 });
 
-test('t-2063: the SAME still-running process IS a pass when expectRunning:true (the real .electron.test.cjs shape)', async () => {
+test('t-2063: the SAME still-running process IS a pass when expectRunning:true (the real .electron.test.cjs shape)',
+  { skip: WIN32_NO_PROC }, async () => {
   const r = await headlessWorks(process.execPath, [probeScript, 'hang'], { probeMs: 1500, expectRunning: true });
   assert.equal(r.ok, true, r.reason);
 });
@@ -258,7 +273,12 @@ test('t-2063 (Jim): a REAL Electron, launched via spawnHeadlessElectron, boots t
   assert.equal(code, 0, `fixture did not exit cleanly (see HEADLESS_OZONE_FLAGS/shim wiring); output:\n${out}`);
 });
 
-test('t-2063 (Jim) NEGATIVE CONTROL: the SAME frame:true window, headless, WITHOUT the shim, crashes Electron (PC=0x0) — proving the shim (not the Ozone/SwiftShader flags alone) is what the real tests need', async () => {
+test('t-2063 (Jim) NEGATIVE CONTROL: the SAME frame:true window, headless, WITHOUT the shim, crashes Electron (PC=0x0) — proving the shim (not the Ozone/SwiftShader flags alone) is what the real tests need',
+  // The shim patches a Linux/Ozone-specific headless-rendering crash; Windows uses a
+  // different GPU backend entirely (no Ozone/X11), so there is no equivalent crash to
+  // prove a negative against (t-2154).
+  { skip: process.platform === 'win32' ? 'the Ozone/X11 headless crash this proves a negative against is Linux-only' : false },
+  async () => {
   const electronBin = require('electron');
   const smoke = path.join(__dirname, 'fixtures', 't2063-electron-smoke.cjs');
   // spawnHeadless (never spawnHeadlessElectron): the Ozone/SwiftShader flags, the private env, but NO -r <shim>

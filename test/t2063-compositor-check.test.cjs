@@ -51,7 +51,12 @@ function closeCrossProcess({ srv, child }) {
   srv.close();
 }
 
-test('t-2063: a real, harmless background process has no compositor socket (negative, real pid)', async () => {
+const WIN32_NO_UNIX_SOCKETS = process.platform === 'win32'
+  ? 'real X11/Wayland unix-domain sockets do not exist on Windows (t-2154)'
+  : false;
+
+test('t-2063: a real, harmless background process has no compositor socket (negative, real pid)',
+  { skip: WIN32_NO_UNIX_SOCKETS }, async () => {
   const child = spawn('sleep', ['5']);
   await new Promise((r) => child.once('spawn', r));
   try {
@@ -61,7 +66,8 @@ test('t-2063: a real, harmless background process has no compositor socket (nega
   }
 });
 
-test('t-2063 G1’: a REAL cross-process client connected to a .X11-unix/X<n>-shaped server is detected (the real shape: Electron is the client, Xorg is a different process)', async () => {
+test('t-2063 G1’: a REAL cross-process client connected to a .X11-unix/X<n>-shaped server is detected (the real shape: Electron is the client, Xorg is a different process)',
+  { skip: WIN32_NO_UNIX_SOCKETS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-realsock-'));
   const sockPath = path.join(dir, '.X11-unix', 'X9');
   fs.mkdirSync(path.dirname(sockPath), { recursive: true });
@@ -75,7 +81,8 @@ test('t-2063 G1’: a REAL cross-process client connected to a .X11-unix/X<n>-sh
   }
 });
 
-test('t-2063 G1’: a REAL cross-process client connected to an abstract wayland-shaped server is detected', async () => {
+test('t-2063 G1’: a REAL cross-process client connected to an abstract wayland-shaped server is detected',
+  { skip: WIN32_NO_UNIX_SOCKETS }, async () => {
   const name = `t2063-abstract-${process.pid}/wayland-3`;
   const pair = await realCrossProcessSocket(name, { abstract: true });
   try {
@@ -87,7 +94,8 @@ test('t-2063 G1’: a REAL cross-process client connected to an abstract wayland
   }
 });
 
-test('t-2063 G1’ mutant: dropping the peer-resolution step misses the exact cross-process case the fix exists for', async () => {
+test('t-2063 G1’ mutant: dropping the peer-resolution step misses the exact cross-process case the fix exists for',
+  { skip: WIN32_NO_UNIX_SOCKETS }, async () => {
   // The precise shape of the G1' bug: checking only a socket's OWN line (ss's local-address column), never its
   // peer's -- which is exactly what the client's own line can never show (it has no bound path of its own).
   function buggyOwnLineOnly(byInode, inode) {
@@ -122,7 +130,8 @@ test('t-2063: an unreadable/gone pid returns null, NEVER false — "cannot prove
   assert.equal(compositorSocketOf('999999999'), null);
 });
 
-test('t-2063 control: a REAL cross-process connection to an unrelated path (not X11/Wayland-shaped) is NOT flagged', async () => {
+test('t-2063 control: a REAL cross-process connection to an unrelated path (not X11/Wayland-shaped) is NOT flagged',
+  { skip: WIN32_NO_UNIX_SOCKETS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2063-realsock-'));
   const sockPath = path.join(dir, 'some-other.sock');
   const pair = await realCrossProcessSocket(sockPath);

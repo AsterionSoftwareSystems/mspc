@@ -56,7 +56,9 @@ const KEY = CWD.replace(/[^a-zA-Z0-9]/g, '-');
 function withHome(run) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t835-'));
   const prev = process.env.HOME;
+  const prevProfile = process.env.USERPROFILE;
   process.env.HOME = home;
+  process.env.USERPROFILE = home; // os.homedir() reads USERPROFILE, not HOME, on win32 (t-2154)
   const def = path.join(home, '.claude');
   const alt = path.join(home, '.claude-alt');
   fs.mkdirSync(path.join(def, 'projects', KEY), { recursive: true });
@@ -78,6 +80,8 @@ function withHome(run) {
   } finally {
     if (prev === undefined) delete process.env.HOME;
     else process.env.HOME = prev;
+    if (prevProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevProfile;
     fs.rmSync(home, { recursive: true, force: true });
   }
 }

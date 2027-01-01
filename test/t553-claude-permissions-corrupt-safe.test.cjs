@@ -49,8 +49,13 @@ function tmpHome() {
  *  by giving each its OWN fresh tmpdir, never sharing one across tests. */
 function withHome(dir, fn) {
   const real = process.env.HOME;
+  const realProfile = process.env.USERPROFILE;
   process.env.HOME = dir;
-  try { fn(); } finally { process.env.HOME = real; }
+  process.env.USERPROFILE = dir; // os.homedir() reads USERPROFILE, not HOME, on win32 (t-2154)
+  try { fn(); } finally {
+    process.env.HOME = real;
+    if (realProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = realProfile;
+  }
 }
 
 // ── fresh install: no files exist yet ───────────────────────────────────────

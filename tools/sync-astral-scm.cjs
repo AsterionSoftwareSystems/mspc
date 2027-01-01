@@ -369,10 +369,14 @@ function main() {
     const work = path.join(tmp, 'src');
     log(`copying ${SRC} into a private build directory (the checkout itself is never built in)...`);
     copySource(SRC, work);
+    // On Windows, the real executable is npm.cmd — execFileSync looks up `npm`
+    // literally (no shell, no PATHEXT resolution) and dies with ENOENT without
+    // shell: true (t-2154).
+    const npmOpts = { shell: process.platform === 'win32' };
     log('building the copy (npm run build)...');
-    execFileSync('npm', ['run', 'build'], { cwd: work, stdio: 'inherit' });
+    execFileSync('npm', ['run', 'build'], { cwd: work, stdio: 'inherit', ...npmOpts });
     log('packing (npm pack) so a "files" gap fails here, not silently in the packaged app...');
-    const packOut = execFileSync('npm', ['pack', '--json', `--pack-destination=${tmp}`], { cwd: work }).toString('utf8');
+    const packOut = execFileSync('npm', ['pack', '--json', `--pack-destination=${tmp}`], { cwd: work, ...npmOpts }).toString('utf8');
     const [{ filename }] = JSON.parse(packOut);
     const tarballPath = path.join(tmp, filename);
 
