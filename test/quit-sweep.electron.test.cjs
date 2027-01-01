@@ -79,12 +79,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  */
 async function spawnElectronRetrying(args, opts, attempts = 12, delayMs = 2000) {
   for (let i = 1; ; i++) {
-    const child = spawn(electronBin, args, opts);
-    const settled = await new Promise((resolve) => {
-      child.once('error', (err) => resolve({ ok: false, err }));
-      child.once('spawn', () => resolve({ ok: true }));
-    });
-    if (settled.ok) return child;
+    // spawn() usually reports an OS-level failure asynchronously via 'error', but a try/catch
+    // is still needed here: a first real run on Windows CI failed instantly (no observable
+    // retry delay at all), consistent with this specific EBUSY surfacing as a SYNCHRONOUS throw
+    // from spawn() itself on this runner rather than the documented async event.
+    let settled;
+    try {
+      const child = spawn(electronBin, args, opts);
+      settled = await new Promise((resolve) => {
+        child.once('error', (err) => resolve({ ok: false, err }));
+        child.once('spawn', () => resolve({ ok: true }));
+      });
+      if (settled.ok) return child;
+    } catch (err) {
+      settled = { ok: false, err };
+    }
     const transient = settled.err && (settled.err.code === 'EBUSY' || settled.err.code === 'EPERM');
     if (!transient || i >= attempts) throw settled.err;
     await sleep(delayMs);
