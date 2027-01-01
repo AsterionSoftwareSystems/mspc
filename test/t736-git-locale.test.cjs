@@ -100,7 +100,13 @@ function dirtyRepo() {
   return repo;
 }
 
-const HAS_ES = (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
+// `locale -a` can list es_AR.utf8 as "installed" on windows-2022's runner (likely via Git for
+// Windows' own bundled MSYS locale data) while the git.exe binary that actually runs there never
+// translates its own messages under it -- confirmed by a CI run where this listing was true but
+// every control below still read English. Real git translation is a Linux distro-packaging
+// matter (gettext .mo files bundled with the system git), so gate on that too (t-2154).
+const HAS_ES = process.platform === 'linux'
+  && (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
 const SKIP_ES = HAS_ES ? false : 'the es_AR.utf8 locale is not installed on this machine, so git cannot be made to speak Spanish here';
 
 /** Run `fn` with the app's environment in Spanish — LANGUAGE too, which gettext would otherwise prefer. */
@@ -135,7 +141,11 @@ test('t-736: a branch held by another worktree is still named, with its holder, 
   const { repo, holder } = cleanRepo();
   const res = await inSpanish(() => GIT.checkoutRef(repo, 'held', false));
   assert.equal(res.ok, false);
-  assert.equal(res.error, `'held' is checked out in another worktree: ${holder}`);
+  // git itself always reports a worktree path as the real (not 8.3-short) name with forward
+  // slashes, even on win32; `holder` is built from the raw os.tmpdir() path, which an NTFS
+  // account can hand back in short-name form -- resolve it the same way (t-2154).
+  const holderAsGitReportsIt = fs.realpathSync.native(holder).split(path.sep).join('/');
+  assert.equal(res.error, `'held' is checked out in another worktree: ${holderAsGitReportsIt}`);
 });
 
 test('t-736: LC_ALL=C changes no DATA — every reader returns the same thing with and without it, under es_AR', { skip: SKIP_ES }, async () => {
