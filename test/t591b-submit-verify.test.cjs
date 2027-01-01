@@ -265,7 +265,9 @@ test('hiddenClaude evidence: only a NEW transcript with a user prompt counts, ne
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t591b-'));
   const oldHome = process.env.HOME;
+  const oldProfile = process.env.USERPROFILE;
   process.env.HOME = home;
+  process.env.USERPROFILE = home; // os.homedir() reads USERPROFILE, not HOME, on win32 (t-2154)
   try {
     const T = loadTs('src/main/transcript.ts');
     const cwd = path.join(home, 'proj');
@@ -283,6 +285,7 @@ test('hiddenClaude evidence: only a NEW transcript with a user prompt counts, ne
     assert.equal(T.newTranscriptHasUserPrompt(path.join(home, 'nowhere'), new Set()), false);
   } finally {
     process.env.HOME = oldHome;
+    if (oldProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = oldProfile;
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

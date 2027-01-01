@@ -325,7 +325,11 @@ test('t-2104: checkDest — inside the repo by real path passes; the repo itself
     // Jim P2: whatever the flags, never a DEST that holds the repo, nor / or the home directory
     assert.throws(() => checkDest(root, base, { explicit: true, allowOutside: true }), /holds the repo/, 'the repo\'s parent');
     assert.throws(() => checkDest(root, path.join(root, '..'), { explicit: true, allowOutside: true }), /holds the repo/, '..');
-    assert.throws(() => checkDest(root, '/', { explicit: true, allowOutside: true }), /holds the repo/, '/ holds every repo');
+    // On win32, '/' resolves onto the CURRENT drive (t-2154); when the repo fixture lives on a
+    // different drive than that root (as on these CI runners), '/' is not even an ancestor of
+    // it, so checkDest correctly reports "file system root" instead of "holds the repo" -- both
+    // are a correct refusal, same ambiguity the home-directory case below already allows for.
+    assert.throws(() => checkDest(root, '/', { explicit: true, allowOutside: true }), /holds the repo|file system root/, '/ holds every repo');
     assert.throws(() => checkDest(root, os.homedir(), { explicit: true, allowOutside: true }), /home directory|holds the repo/, '~');
     // Jim P3: a name that merely starts with two dots is inside
     assert.equal(checkDest(root, path.join(root, '..foo', 'astral-scm'), { explicit: false, allowOutside: false }), path.join(root, '..foo', 'astral-scm'));
@@ -567,12 +571,15 @@ test('t-2124: MSPC_RELEASE_BUILD=1 with no ASTRAL_SRC_DIR -> throws even when th
   try {
     fs.mkdirSync(path.join(home, 'Escritorio'));
     fs.renameSync(src, path.join(home, 'Escritorio', 'ASTRAL')); // a clean, on-main checkout at the default path
-    const r = runScrubbed({ HOME: home, MSPC_RELEASE_BUILD: '1', ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
+    // USERPROFILE too (t-2154): os.homedir() reads USERPROFILE on win32, not HOME, and
+    // runScrubbed's base spreads the REAL process.env first -- without this, the default
+    // ~/Escritorio/ASTRAL resolves against the real CI user's home on Windows, not `home`.
+    const r = runScrubbed({ HOME: home, USERPROFILE: home, MSPC_RELEASE_BUILD: '1', ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
     assert.notEqual(r.code, 0);
     assert.match(r.out, /without ASTRAL_SRC_DIR/);
     assert.deepEqual(fs.readdirSync(dest), [], 'nothing vendored from the default checkout');
     // control: the same default checkout, release flag off -> vendors from it (the dev path is unchanged)
-    const ok = runScrubbed({ HOME: home, ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
+    const ok = runScrubbed({ HOME: home, USERPROFILE: home, ASTRAL_VENDOR_DEST_DIR: dest, ASTRAL_VENDOR_ALLOW_OUTSIDE: '1' });
     assert.equal(ok.code, 0, ok.out);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dest, 'VENDORED.json'), 'utf8')).releaseBuild, false);
   } finally {

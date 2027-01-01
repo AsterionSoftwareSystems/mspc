@@ -94,6 +94,12 @@ test('an empty protocol body is refused — Kimi requires a non-empty body', (t)
 });
 
 test('the read-back catches a write that landed empty', (t) => {
+  // A symlink to the null device is the negative control: on POSIX, /dev/null accepts the
+  // write and always reads back empty. win32's \\.\NUL is a device-namespace path, not a real
+  // NTFS reparse target -- a symlink built from it does not resolve the same way (observed:
+  // ENOENT opening through it, not an empty read-back), so this control has no win32 form that
+  // has been made to work here (t-2154).
+  if (process.platform === 'win32') { t.skip('/dev/null has no win32 equivalent that symlinks the same way'); return; }
   const { home, hive } = floor(t);
   // Negative control built into the suite: point the destination at /dev/null so
   // the write SUCCEEDS and the bytes are gone. Nothing throws; only re-reading

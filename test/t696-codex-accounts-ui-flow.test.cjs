@@ -157,7 +157,11 @@ test('IPC add: a valid name creates the EMPTY 0700 dir and resolves with the san
   const dir = path.join(rootOf(home), 'work');
   assert.equal(fs.existsSync(dir), true);
   assert.deepEqual(fs.readdirSync(dir), [], 'EMPTY — nothing credential-shaped was written');
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'mode 0700');
+  // NTFS has no POSIX mode bits — fs.mkdirSync's mode option is a no-op on
+  // win32, so this assertion cannot hold there (t-2154).
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'mode 0700');
+  }
   assert.equal(spawns.length, 0, 'add does NOT auto-start the login; the renderer chains startLogin (mirrors Claude)');
 });
 

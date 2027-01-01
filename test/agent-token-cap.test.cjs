@@ -27,8 +27,15 @@ test.after(() => fs.rmSync(userData, { recursive: true, force: true }));
 test('consecutive agent caps survive an interleaved config update', () => {
   writeConfig({ agentTokenCaps: { existing: 50 } });
 
+  // expandTilde resolves any absolute path through path.resolve (t-2154): on
+  // win32 a POSIX-style '/workspace/project' is drive-relative and resolves
+  // onto the current drive, e.g. 'D:\workspace\project'. Resolve the fixture
+  // the same way so this test checks round-tripping, not a specific platform
+  // path shape.
+  const repoPath = path.resolve('/workspace/project');
+
   setAgentTokenCap('jim', 100);
-  writeConfig({ registeredRepos: ['/workspace/project'] });
+  writeConfig({ registeredRepos: [repoPath] });
   setAgentTokenCap('pam', 200);
 
   const config = readConfig();
@@ -37,7 +44,7 @@ test('consecutive agent caps survive an interleaved config update', () => {
     jim: 100,
     pam: 200
   });
-  assert.deepEqual(config.registeredRepos, ['/workspace/project']);
+  assert.deepEqual(config.registeredRepos, [repoPath]);
 });
 
 test('setting and clearing caps use the latest persisted map', () => {

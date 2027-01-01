@@ -16,7 +16,14 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+
+// resolveProjectRepo() normalizes a matched path via path.resolve() (t776-base-verify.ts), which
+// is correct, documented behavior — path.resolve('/dev/munder') is Node's own "drive-relative"
+// handling on win32 (resolves onto the current drive), not a bug. The fixtures below use POSIX
+// path literals as fake repo identities; resolve() them the same way the product code does (t-2154).
+const RESOLVED = (p) => path.resolve(p);
 
 const {
   verifyBase, verifyBaseCompatible, resolveProjectRepo, baseFactsFor, realGit, OID
@@ -124,8 +131,8 @@ function repos(map) {
 test('t776-base: a project resolves to the registered repo with that ROOT COMMIT', () => {
   RP.clearRootCommitCache();
   const deps = repos({ '/dev/munder': { root: ROOT_A }, '/dev/other': { root: ROOT_B } });
-  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/dev/munder', '/dev/other']), { ok: true, path: '/dev/munder' });
-  assert.deepEqual(resolveProjectRepo(deps, ROOT_B, ['/dev/munder', '/dev/other']), { ok: true, path: '/dev/other' });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/dev/munder', '/dev/other']), { ok: true, path: RESOLVED('/dev/munder') });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_B, ['/dev/munder', '/dev/other']), { ok: true, path: RESOLVED('/dev/other') });
 });
 
 test('t776-base: the path and the directory NAME are irrelevant — that was the bug', () => {
@@ -134,7 +141,7 @@ test('t776-base: the path and the directory NAME are irrelevant — that was the
   RP.clearRootCommitCache();
   const deps = repos({ '/somewhere/else/renamed-clone': { root: ROOT_A } });
   assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/somewhere/else/renamed-clone']),
-    { ok: true, path: '/somewhere/else/renamed-clone' });
+    { ok: true, path: RESOLVED('/somewhere/else/renamed-clone') });
 });
 
 test('t776-base: no registered repo with that root is ABSENT', () => {
@@ -179,7 +186,7 @@ test('t776-base: an unreadable repo makes a non-match UNDETERMINABLE, not absent
   RP.clearRootCommitCache();
   const clean = repos({ '/dev/other': { root: ROOT_B }, '/dev/munder': { root: ROOT_A } });
   assert.deepEqual(resolveProjectRepo(clean, ROOT_A, ['/dev/other', '/dev/munder']),
-    { ok: true, path: '/dev/munder' });
+    { ok: true, path: RESOLVED('/dev/munder') });
 });
 
 test('t776-base: a project_id that is not an oid at all never reaches git', () => {

@@ -237,7 +237,11 @@ test('IPC login: a MISSING account dir is created EMPTY (0700) for the CLI to lo
   handlers['accounts:codexLogin']({}, 'brand-new');
   assert.equal(fs.existsSync(dir), true, 'the empty dir exists now');
   assert.equal(fs.readdirSync(dir).length, 0, 'it is EMPTY — nothing credential-shaped was written');
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'mode 0700');
+  // NTFS has no POSIX mode bits — fs.mkdirSync's mode option is a no-op on
+  // win32, so this assertion cannot hold there (t-2154).
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'mode 0700');
+  }
   assert.equal(captured.dir, dir);
   assert.equal(captured.args[0], 'login');
 });
@@ -286,10 +290,15 @@ function makeHive(t) {
   fs.mkdirSync(path.join(harness, 'hive'), { recursive: true });
   const hive = new HiveManager(() => harness);
   const realHome = process.env.HOME;
+  const realProfile = process.env.USERPROFILE;
   const osHome = fs.mkdtempSync(path.join(os.tmpdir(), 't676-oshome-'));
   t.after(() => fs.rmSync(osHome, { recursive: true, force: true }));
   process.env.HOME = osHome;
-  t.after(() => { if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome; });
+  process.env.USERPROFILE = osHome; // os.homedir() reads USERPROFILE, not HOME, on win32 (t-2154)
+  t.after(() => {
+    if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
+    if (realProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = realProfile;
+  });
   assert.equal(os.homedir(), osHome, 'home redirect failed — aborting before touching the real home');
   const agentDir = path.join(harness, 'hive', 'agents', 'a1');
   const logs = () => {

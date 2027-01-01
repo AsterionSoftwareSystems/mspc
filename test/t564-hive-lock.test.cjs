@@ -363,29 +363,46 @@ test('t-2093 acquire writes the beat and touchHiveLock refreshes it — only eve
 // all of them green while production never writes, never reads, or never refreshes the field. A seam
 // you always inject is a seam you never test.
 
-test('t-2093 NO SEAM AT ALL: the production default writes a real os.uptime() beat and reads it back', () => {
-  // Every other test on this card injects bootSecondsOf, so none of them would notice if the
-  // DEFAULT stopped being bootSeconds. This one passes no seam anywhere.
-  assert.ok(L.bootSeconds() !== null, 'this host answers os.uptime() — otherwise this test proves nothing');
-  assert.ok(L.bootId() !== null, 'and it has a boot id, which the monotonic branch requires');
-  const hiveRoot = path.join(tmpDir('t2093-nosem-'), 'hive');
-  const before = L.bootSeconds();
-  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
-  const beat = L.readHiveLock(hiveRoot).heartbeatBootS;
-  assert.equal(typeof beat, 'number');
-  assert.ok(beat >= before - 1 && beat <= L.bootSeconds() + 1, `the beat is this host's uptime (${beat} vs ${before})`);
-
-  // And the READER's default: a lock from this boot whose beat is 20 minutes behind our real uptime
-  // is stale, decided with no seam on either side of the subtraction.
-  const info = L.readHiveLock(hiveRoot);
-  fs.writeFileSync(L.lockFilePath(hiveRoot), JSON.stringify({
-    ...info, heartbeatBootS: L.bootSeconds() - (L.HIVE_LOCK_SAME_HOST_STALE_MS / 1000) - 60,
-    heartbeatAt: new Date().toISOString() // FRESH by the wall clock: only the monotonic beat can convict
-  }), 'utf8');
-  const r = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid));
-  assert.equal(r.ok, true);
-  assert.equal(r.reason, 'stale-heartbeat', 'the default bootSecondsOf is wired into staleReason too');
-  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+test('t-2093 NO SEAM AT ALL: the production default writes a real os.uptime() beat and reads it back', {
+  // bootId() is Linux-only BY DESIGN (its own docstring: "null elsewhere") -- it reads
+  // /proc/sys/kernel/random/boot_id, which does not exist off Linux. This test's own positive
+  // control requires a real boot id, so it cannot pass on any other OS regardless of the uptime
+  // fix above (t-2154).
+  skip: process.platform !== 'linux' && 'bootId() is Linux-only; this host has none'
+}, () => {
+  // Run in a fresh child with a tiny HIVE_LOCK_SAME_HOST_STALE_MS (read once at module load via
+  // envMs()) rather than this process's real one: "beat is 1 stale-window + 60s behind" needs
+  // the host to have been up that long, and on a CI runner that just booted, subtracting a 600s
+  // window from real uptime goes negative — a host-uptime precondition gap, not a seam (Jim, t-2154).
+  // Keeping the real production default (no injected bootSecondsOf) only needs shrinking the window,
+  // not skipping the test.
+  const child = `
+    const assert = require('node:assert/strict');
+    const path = require('node:path');
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const L = require(${JSON.stringify(path.join(ROOT, 'test', 'load-ts.cjs'))})(${JSON.stringify(path.join(ROOT, 'src', 'main', 'hiveLock.ts'))});
+    const acquireOpts = (pid) => ({ pid, appIdentity: 'msp-company', isolated: true, version: '0.4.7' });
+    assert.ok(L.bootSeconds() !== null, 'this host answers os.uptime() — otherwise this test proves nothing');
+    assert.ok(L.bootId() !== null, 'and it has a boot id, which the monotonic branch requires');
+    const hiveRoot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 't2093-nosem-')), 'hive');
+    const before = L.bootSeconds();
+    assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
+    const beat = L.readHiveLock(hiveRoot).heartbeatBootS;
+    assert.equal(typeof beat, 'number');
+    assert.ok(beat >= before - 1 && beat <= L.bootSeconds() + 1, 'the beat is this host\\'s uptime (' + beat + ' vs ' + before + ')');
+    const info = L.readHiveLock(hiveRoot);
+    fs.writeFileSync(L.lockFilePath(hiveRoot), JSON.stringify({
+      ...info, heartbeatBootS: L.bootSeconds() - (L.HIVE_LOCK_SAME_HOST_STALE_MS / 1000) - 60,
+      heartbeatAt: new Date().toISOString()
+    }), 'utf8');
+    const r = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid));
+    assert.equal(r.ok, true);
+    assert.equal(r.reason, 'stale-heartbeat', 'the default bootSecondsOf is wired into staleReason too');
+    fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+  `;
+  const r = spawnSync(process.execPath, ['-e', child], { cwd: ROOT, env: { ...process.env, HIVE_LOCK_SAME_HOST_STALE_MS: '2000' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, `${r.stdout || ''}${r.stderr || ''}`);
 });
 
 test('t-2093 touchHiveLock with no seam advances the real beat', () => {

@@ -360,7 +360,7 @@ function loadCheckoutSha(mutate) {
 }
 
 test('t603 R3 control: a checkoutSha that trusts whatever git answers stamps the parent repo\'s sha and fails the foreign-sha check', () => {
-  const Mut = loadCheckoutSha((src) => replaceOnce(src, 'if (realpathSync(resolve(top)) !== realpathSync(resolve(dir))) {', 'if (false) {'));
+  const Mut = loadCheckoutSha((src) => replaceOnce(src, 'if (realpathSync.native(resolve(top)) !== realpathSync.native(resolve(dir))) {', 'if (false) {'));
   const L = layout();
   try {
     const build = resolveBuildInfo({ env: {}, gitShortSha: () => Mut.checkoutShortSha(L.kit), now: fixedNow });

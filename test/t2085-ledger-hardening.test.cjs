@@ -178,7 +178,12 @@ test('#2 readJsonCached declines a file over the cap it was given, and still ser
   assert.equal(HIVE.readJsonCached(p, null).a, 1, 'no cap given, no cap applied');
 });
 
-test('#2 a read error that is not ENOENT is reported as itself, not as "someone is writing"', { skip: process.getuid && process.getuid() === 0 ? 'root can read anything' : false }, () => {
+test('#2 a read error that is not ENOENT is reported as itself, not as "someone is writing"', {
+  // fs.chmodSync(..., 0o000) is a no-op on NTFS (t-2154), same family as root ignoring it on POSIX.
+  skip: (process.getuid && process.getuid() === 0 && 'root can read anything')
+    || (process.platform === 'win32' && 'chmod 0o000 does not restrict reads on NTFS')
+    || false
+}, () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-real')]);
   const p = ledgerPath(root);
@@ -389,7 +394,9 @@ test('#1/K2 last-good is what answers when HEAD cannot — which is the incident
   const damaged = reEncodeTimes(fs.readFileSync(ledgerPath(root), 'utf8'), 2);
   fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
   spawnSync('git', ['add', '-A'], { cwd: root });
-  spawnSync('git', ['commit', '-q', '-m', 'the sweep commits the damage'], { cwd: root });
+  // -c user.* (t-2154): a CI runner has no global git identity, which makes this commit fail
+  // and leaves HEAD looking undamaged -- masking exactly the case this test exists to hit.
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'the sweep commits the damage'], { cwd: root });
   const served = mgr.tasks();
   assert.match(served.tasks[0].title, /Diseño/, 'the accents are intact: this came from last-good');
   assert.equal(events(root, 'tasks-mojibake')[0].from, 'last-good');
@@ -403,7 +410,8 @@ test('#1/K1+K2 a damaged HEAD and a damaged last-good are both refused as candid
   fs.writeFileSync(path.join(root, 'tasks.json.last-good'), damaged, 'utf8');
   fs.writeFileSync(ledgerPath(root), damaged, 'utf8');
   spawnSync('git', ['add', '-A'], { cwd: root });
-  spawnSync('git', ['commit', '-q', '-m', 'damage in HEAD too'], { cwd: root });
+  // -c user.* (t-2154): see the sibling K2 test above for why this needs an explicit identity.
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'damage in HEAD too'], { cwd: root });
   // Only the aside is undamaged. Before K1 a layer-2 HEAD passed `usable` and was handed back.
   fs.writeFileSync(path.join(root, 'tasks.json.corrupt-2026-10-29T00-00-00-000Z-aaaaaa'), real, 'utf8');
   const served = mgr.tasks();

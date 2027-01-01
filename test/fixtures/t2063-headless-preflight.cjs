@@ -278,7 +278,12 @@ async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunnin
     // early?.exited (the fast-exit race) and a null-but-exited compositor check both land here: the race between
     // this check and the 'exit' event is real (a fast probe can finish between the 400ms timer firing and this
     // synchronous check running), so `exited`-ness is read off `child` itself, not off which promise "won".
-    if (!early?.exited) {
+    // The compositor-socket leak this guards against is an X11/Wayland concern, which does not
+    // exist on win32 -- there is no DISPLAY to accidentally inherit there, and /proc (which the
+    // check itself needs) never exists either, so it can never answer anything but "unreadable"
+    // there (t-2154). checkNoCompositorSocket's own unit test still exercises the function
+    // directly with fake inputs on every OS; only this real-probe call site skips it off Linux.
+    if (!early?.exited && process.platform === 'linux') {
       const check = checkNoCompositorSocket(child, out);
       if (check !== 'safe' && check !== 'exited') return check;
     }
@@ -298,7 +303,7 @@ async function headlessWorksProbe(bin, probeArgs, { probeMs = 6000, expectRunnin
     if (outcome.ready) return { ok: true, out };
     if (!outcome.exited) {
       if (expectRunning) {
-        const check = checkNoCompositorSocket(child, out);
+        const check = process.platform === 'linux' ? checkNoCompositorSocket(child, out) : 'safe';
         if (check !== 'safe' && check !== 'exited') return check;
         if (check === 'exited' && (child.signalCode || (child.exitCode !== null && child.exitCode !== 0))) {
           return { ok: false, reason: `crashed headless (code=${child.exitCode}, signal=${child.signalCode}) — see t-2063`, out };

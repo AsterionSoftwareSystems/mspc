@@ -56,7 +56,7 @@ test('no renderer file statically imports the SDK or the two tool modules built 
   assert.ok(files.length > 100, `walked only ${files.length} files — the walk is broken`);
   const offenders = [];
   for (const f of files) {
-    const rel = path.relative(ROOT, f);
+    const rel = path.relative(ROOT, f).split(path.sep).join('/');
     const src = fs.readFileSync(f, 'utf8');
     // tools.ts/actions.ts import `tool` from the SDK themselves; that is fine as
     // long as nothing loads THEM statically — they are lazy along with the SDK.

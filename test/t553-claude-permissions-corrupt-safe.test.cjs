@@ -49,8 +49,13 @@ function tmpHome() {
  *  by giving each its OWN fresh tmpdir, never sharing one across tests. */
 function withHome(dir, fn) {
   const real = process.env.HOME;
+  const realProfile = process.env.USERPROFILE;
   process.env.HOME = dir;
-  try { fn(); } finally { process.env.HOME = real; }
+  process.env.USERPROFILE = dir; // os.homedir() reads USERPROFILE, not HOME, on win32 (t-2154)
+  try { fn(); } finally {
+    process.env.HOME = real;
+    if (realProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = realProfile;
+  }
 }
 
 // ── fresh install: no files exist yet ───────────────────────────────────────
@@ -186,7 +191,9 @@ test('t553: an already-satisfied settings.json is untouched (still correct, but 
 
 // ── mode preservation ────────────────────────────────────────────────────────
 
-test('t553: writing preserves the file\'s existing mode instead of resetting it to the process umask default', () => {
+test('t553: writing preserves the file\'s existing mode instead of resetting it to the process umask default', {
+  skip: process.platform === 'win32' ? 'fs.chmodSync is a no-op on NTFS; there is no mode to preserve (t-2154)' : false,
+}, () => {
   const home = tmpHome();
   const dir = path.join(home, '.claude');
   fs.mkdirSync(dir, { recursive: true });

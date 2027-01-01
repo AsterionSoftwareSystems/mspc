@@ -29,7 +29,7 @@ function mainSources(dir = path.join(ROOT, 'src/main')) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...mainSources(p));
-    else if (/\.ts$/.test(e.name)) out.push([path.relative(ROOT, p), fs.readFileSync(p, 'utf8')]);
+    else if (/\.ts$/.test(e.name)) out.push([path.relative(ROOT, p).split(path.sep).join('/'), fs.readFileSync(p, 'utf8')]);
   }
   return out;
 }

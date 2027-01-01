@@ -135,7 +135,7 @@ test('callers: the renderer\'s fs call sites are exactly these (a new one must b
   const found = [];
   for (const f of walk(path.join(ROOT, 'src/renderer/src'))) {
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/window\.cth\.(listDir|readFile|readBinary|writeFile|kgIngestFiles)\(/g)) {
-      found.push(path.relative(ROOT, f) + ':' + m[1]);
+      found.push(path.relative(ROOT, f).split(path.sep).join('/') + ':' + m[1]);
     }
   }
   assert.deepEqual(found.sort(), CALL_SITES.map(([f, c]) => f + ':' + c.match(/cth\.(\w+)/)[1]).sort());

@@ -36,7 +36,13 @@ function makeHive(opts, M = HIVE) {
 }
 const git = (root, ...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
 const events = (root) => fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'commit');
-const HAS_ES = (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
+// `locale -a` can list es_AR.utf8 as "installed" on windows-2022's runner (likely via Git for
+// Windows' own bundled MSYS locale data) while the git.exe binary that actually runs there never
+// translates its own messages under it -- confirmed by a CI run where this listing was true but
+// the control still read English. Real git translation is a Linux distro-packaging matter
+// (gettext .mo files bundled with the system git), so gate on that too (t-2154).
+const HAS_ES = process.platform === 'linux'
+  && (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
 const IS_LINUX = process.platform === 'linux';
 
 /** A repo with one commit, so the lock tests start from a settled state. */

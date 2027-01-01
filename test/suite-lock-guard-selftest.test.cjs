@@ -34,8 +34,18 @@ const CLEAN = (() => {
   return env;
 })();
 
+// The refusal case additionally needs CI stripped (t-2154): the guard now also accepts
+// CI=true as an override (a hosted runner has no sibling suite to collide with), and this
+// self-test itself runs IN CI, so CLEAN alone would leak that through and the child would
+// pass instead of refusing — simulate a genuine local, non-CI, no-marker run instead.
+const CLEAN_NO_CI = (() => {
+  const env = { ...CLEAN };
+  delete env.CI;
+  return env;
+})();
+
 test('without the heavy marker the guard refuses and prints how to run via heavy', () => {
-  const r = runGuard(CLEAN);
+  const r = runGuard(CLEAN_NO_CI);
   assert.notEqual(r.status, 0, 'the guard must fail without the marker');
   assert.match(r.stdout + r.stderr, /hive\/bin\/heavy/);
   assert.match(r.stdout + r.stderr, /MSPC_ALLOW_UNLOCKED_SUITE=1/);

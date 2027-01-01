@@ -16,8 +16,11 @@ export function checkoutShortSha(dir: string): string {
   const git = (args: string[]): string =>
     execFileSync('git', args, { cwd: dir, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   const top = git(['rev-parse', '--show-toplevel']);
-  // realpath both sides: /tmp vs /private/tmp, a symlinked checkout, and git's forward slashes on Windows.
-  if (realpathSync(resolve(top)) !== realpathSync(resolve(dir))) {
+  // realpath both sides: /tmp vs /private/tmp, a symlinked checkout, and git's forward slashes on
+  // Windows. realpathSync.native (not the plain, pure-JS realpathSync) is needed there specifically
+  // (t-2154): it calls the real Win32 API, which resolves an 8.3 short name (os.tmpdir() can return
+  // one, e.g. RUNNER~1) to its long form the same way git's own answer already is.
+  if (realpathSync.native(resolve(top)) !== realpathSync.native(resolve(dir))) {
     throw new Error(`git answers for ${top}, not for ${dir}`);
   }
   return git(['rev-parse', '--short=7', 'HEAD']);

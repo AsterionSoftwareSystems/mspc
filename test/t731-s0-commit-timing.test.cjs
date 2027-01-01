@@ -209,7 +209,13 @@ test('t-731 S0 control M3: a second appendLog per call is caught (uniqueness, no
 // git prints "nothing to commit" TRANSLATED. Found while writing the no-op property: under LANG=es_AR.UTF-8 (this floor's
 // language) it says "nada para hacer commit", commit()'s /nothing to commit/ never matched, and every no-op would have been
 // logged as a give-up, mixing the very populations `result` exists to separate. LC_ALL=C on the git child fixes the read.
-const HAS_ES = (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
+// `locale -a` can list es_AR.utf8 as "installed" on windows-2022's runner (likely via Git for
+// Windows' own bundled MSYS locale data) while the git.exe binary that actually runs there never
+// translates its own messages under it -- confirmed by a CI run where this listing was true but
+// the control below still read English. Real git translation is a Linux distro-packaging matter
+// (gettext .mo files bundled with the system git), so gate on that too (t-2154).
+const HAS_ES = process.platform === 'linux'
+  && (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
 const inSpanish = (fn) => {
   const prev = { LC_ALL: process.env.LC_ALL, LANG: process.env.LANG };
   process.env.LC_ALL = 'es_AR.UTF-8'; process.env.LANG = 'es_AR.UTF-8';

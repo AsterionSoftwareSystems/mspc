@@ -119,6 +119,10 @@ test('t-2017 (a) the REAL resolvers (shellEnv.resolveCommand and PtyManager) use
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, 'h');
   const exe = `${home}\\.kimi-code\\bin\\kimi.exe`;
+  // On real win32 this backslash string is a real nested path, needing real parent dirs; on
+  // POSIX (where this suite also runs) the backslashes are just literal filename characters,
+  // so `exe` is one flat file directly under `dir` and no directory creation is needed (t-2154).
+  if (process.platform === 'win32') fs.mkdirSync(path.dirname(exe), { recursive: true });
   fs.writeFileSync(exe, '');
   const { resolveCommand } = loadTs('src/main/shellEnv.ts');
   const { PtyManager } = loadTs('src/main/pty.ts');

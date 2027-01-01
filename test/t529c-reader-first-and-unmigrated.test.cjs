@@ -100,7 +100,10 @@ test('(e) a config that parses but cannot be migrated keeps its bytes (0600 asid
   const asides = fs.readdirSync(cfgDir).filter((f) => f.startsWith('config.json.unmigrated-'));
   assert.equal(asides.length, 1);
   assert.equal(fs.readFileSync(path.join(cfgDir, asides[0]), 'utf8'), VALID, 'the original bytes, untouched');
-  assert.equal((fs.statSync(path.join(cfgDir, asides[0])).mode & 0o777).toString(8), '600');
+  // NTFS has no POSIX mode bits (t-2154).
+  if (process.platform !== 'win32') {
+    assert.equal((fs.statSync(path.join(cfgDir, asides[0])).mode & 0o777).toString(8), '600');
+  }
   assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).analyticsEnabled, false, 'the save itself landed');
 });
 test('(e) reading an unmigratable config many times makes no aside; only a save does', (t) => {

@@ -137,7 +137,10 @@ test('opencode: auth.json under XDG_DATA_HOME (or ~/.local/share as fallback)', 
   assert.equal(shared.probeProviderLogin('opencode', home, fallback, 'linux', {}), 'logged-in',
     'with no XDG_DATA_HOME set, the fallback ~/.local/share must be used');
 
-  const xdgDir = '/fake/xdg-data/opencode';
+  // path.join (t-2154): probeProviderLogin builds its candidate path from env.XDG_DATA_HOME
+  // via the real path.join, which uses the OS separator -- a hardcoded forward-slash literal
+  // here would never match on win32.
+  const xdgDir = path.join('/fake/xdg-data', 'opencode');
   const withXdg = fakeFs([xdgDir, path.join(xdgDir, 'auth.json')]);
   assert.equal(
     shared.probeProviderLogin('opencode', home, withXdg, 'linux', { XDG_DATA_HOME: '/fake/xdg-data' }),

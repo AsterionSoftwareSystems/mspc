@@ -312,7 +312,8 @@ test('B2 negative control: the pre-t-529 resetConfig destroys the corrupt bytes'
 
 // ─── t-529b: owner-only tmp writes (c) + random aside suffix (d) ─────────────
 
-test('t-529b (c): a config save lands config.json owner-only (0600) even under a permissive umask', () => {
+test('t-529b (c): a config save lands config.json owner-only (0600) even under a permissive umask',
+  { skip: process.platform === 'win32' ? 'NTFS has no POSIX mode bits/umask (t-2154)' : false }, () => {
   const prevMask = process.umask(0o022); // the umask that would open the file without the mode arg
   try {
     inConfigDir((dir, p) => {
@@ -324,7 +325,8 @@ test('t-529b (c): a config save lands config.json owner-only (0600) even under a
   } finally { process.umask(prevMask); }
 });
 
-test('t-529b (c): writeTasks lands tasks.json owner-only (0600) even under a permissive umask', () => {
+test('t-529b (c): writeTasks lands tasks.json owner-only (0600) even under a permissive umask',
+  { skip: process.platform === 'win32' ? 'NTFS has no POSIX mode bits/umask (t-2154)' : false }, () => {
   const prevMask = process.umask(0o022);
   try {
     const { mgr, root } = makeHive();
@@ -334,7 +336,8 @@ test('t-529b (c): writeTasks lands tasks.json owner-only (0600) even under a per
   } finally { process.umask(prevMask); }
 });
 
-test('(c) negative control: the pre-t-529b write shape leaves the secret-bearing file world-readable', () => {
+test('(c) negative control: the pre-t-529b write shape leaves the secret-bearing file world-readable',
+  { skip: process.platform === 'win32' ? 'NTFS has no POSIX mode bits/umask (t-2154)' : false }, () => {
   // Verbatim shape of the old write: writeFileSync(tmp, json, 'utf8') + rename.
   // The tmp is created at 0666 & ~umask and rename carries THAT onto the target,
   // so under the same 0o022 umask the file ends up group/world-readable.

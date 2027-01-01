@@ -65,8 +65,14 @@ const skills = require(SRC);
  */
 function withHome(home, fn) {
   const before = process.env.HOME;
-  const restore = () => { if (before === undefined) delete process.env.HOME; else process.env.HOME = before; };
+  const beforeProfile = process.env.USERPROFILE;
+  const restore = () => {
+    if (before === undefined) delete process.env.HOME; else process.env.HOME = before;
+    // os.homedir() reads USERPROFILE, not HOME, on win32 (t-2154)
+    if (beforeProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = beforeProfile;
+  };
   process.env.HOME = home;
+  process.env.USERPROFILE = home;
   let out;
   try { out = fn(); } catch (e) { restore(); throw e; }
   if (out && typeof out.then === 'function') return out.finally(restore);

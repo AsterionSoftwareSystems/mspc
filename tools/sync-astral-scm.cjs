@@ -369,10 +369,14 @@ function main() {
     const work = path.join(tmp, 'src');
     log(`copying ${SRC} into a private build directory (the checkout itself is never built in)...`);
     copySource(SRC, work);
+    // On Windows, the real executable is npm.cmd — execFileSync looks up `npm`
+    // literally (no shell, no PATHEXT resolution) and dies with ENOENT without
+    // shell: true (t-2154).
+    const npmOpts = { shell: process.platform === 'win32' };
     log('building the copy (npm run build)...');
-    execFileSync('npm', ['run', 'build'], { cwd: work, stdio: 'inherit' });
+    execFileSync('npm', ['run', 'build'], { cwd: work, stdio: 'inherit', ...npmOpts });
     log('packing (npm pack) so a "files" gap fails here, not silently in the packaged app...');
-    const packOut = execFileSync('npm', ['pack', '--json', `--pack-destination=${tmp}`], { cwd: work }).toString('utf8');
+    const packOut = execFileSync('npm', ['pack', '--json', `--pack-destination=${tmp}`], { cwd: work, ...npmOpts }).toString('utf8');
     const [{ filename }] = JSON.parse(packOut);
     const tarballPath = path.join(tmp, filename);
 
@@ -405,7 +409,17 @@ function main() {
     else fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(dest, { recursive: true });
     // npm tarballs always wrap their content in a single top-level "package/" dir.
-    execFileSync('tar', ['-xzf', tarballPath, '-C', dest, '--strip-components=1'], { stdio: 'inherit' });
+    // --force-local (t-2154): a Windows path's drive-letter colon (C:\...) otherwise reads
+    // as a GNU-tar remote host:path spec ("tar: Cannot connect to C: resolve failed"). Forward
+    // slashes (tar/MSYS tools accept them fine on Windows) avoid a second, path-dependent bug:
+    // GNU tar's own argv handling there can read a literal "\t"/"\n" etc. inside a backslash
+    // path (e.g. a random temp-dir suffix that happens to start with "t") as an escape sequence.
+    const forTar = (p) => p.split(path.sep).join('/');
+    execFileSync(
+      'tar',
+      ['-xzf', forTar(tarballPath), '-C', forTar(dest), '--strip-components=1', '--force-local'],
+      { stdio: 'inherit' },
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

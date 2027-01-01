@@ -8,6 +8,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+// publish-build.sh is a bash script built around /bin/sh + the real `mv` — there is no
+// Windows equivalent to run it against, and the very first line below (resolving the
+// real `mv`) throws at module-load time on win32 before any test even registers,
+// taking the whole file down with a bare "test failed" (t-2154).
+if (process.platform === 'win32') {
+  test('t908: publish-build.sh is a bash/POSIX release script, not applicable on win32', { skip: 'bash/mv are POSIX-only; this script never runs on Windows (t-2154)' }, () => {});
+  return;
+}
+
 const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'tools', 'publish-build.sh');
 const VERSION = require(path.join(ROOT, 'package.json')).version;

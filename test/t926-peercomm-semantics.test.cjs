@@ -176,8 +176,9 @@ function mainSources(dir = path.join(ROOT, 'src/main'), out = []) {
 }
 
 test('t-926 (G1) no reader in src/main compares peerComm against false', () => {
+  // Forward-slash (t-2154): INDEX_REL is a forward-slash literal; path.relative uses the OS separator.
   const hits = mainSources().flatMap((abs) =>
-    peerCommComparisons(fs.readFileSync(abs, 'utf8'), path.relative(ROOT, abs)));
+    peerCommComparisons(fs.readFileSync(abs, 'utf8'), path.relative(ROOT, abs).split(path.sep).join('/')));
   // t-750's rule: a guard that finds nothing measures nothing. It has to prove it SAW the readers —
   // and specifically the one this card is about, whose line is the whole reason the guard exists.
   assert.ok(hits.length >= 8, `the guard has to actually find the readers (found ${hits.length})`);

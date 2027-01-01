@@ -292,6 +292,10 @@ test('if the archive WRITE throws, NO card leaves the ledger either', (t) => {
     t.skip('root ignores directory permissions, so this cannot be made to fail');
     return;
   }
+  if (process.platform === 'win32') {
+    t.skip('fs.chmodSync cannot make a directory read-only on NTFS the way this test needs (t-2154)');
+    return;
+  }
   const { hive, p, archive, root } = hiveWith(t, [
     { id: 'old', status: 'done', createdAt: ago(40) }, { id: 'live', status: 'todo', createdAt: ago(1) }
   ]);
@@ -556,10 +560,12 @@ test('an archived card is still found by the hive full-text search', async () =>
   // delete finished cards from the floor's search results — the opposite of the
   // "archived cards are still searchable" the card asks for.
   const S = loadTs('src/main/hiveTextSearch.ts');
+  // hiveTextSearch() builds its targets with path.join(root, ...), the OS separator -- key
+  // this fixture the same way rather than with a forward-slash literal (t-2154).
   const files = {
-    '/h/board.md': 'the board',
-    '/h/tasks.json': '{"tasks":[{"id":"t-live","title":"still working on the widget"}]}',
-    '/h/tasks-archive.json': '{"archived":[{"id":"t-gone","title":"the flux capacitor rewrite"}]}'
+    [path.join('/h', 'board.md')]: 'the board',
+    [path.join('/h', 'tasks.json')]: '{"tasks":[{"id":"t-live","title":"still working on the widget"}]}',
+    [path.join('/h', 'tasks-archive.json')]: '{"archived":[{"id":"t-gone","title":"the flux capacitor rewrite"}]}'
   };
   const deps = {
     listAgents: async () => [],

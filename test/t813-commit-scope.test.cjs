@@ -246,8 +246,10 @@ function makeGitRoot() {
 function realDeps(root, log, over = {}) {
   return {
     root: () => root,
+    // -c user.* (t-2154): mirrors runGitAsync's own git identity -- a CI runner has no global git
+    // identity, which made the commit this exercises fail silently and exit 128 downstream.
     runGit: (args, cwd, timeoutMs) => new Promise((resolve) => {
-      execFile('git', args, { cwd, timeout: timeoutMs, env: { ...process.env, LC_ALL: 'C' } }, (err, stdout, stderr) => {
+      execFile('git', ['-c', 'commit.gpgsign=false', '-c', 'gc.autoDetach=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], { cwd, timeout: timeoutMs, env: { ...process.env, LC_ALL: 'C' } }, (err, stdout, stderr) => {
         resolve({ ok: !err, out: stdout || '', err: stderr || '' });
       });
     }),

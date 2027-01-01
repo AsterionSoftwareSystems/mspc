@@ -27,7 +27,11 @@ SECTION="${SECTION:-$HERE/changelog-section.md}"
 test -f "$NOTES" || { echo "no such notes file: $NOTES" >&2; exit 2; }
 test -f "$SECTION" || { echo "no such section file: $SECTION" >&2; exit 2; }
 echo "cut: notes=$NOTES section=$SECTION"
-python3 - "$OLD" "$NEW" "$NOTES" "$SECTION" <<'PY'
+# PYTHONUTF8=1: without it, Windows Python's stdio falls back to the system
+# codepage, which can't represent this script's own non-ASCII (Español,
+# ñ, ü, ...) -- a raised AssertionError quoting that text gets mangled into
+# U+FFFD on its way to stderr instead of printing cleanly (t-2154).
+PYTHONUTF8=1 python3 - "$OLD" "$NEW" "$NOTES" "$SECTION" <<'PY'
 import io, json, os, re, sys
 OLD, NEW, NOTES, SECTION = sys.argv[1:5]
 sec = io.open(SECTION, encoding='utf-8').read().rstrip() + '\n'
@@ -123,20 +127,23 @@ assert ('a %s ' % NEW) in up.split('\n')[0], 'docs/UPDATING.md still titled for 
 assert ('sube el número a %s' % OLD) not in up and ('bumps the number to %s' % OLD) not in up
 assert '<hash>' not in up
 # writes
+# newline='' on every write below: Python's text-mode write translates \n to
+# os.linesep on its own, which is \r\n on Windows -- without it every file this
+# script touches picks up CRLF, breaking readers that compare raw text (t-2154).
 d['version'] = NEW
-io.open('package.json', 'w', encoding='utf-8').write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
+io.open('package.json', 'w', encoding='utf-8', newline='').write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
 lock = lock.replace('"version": "%s"' % OLD, '"version": "%s"' % NEW, 2)
 j = json.loads(lock); assert j['version'] == NEW and j['packages']['']['version'] == NEW
-io.open('package-lock.json', 'w', encoding='utf-8').write(lock)
+io.open('package-lock.json', 'w', encoding='utf-8', newline='').write(lock)
 for rel, find, n in sites:
-    io.open(rel, 'w', encoding='utf-8').write(texts[rel].replace(find, find.replace(OLD, NEW)))
-io.open(rd, 'w', encoding='utf-8').write(rds.replace(old_dv, "export const DROP_VERSION = '%s';" % NEW, 1))
+    io.open(rel, 'w', encoding='utf-8', newline='').write(texts[rel].replace(find, find.replace(OLD, NEW)))
+io.open(rd, 'w', encoding='utf-8', newline='').write(rds.replace(old_dv, "export const DROP_VERSION = '%s';" % NEW, 1))
 CARD = os.environ['CARD']
 ts = ts.replace("'%s'" % OLD, "'%s'" % NEW, 1)
 ts = pat.sub(lambda m: '(cover number %s, %s —\n%s%s for %s, ' % (NEW, CARD, m.group(2), OLD, m.group(1)), ts, count=1)
-io.open(t590, 'w', encoding='utf-8').write(ts)
-io.open('CHANGELOG.md', 'w', encoding='utf-8').write(cl[:ui] + '\n' + sec.rstrip('\n') + '\n' + cl[uj:])
-io.open('build/release-notes.md', 'w', encoding='utf-8').write(io.open(NOTES, encoding='utf-8').read())
+io.open(t590, 'w', encoding='utf-8', newline='').write(ts)
+io.open('CHANGELOG.md', 'w', encoding='utf-8', newline='').write(cl[:ui] + '\n' + sec.rstrip('\n') + '\n' + cl[uj:])
+io.open('build/release-notes.md', 'w', encoding='utf-8', newline='').write(io.open(NOTES, encoding='utf-8').read())
 print('cut: all sites written (%s -> %s)' % (OLD, NEW))
 PY
 node tools/check-release-links.cjs

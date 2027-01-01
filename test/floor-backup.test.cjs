@@ -106,7 +106,11 @@ test('THE TRAP: a hive with agents/<id>/.codex/auth.json never lands in the pack
   const written = fs.readFileSync(out, 'utf8');
   assert.ok(written.includes('"jim-1"'), 'presence: the package really is about this agent');
   assert.ok(!written.includes(MARK), 'the token (or memory) inside the hive reached the package');
-  assert.equal(fs.statSync(out).mode & 0o077, 0, 'written private (0600)');
+  // NTFS has no POSIX mode bits — a file written with mode 0600 does not come
+  // back that way from fs.statSync on win32 (t-2154).
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(out).mode & 0o077, 0, 'written private (0600)');
+  }
   // Neither module can read the hive: no directory walks, no fs in the package builder.
   assert.doesNotMatch(read('src/shared/floorPackage.ts'), /from 'fs'|from 'node:fs'|require\(/);
   const mainCode = read('src/main/floorBackup.ts').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
