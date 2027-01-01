@@ -27,7 +27,11 @@ SECTION="${SECTION:-$HERE/changelog-section.md}"
 test -f "$NOTES" || { echo "no such notes file: $NOTES" >&2; exit 2; }
 test -f "$SECTION" || { echo "no such section file: $SECTION" >&2; exit 2; }
 echo "cut: notes=$NOTES section=$SECTION"
-python3 - "$OLD" "$NEW" "$NOTES" "$SECTION" <<'PY'
+# PYTHONUTF8=1: without it, Windows Python's stdio falls back to the system
+# codepage, which can't represent this script's own non-ASCII (Español,
+# ñ, ü, ...) -- a raised AssertionError quoting that text gets mangled into
+# U+FFFD on its way to stderr instead of printing cleanly (t-2154).
+PYTHONUTF8=1 python3 - "$OLD" "$NEW" "$NOTES" "$SECTION" <<'PY'
 import io, json, os, re, sys
 OLD, NEW, NOTES, SECTION = sys.argv[1:5]
 sec = io.open(SECTION, encoding='utf-8').read().rstrip() + '\n'
