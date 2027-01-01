@@ -26,7 +26,11 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'hive.ts')
 
 function tmp(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t530-rot-'));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  // t-2155: seen on real Windows CI as an ENOTEMPTY here -- a rotated-away archive file can still
+  // have a lingering handle (AV scan, or the OS not yet done closing it) for a moment after this
+  // suite's own code is done with it. maxRetries/retryDelay is Node's documented answer to exactly
+  // this transient case, not a reason to skip the test.
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   return d;
 }
 
