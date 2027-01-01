@@ -364,8 +364,8 @@ test('t-2093 acquire writes the beat and touchHiveLock refreshes it — only eve
 // you always inject is a seam you never test.
 
 test('t-2093 NO SEAM AT ALL: the production default writes a real os.uptime() beat and reads it back', () => {
-  // Run in a fresh child with a tiny HIVE_LOCK_SAME_HOST_STALE_MS (envMs, hiveLock.ts:54, read once
-  // at module load) rather than this process's real one: "beat is 1 stale-window + 60s behind" needs
+  // Run in a fresh child with a tiny HIVE_LOCK_SAME_HOST_STALE_MS (read once at module load via
+  // envMs()) rather than this process's real one: "beat is 1 stale-window + 60s behind" needs
   // the host to have been up that long, and on a CI runner that just booted, subtracting a 600s
   // window from real uptime goes negative — a host-uptime precondition gap, not a seam (Jim, t-2154).
   // Keeping the real production default (no injected bootSecondsOf) only needs shrinking the window,
