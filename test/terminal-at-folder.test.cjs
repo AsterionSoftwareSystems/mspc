@@ -195,8 +195,16 @@ function launch(bin, args = [], graceMs = 200) {
 }
 
 test('a cooperative launcher counts as launched; a refusing one does not', async () => {
-  assert.deepEqual(await launch('/bin/true'), { ok: true }, 'exit 0 means the window forked away');
-  const refused = await launch('/bin/false');
+  // /bin/true and /bin/false don't exist on win32 (t-2154); node itself, exiting 0 or 1, is a
+  // portable stand-in available on every platform this test runs on, with no shell involved.
+  // Node's own startup (V8 init) is slower than a tiny native binary, so give it a grace long
+  // enough to actually exit and not just hit launch()'s own timeout -- this test has no timing
+  // assertion of its own, unlike the long-lived-emulator test below.
+  const exitWith = (code) => [process.execPath, ['-e', `process.exit(${code})`]];
+  const [trueBin, trueArgs] = exitWith(0);
+  const [falseBin, falseArgs] = exitWith(1);
+  assert.deepEqual(await launch(trueBin, trueArgs, 3000), { ok: true }, 'exit 0 means the window forked away');
+  const refused = await launch(falseBin, falseArgs, 3000);
   assert.equal(refused.ok, false, 'a non-zero exit must let the NEXT candidate have a turn');
   assert.match(refused.error, /exited 1/);
 });

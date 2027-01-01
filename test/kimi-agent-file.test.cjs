@@ -100,7 +100,8 @@ test('the read-back catches a write that landed empty', (t) => {
   // from disk can notice, which is the whole reason the read-back exists.
   const agentsDir = path.join(home, '.kimi-code', 'agents');
   fs.mkdirSync(agentsDir, { recursive: true });
-  fs.symlinkSync('/dev/null', path.join(agentsDir, 'jim-1.md'));
+  // win32 has no /dev/null path; its null device is the reserved name 'NUL' (t-2154).
+  fs.symlinkSync(process.platform === 'win32' ? '\\\\.\\NUL' : '/dev/null', path.join(agentsDir, 'jim-1.md'));
 
   const out = write(hive, home, { id: 'jim-1', name: 'Jim' });
   assert.equal(out.path, undefined, 'a file that reads back empty is not a delivered protocol');
