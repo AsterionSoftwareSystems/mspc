@@ -11,8 +11,8 @@ jobs:
     name: Typecheck
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: npm
@@ -33,10 +33,51 @@ jobs:
     # Build exercises the native node-pty rebuild; allowed to fail without blocking.
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: npm
       - run: npm ci
       - run: npm run build
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    # Not yet a gate on either OS: see t-2154 (the suite has never run on Windows
+    # via CI before this job existed, and surfaces ~388 failures there, plus a
+    # handful of pre-existing/load-flaky ones on ubuntu-latest). t-2154 classifies
+    # and fixes these; this job stays continue-on-error until it's green, then the
+    # gate comes back.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          cache: npm
+      # node-gyp (used to rebuild native node-pty in postinstall) imports distutils,
+      # which was removed in Python 3.12. Pin 3.11 + setuptools, same as release.yml's
+      # build jobs, so `npm ci` doesn't fail before a single test runs.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Provide distutils for node-gyp
+        run: python -m pip install --upgrade setuptools
+      - name: Install dependencies
+        run: npm ci
+      # npm's default Windows script shell is cmd.exe, which does not glob-expand
+      # `test/*.test.cjs` the way bash does on Linux/macOS — node then gets the
+      # literal unexpanded string and reports "Could not find ...\test\*.test.cjs".
+      # Force npm to run the script through Git Bash (present on every GitHub-hosted
+      # Windows runner) so the glob expands the same way it does everywhere else.
+      - name: Run test suite (Windows)
+        if: runner.os == 'Windows'
+        run: npm run test:focused --script-shell="C:\Program Files\Git\bin\bash.exe"
+      - name: Run test suite
+        if: runner.os != 'Windows'
+        run: npm run test:focused

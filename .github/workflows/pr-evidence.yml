@@ -139,7 +139,11 @@ jobs:
               '',
               `_Genuinely nothing to show — a CI tweak, a typo, a dependency bump? A maintainer can apply the \`${WAIVER}\` label. Please don't ask unless it truly has no observable effect._`,
               '',
-              '📖 [CONTRIBUTING.md → Evidence is mandatory](https://github.com/chaitanyagiri/munder-difflin/blob/main/CONTRIBUTING.md#evidence-is-mandatory)'
+              // Built from this run's own repo, not hardcoded to the public upstream
+              // fork this started from — a private company repo has a different
+              // owner/name, and a hardcoded link would point a contributor there
+              // instead of to their own CONTRIBUTING.md.
+              `📖 [CONTRIBUTING.md → Evidence is mandatory](${context.payload.repository.html_url}/blob/${context.payload.repository.default_branch}/CONTRIBUTING.md#evidence-is-mandatory)`
             ].join('\n');
 
             if (mine) {
