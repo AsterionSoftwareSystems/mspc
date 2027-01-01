@@ -18,7 +18,7 @@
  * the thread, so the last record is the whole answer and the tail is all we need.
  */
 import { readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 /** One usage sample, shaped like the one the Claude path produces. */
 export interface CodexUsageSample {
@@ -68,8 +68,20 @@ export function parseCodexUsage(chunk: string): CodexUsageSample | null {
 export const CODEX_TAIL_BYTES = 256 * 1024;
 
 /** Newest `rollout-*.jsonl` under a Codex sessions tree, which is nested `<y>/<m>/<d>/`. */
-function newestRollout(sessionsDir: string, depth = 0): { path: string; mtimeMs: number } | null {
-  let best: { path: string; mtimeMs: number } | null = null;
+type RolloutCandidate = { path: string; mtimeMs: number };
+
+/** `a` newer than `b`? Equal mtimes can happen on a filesystem with coarser or cached
+ *  write-time resolution (seen on Windows): when they tie, fall back to the filename,
+ *  which embeds a sortable timestamp and is itself more trustworthy than a tied mtime.
+ *  When mtimes differ, this is exactly the old `>` comparison — unchanged. */
+function isNewerRollout(a: RolloutCandidate, b: RolloutCandidate | null): boolean {
+  if (!b) return true;
+  if (a.mtimeMs !== b.mtimeMs) return a.mtimeMs > b.mtimeMs;
+  return basename(a.path) > basename(b.path);
+}
+
+function newestRollout(sessionsDir: string, depth = 0): RolloutCandidate | null {
+  let best: RolloutCandidate | null = null;
   let entries: string[];
   try { entries = readdirSync(sessionsDir); } catch { return null; }
   for (const name of entries) {
@@ -81,9 +93,10 @@ function newestRollout(sessionsDir: string, depth = 0): { path: string; mtimeMs:
       // (these dirs ARE symlinked into the isolated CODEX_HOME) cannot walk forever.
       if (depth >= 4) continue;
       const inner = newestRollout(full, depth + 1);
-      if (inner && (!best || inner.mtimeMs > best.mtimeMs)) best = inner;
+      if (inner && isNewerRollout(inner, best)) best = inner;
     } else if (name.startsWith('rollout-') && name.endsWith('.jsonl')) {
-      if (!best || st.mtimeMs > best.mtimeMs) best = { path: full, mtimeMs: st.mtimeMs };
+      const candidate = { path: full, mtimeMs: st.mtimeMs };
+      if (isNewerRollout(candidate, best)) best = candidate;
     }
   }
   return best;

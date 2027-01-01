@@ -31,7 +31,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, watch, writeFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+// posix, not the platform-dependent variant (t-2154): app.cgroup is a systemd cgroup-unit path,
+// always POSIX-style regardless of host OS, and it can contain literal backslashes as systemd's
+// own unit-name escaping (`\x2d` for a hyphen) -- on win32 the plain dirname/basename would
+// misread those as real separators and split the unit name apart.
+import { basename, dirname } from 'node:path/posix';
 
 /** Above the app (200) and Chromium's renderers (300). */
 export const AGENT_OOM_SCORE_ADJ = 500;
