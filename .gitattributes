@@ -1,0 +1,18 @@
+# Normalize line endings to LF everywhere, including on Windows checkouts.
+# Without this, Git for Windows' default core.autocrlf=true converts every
+# text file to CRLF on checkout, and this suite's tests frequently read real
+# source files as raw text and regex/structurally verify them assuming \n —
+# CRLF broke a large share of the Windows test run (t-2154).
+* text=auto eol=lf
+
+# Binary formats: never touch, never diff as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.mp4 binary
+*.webm binary
+*.woff2 binary
+*.node binary
