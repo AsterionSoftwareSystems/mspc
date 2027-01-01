@@ -3,9 +3,6 @@
 // Originally contributed by Vyapak Goyal (@gts-47) in #123, extended here with
 // the dotted-path cases that the first version's dot-free fixtures could not
 // catch.
-//
-// POSIX-only: projectDir() resolves against os.homedir(), which these cases
-// redirect via $HOME — a knob Windows does not honour.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,12 +13,15 @@ const loadTs = require('./load-ts.cjs');
 
 const { projectDir } = loadTs('src/main/transcript.ts');
 
-/** projectDir() resolves against os.homedir(), which POSIX reads from $HOME — so
- *  each case gets a throwaway home and never touches the real ~/.claude. */
+/** projectDir() resolves against os.homedir(), which reads $HOME on POSIX but
+ *  $USERPROFILE on win32 (t-2154) — redirect both, so each case gets a throwaway
+ *  home and never touches the real ~/.claude. */
 function withHome(run) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-transcript-'));
-  const prev = process.env.HOME;
+  const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
   process.env.HOME = home;
+  process.env.USERPROFILE = home;
   try {
     return run(home, (key) => {
       const dir = path.join(home, '.claude/projects', key);
@@ -29,8 +29,10 @@ function withHome(run) {
       return dir;
     });
   } finally {
-    if (prev === undefined) delete process.env.HOME;
-    else process.env.HOME = prev;
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevUserProfile;
     fs.rmSync(home, { recursive: true, force: true });
   }
 }

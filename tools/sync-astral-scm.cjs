@@ -409,7 +409,13 @@ function main() {
     else fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(dest, { recursive: true });
     // npm tarballs always wrap their content in a single top-level "package/" dir.
-    execFileSync('tar', ['-xzf', tarballPath, '-C', dest, '--strip-components=1'], { stdio: 'inherit' });
+    // --force-local (t-2154): a Windows path's drive-letter colon (C:\...) otherwise reads
+    // as a GNU-tar remote host:path spec ("tar: Cannot connect to C: resolve failed").
+    execFileSync(
+      'tar',
+      ['-xzf', tarballPath, '-C', dest, '--strip-components=1', '--force-local'],
+      { stdio: 'inherit' },
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
