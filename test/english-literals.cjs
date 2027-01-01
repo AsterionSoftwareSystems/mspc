@@ -106,17 +106,20 @@ function looksEnglish(raw, oneWord) {
 function scan(root) {
   const ts = require('typescript');
   const files = [];
+  // Forward-slash (t-2154): SKIP_FILES' regexes and every caller's fixture pairs are written
+  // with forward slashes; path.join/path.relative use the OS separator.
+  const toSlash = (p) => p.split(path.sep).join('/');
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(ts|tsx)$/.test(e.name) && !SKIP_FILES.some(([r]) => r.test(p))) files.push(p);
+      else if (/\.(ts|tsx)$/.test(e.name) && !SKIP_FILES.some(([r]) => r.test(toSlash(p)))) files.push(p);
     }
   };
   DIRS.forEach((d) => walk(path.join(root, d)));
   const hits = [];
   for (const file of files) {
-    const rel = path.relative(root, file);
+    const rel = toSlash(path.relative(root, file));
     const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true,
       file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const add = (node, text, kind) => hits.push({

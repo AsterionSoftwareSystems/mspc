@@ -43,7 +43,10 @@ function staticImports() {
   const out = [];
   for (const f of walk(RENDERER)) {
     const src = fs.readFileSync(f, 'utf8');
-    for (let m; (m = re.exec(src));) out.push([path.relative(ROOT, f), m[1]]);
+    // Forward-slash (t-2154): path.relative() uses the OS separator, but every caller here
+    // compares against forward-slash literals (the repo's own import-path convention).
+    const rel = path.relative(ROOT, f).split(path.sep).join('/');
+    for (let m; (m = re.exec(src));) out.push([rel, m[1]]);
   }
   return out;
 }

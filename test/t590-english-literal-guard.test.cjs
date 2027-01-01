@@ -140,8 +140,9 @@ test('the scanner flags visible English and ignores everything that never reache
 
 test('every skipped-file rule still matches a real file (the skip list cannot rot)', () => {
   const all = [];
+  // Forward-slash (t-2154): SKIP_FILES' regexes are written with forward slashes.
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) =>
-    e.isDirectory() ? walk(path.join(d, e.name)) : all.push(path.join(d, e.name)));
+    e.isDirectory() ? walk(path.join(d, e.name)) : all.push(path.join(d, e.name).split(path.sep).join('/')));
   ['src/renderer/src', 'src/shared'].forEach((d) => walk(path.join(ROOT, d)));
   for (const [re, why] of SKIP_FILES) assert.ok(all.some((f) => re.test(f)), `stale skip rule ${re} (${why})`);
 });
