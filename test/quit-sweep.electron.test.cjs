@@ -72,9 +72,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * spawn(electronBin, ...), retrying a transient EBUSY/EPERM on the binary itself: a
  * freshly-extracted Electron .exe can be briefly locked by Windows Defender's real-time
  * scan before its first run, well before anything in this repo's own code executes, so
- * this has nothing to do with the app under test (t-2155). Up to 5 tries, 500ms apart.
+ * this has nothing to do with the app under test (t-2155). require('electron') above
+ * extracts a ~150MB binary synchronously on a cache miss, and scanning a file that size
+ * can run well past a couple of seconds -- up to 12 tries, 2s apart (24s of backoff,
+ * still far under this file's own 60s fixture timeout below).
  */
-async function spawnElectronRetrying(args, opts, attempts = 5, delayMs = 500) {
+async function spawnElectronRetrying(args, opts, attempts = 12, delayMs = 2000) {
   for (let i = 1; ; i++) {
     const child = spawn(electronBin, args, opts);
     const settled = await new Promise((resolve) => {
