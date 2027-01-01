@@ -127,7 +127,9 @@ test('t-761 (b): when HEAD cannot serve, the newest VALID aside is restored', ()
   // HEAD holds an EMPTY tasks.json: exactly what the sweep leaves after committing the disappearance.
   fs.writeFileSync(p, '', 'utf8');
   spawnSync('git', ['add', '-A'], { cwd: root });
-  spawnSync('git', ['commit', '-q', '-m', 'the sweep commits the disappearance'], { cwd: root });
+  // -c user.* (t-2154): a CI runner has no global git identity, which makes this commit fail
+  // and leaves HEAD looking undamaged -- masking exactly the case this test exists to hit.
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'the sweep commits the disappearance'], { cwd: root });
   // An earlier incident's aside holds the real ledger (the writer completed into the renamed inode).
   fs.writeFileSync(path.join(root, 'tasks.json.corrupt-2026-09-19T14-01-47-927Z-aaaaaa'), real, 'utf8');
   fs.writeFileSync(p, '{"tasks":[{"id":"t-a"', 'utf8'); // now corrupt the live one for real
@@ -180,7 +182,9 @@ test('t-761 R1/H1: an ABSENT ledger with a valid aside is recovered, not served 
   // empty because the sweep committed the disappearance.
   fs.writeFileSync(p, '', 'utf8');
   spawnSync('git', ['add', '-A'], { cwd: root });
-  spawnSync('git', ['commit', '-q', '-m', 'the sweep commits the disappearance'], { cwd: root });
+  // -c user.* (t-2154): a CI runner has no global git identity, which makes this commit fail
+  // and leaves HEAD looking undamaged -- masking exactly the case this test exists to hit.
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'the sweep commits the disappearance'], { cwd: root });
   fs.writeFileSync(path.join(root, 'tasks.json.corrupt-2026-09-19T14-01-47-927Z-aaaaaa'), real, 'utf8');
   fs.rmSync(p);
 

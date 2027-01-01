@@ -167,12 +167,15 @@ test('macOS and Linux ignore the Windows `which` argument — behaviour is byte-
     'linux must not be affected by the win32-only which');
 });
 
-test('this machine HAS a candidate, so the fix is not theoretical here', () => {
+test('this machine HAS a candidate, so the fix is not theoretical here', (t) => {
   // A census, not a launch: the binaries are looked up on PATH, never started.
+  if (process.platform !== 'linux') return; // the claim is about this floor's Linux boxes
+  // The hosted ubuntu-latest runner is headless and ships none of the candidates (Jim, t-2154):
+  // this is a property of this floor's own Linux boxes, not something CI can be made to have.
+  if (process.env.CI) return t.skip('headless runner: no terminal emulator installed');
   const found = terminalCandidates(process.platform, process.env)
     .filter((c) => (process.env.PATH ?? '').split(':').some((d) => d && fs.existsSync(`${d}/${c.bin}`)))
     .map((c) => c.bin);
-  if (process.platform !== 'linux') return; // the claim is about this floor's Linux boxes
   assert.ok(found.length > 0,
     'no emulator from the candidate list exists here — the refusal path would be all a user ever sees');
 });
