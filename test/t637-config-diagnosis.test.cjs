@@ -53,7 +53,9 @@ test('every cause is named: missing and ok let claude start; empty, unparsable a
   if (process.platform === 'win32') assert.deepEqual([bad.detail, bad.size], ['unparsable', 9]);
   else assert.deepEqual([bad.detail, bad.size, bad.mode], ['unparsable', 9, '0600']);
   assert.equal(N.diagnoseConfigPath(fakeHome(t, '  \n', 0o644).p).detail, 'empty', 'whitespace only is empty too');
-  if (process.getuid?.() !== 0) {
+  // fs.chmodSync(..., 0o000) is also a no-op on NTFS (t-2154), same as the 0o600 case above;
+  // process.getuid is undefined on win32, so the root-guard alone would let this run there too.
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
     const locked = N.diagnoseConfigPath(fakeHome(t, '{}', 0o000).p);
     assert.deepEqual([locked.detail, locked.mode], ['unreadable', '0000']);
   }

@@ -178,7 +178,12 @@ test('#2 readJsonCached declines a file over the cap it was given, and still ser
   assert.equal(HIVE.readJsonCached(p, null).a, 1, 'no cap given, no cap applied');
 });
 
-test('#2 a read error that is not ENOENT is reported as itself, not as "someone is writing"', { skip: process.getuid && process.getuid() === 0 ? 'root can read anything' : false }, () => {
+test('#2 a read error that is not ENOENT is reported as itself, not as "someone is writing"', {
+  // fs.chmodSync(..., 0o000) is a no-op on NTFS (t-2154), same family as root ignoring it on POSIX.
+  skip: (process.getuid && process.getuid() === 0 && 'root can read anything')
+    || (process.platform === 'win32' && 'chmod 0o000 does not restrict reads on NTFS')
+    || false
+}, () => {
   const { mgr, root } = makeHive();
   mgr.writeTasks([card('t-real')]);
   const p = ledgerPath(root);

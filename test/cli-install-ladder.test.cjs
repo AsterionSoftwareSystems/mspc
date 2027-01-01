@@ -98,7 +98,8 @@ test('the Windows script stays a single quote-free cmd.exe line', () => {
 
 test('a hostile binary name cannot inject a command into the banner', () => {
   const out = script('claude', true).split('\n');
-  const evil = buildMissingCliScript("x'; rm -rf /; echo '", 'claude', true).split('\n');
+  // Bypasses the script() helper, so it needs its own pinned platform too (t-2154).
+  const evil = buildMissingCliScript("x'; rm -rf /; echo '", 'claude', true, 'linux').split('\n');
   assert.equal(evil.length, out.length, 'no extra statements');
   assert.ok(evil.some((l) => l.includes('xrm-rf')), 'sanitized to a bare identifier');
   assert.ok(!evil.some((l) => /rm -rf \//.test(l)));

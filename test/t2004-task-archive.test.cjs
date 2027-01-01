@@ -292,6 +292,10 @@ test('if the archive WRITE throws, NO card leaves the ledger either', (t) => {
     t.skip('root ignores directory permissions, so this cannot be made to fail');
     return;
   }
+  if (process.platform === 'win32') {
+    t.skip('fs.chmodSync cannot make a directory read-only on NTFS the way this test needs (t-2154)');
+    return;
+  }
   const { hive, p, archive, root } = hiveWith(t, [
     { id: 'old', status: 'done', createdAt: ago(40) }, { id: 'live', status: 'todo', createdAt: ago(1) }
   ]);

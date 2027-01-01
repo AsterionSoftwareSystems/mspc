@@ -363,7 +363,13 @@ test('t-2093 acquire writes the beat and touchHiveLock refreshes it — only eve
 // all of them green while production never writes, never reads, or never refreshes the field. A seam
 // you always inject is a seam you never test.
 
-test('t-2093 NO SEAM AT ALL: the production default writes a real os.uptime() beat and reads it back', () => {
+test('t-2093 NO SEAM AT ALL: the production default writes a real os.uptime() beat and reads it back', {
+  // bootId() is Linux-only BY DESIGN (its own docstring: "null elsewhere") -- it reads
+  // /proc/sys/kernel/random/boot_id, which does not exist off Linux. This test's own positive
+  // control requires a real boot id, so it cannot pass on any other OS regardless of the uptime
+  // fix above (t-2154).
+  skip: process.platform !== 'linux' && 'bootId() is Linux-only; this host has none'
+}, () => {
   // Run in a fresh child with a tiny HIVE_LOCK_SAME_HOST_STALE_MS (read once at module load via
   // envMs()) rather than this process's real one: "beat is 1 stale-window + 60s behind" needs
   // the host to have been up that long, and on a CI runner that just booted, subtracting a 600s
