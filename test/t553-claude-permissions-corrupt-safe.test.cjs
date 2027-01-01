@@ -191,7 +191,9 @@ test('t553: an already-satisfied settings.json is untouched (still correct, but 
 
 // ── mode preservation ────────────────────────────────────────────────────────
 
-test('t553: writing preserves the file\'s existing mode instead of resetting it to the process umask default', () => {
+test('t553: writing preserves the file\'s existing mode instead of resetting it to the process umask default', {
+  skip: process.platform === 'win32' ? 'fs.chmodSync is a no-op on NTFS; there is no mode to preserve (t-2154)' : false,
+}, () => {
   const home = tmpHome();
   const dir = path.join(home, '.claude');
   fs.mkdirSync(dir, { recursive: true });
