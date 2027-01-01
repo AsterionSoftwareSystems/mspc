@@ -9,13 +9,25 @@ on:
 jobs:
   typecheck:
     name: Typecheck
-    runs-on: macos-latest
+    # ubuntu-latest, not macos-latest: tsc doesn't care about the host OS, and the
+    # macOS runner pool kept cancelling this job for runner-capacity reasons with
+    # no relation to this branch's content, leaving main's CI unreliable (t-2155).
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: npm
+      # node-gyp (used to rebuild native node-pty in postinstall) imports distutils,
+      # which was removed in Python 3.12; ubuntu-latest's default Python is past
+      # that, unlike the macOS runner this job used to run on. Same workaround as
+      # the test job below.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Provide distutils for node-gyp
+        run: python -m pip install --upgrade setuptools
       - name: Install dependencies
         run: npm ci
       - name: Typecheck (node + web)
@@ -29,8 +41,31 @@ jobs:
 
   build:
     name: Build
+    # ubuntu-latest, gating: matches the test matrix's own OSes (which never
+    # included macOS), and isn't subject to the macOS runner pool's capacity
+    # cancellations that left main's CI unreliable (t-2155).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Provide distutils for node-gyp
+        run: python -m pip install --upgrade setuptools
+      - run: npm ci
+      - run: npm run build
+
+  build-macos:
+    name: Build (macos, non-gating)
     runs-on: macos-latest
-    # Build exercises the native node-pty rebuild; allowed to fail without blocking.
+    # Non-gating insurance only: exercises the native node-pty rebuild on macOS,
+    # which the gating `build`/`test` jobs above no longer cover now that they're
+    # ubuntu-only. Never blocks on this job -- the macOS runner pool is the exact
+    # capacity problem that made the OLD gating macOS build/typecheck unreliable.
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
