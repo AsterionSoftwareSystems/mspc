@@ -251,7 +251,11 @@ async function runShim(t, env) {
   return { gauge, payload: got[0] };
 }
 
-test('t583 S1: the shim forwards CLAUDE_CONFIG_DIR and rate_limits on a status tick (run for real)', async (t) => {
+test('t583 S1: the shim forwards CLAUDE_CONFIG_DIR and rate_limits on a status tick (run for real)', {
+  // t-2138: runShim() (above) listens on a unix-domain-socket-style path; win32 has no such
+  // transport (listen() there gives EACCES), so this is parked rather than fixed here.
+  skip: process.platform === 'win32' && 't-2138: POSIX-only connector transport (unix socket / login shell)'
+}, async (t) => {
   const withDir = await runShim(t, { CLAUDE_CONFIG_DIR: '/home/x/.claude-cuenta-2' });
   assert.equal(withDir.gauge, 'ctx 1k/200k (1%)', 'the in-terminal gauge is unchanged');
   assert.equal(withDir.payload.hook_event_name, 'Status');

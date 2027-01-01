@@ -71,13 +71,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-2022]
-    # ubuntu-latest is a real gate again (t-2154 fixed its handful of pre-existing/
-    # load-flaky failures). windows-2022 stays continue-on-error: running the suite
-    # there is new as of t-2154, and a short, understood tail of failures remains --
-    # a handful of Windows connector-parity gaps parked to a follow-up card, plus
-    # two flagged-but-unfixed findings (see t-2154's triage notes). Drop this once
-    # that tail clears.
-    continue-on-error: ${{ matrix.os == 'windows-2022' }}
+    # Both OSes are a real gate (t-2154/t-2155 fixed windows-2022's tail down to the
+    # Windows connector-parity gaps parked to t-2138, which are skipped, not run).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

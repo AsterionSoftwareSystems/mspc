@@ -13,6 +13,11 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+// t-2138: every test below runs runShim(), which listens on a unix-domain-socket-style path --
+// win32 has no such transport (listen() there gives EACCES, not "no such mechanism"), so these
+// are parked to the Windows-connector-parity card rather than fixed here.
+const SKIP_T2138 = process.platform === 'win32' && 't-2138: POSIX-only connector transport (unix socket / login shell)';
+
 const ROOT = path.join(__dirname, '..');
 const src = fs.readFileSync(path.join(ROOT, 'src/main/hive.ts'), 'utf8');
 const START = 'const KIMI_HOOK_SHIM = `';
@@ -62,7 +67,7 @@ const DENY = {
   hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'paused by the operator' }
 };
 
-test('kimi 0.43 snake_case PreToolUse: event, session and tool reach the HookServer, and a deny blocks the tool', async () => {
+test('kimi 0.43 snake_case PreToolUse: event, session and tool reach the HookServer, and a deny blocks the tool', { skip: SKIP_T2138 }, async () => {
   // the snake_case shape Angela captured from a live kimi 0.43.0 session (t392a §1.3), for a tool call
   const r = await runShim({
     hook_event_name: 'PreToolUse', session_id: 'session_fccc0000', cwd: '/w/repo', client_type: 'kimi_code_cli',
@@ -78,7 +83,7 @@ test('kimi 0.43 snake_case PreToolUse: event, session and tool reach the HookSer
   assert.equal(r.stderr, 'paused by the operator');
 });
 
-test('kimi 0.43 snake_case lifecycle events carry their session id, response and flags', async () => {
+test('kimi 0.43 snake_case lifecycle events carry their session id, response and flags', { skip: SKIP_T2138 }, async () => {
   const s = await runShim({ hook_event_name: 'SessionStart', session_id: 'session_abc', client_type: 'kimi_code_cli' });
   assert.equal(s.forwarded.hook_event_name, 'SessionStart');
   assert.equal(s.forwarded.session_id, 'session_abc');
@@ -91,7 +96,7 @@ test('kimi 0.43 snake_case lifecycle events carry their session id, response and
   assert.deepEqual(post.forwarded.tool_response, { ok: true });
 });
 
-test('the kimi 0.41 camelCase shape still works (the fallback), deny included', async () => {
+test('the kimi 0.41 camelCase shape still works (the fallback), deny included', { skip: SKIP_T2138 }, async () => {
   const r = await runShim({ hookEventName: 'PreToolUse', sessionId: 'session_old', toolName: 'Shell', toolInput: { command: 'ls' } }, DENY);
   assert.equal(r.forwarded.hook_event_name, 'PreToolUse');
   assert.equal(r.forwarded.session_id, 'session_old');
@@ -103,7 +108,7 @@ test('the kimi 0.41 camelCase shape still works (the fallback), deny included', 
   assert.equal(stop.forwarded.stop_hook_active, true);
 });
 
-test('snake_case wins over camelCase; an empty payload is still Unknown; an allow exits 0 silently', async () => {
+test('snake_case wins over camelCase; an empty payload is still Unknown; an allow exits 0 silently', { skip: SKIP_T2138 }, async () => {
   const both = await runShim({ hook_event_name: 'Stop', hookEventName: 'SessionEnd', session_id: 'new', sessionId: 'old' });
   assert.equal(both.forwarded.hook_event_name, 'Stop');
   assert.equal(both.forwarded.session_id, 'new');

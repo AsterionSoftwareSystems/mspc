@@ -286,7 +286,11 @@ function probeForwards(name, timeoutMs = 5000) {
   });
 }
 
-test('t387 (d2) a shim that FORWARDS the CLI payload refutes false — measured, not grepped', async () => {
+test('t387 (d2) a shim that FORWARDS the CLI payload refutes false — measured, not grepped', {
+  // t-2138: measureShim() (above) listens on a unix-domain-socket-style path; win32 has no
+  // such transport (listen() there gives EACCES), so this is parked rather than fixed here.
+  skip: process.platform === 'win32' && 't-2138: POSIX-only connector transport (unix socket / login shell)'
+}, async () => {
   const all = presets();
   // THE CANARY'S NAME IS LOAD-BEARING and this asserts it instead of trusting it. If the
   // canary were called context_window or transcript_path, a shim that emits a field of
