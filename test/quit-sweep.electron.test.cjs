@@ -68,6 +68,38 @@ function isAlive(pid) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * spawn(electronBin, ...), retrying a transient EBUSY/EPERM on the binary itself: a
+ * freshly-extracted Electron .exe can be briefly locked by Windows Defender's real-time
+ * scan before its first run, well before anything in this repo's own code executes, so
+ * this has nothing to do with the app under test (t-2155). require('electron') above
+ * extracts a ~150MB binary synchronously on a cache miss, and scanning a file that size
+ * can run well past a couple of seconds -- up to 12 tries, 2s apart (24s of backoff,
+ * still far under this file's own 60s fixture timeout below).
+ */
+async function spawnElectronRetrying(args, opts, attempts = 12, delayMs = 2000) {
+  for (let i = 1; ; i++) {
+    // spawn() usually reports an OS-level failure asynchronously via 'error', but a try/catch
+    // is still needed here: a first real run on Windows CI failed instantly (no observable
+    // retry delay at all), consistent with this specific EBUSY surfacing as a SYNCHRONOUS throw
+    // from spawn() itself on this runner rather than the documented async event.
+    let settled;
+    try {
+      const child = spawn(electronBin, args, opts);
+      settled = await new Promise((resolve) => {
+        child.once('error', (err) => resolve({ ok: false, err }));
+        child.once('spawn', () => resolve({ ok: true }));
+      });
+      if (settled.ok) return child;
+    } catch (err) {
+      settled = { ok: false, err };
+    }
+    const transient = settled.err && (settled.err.code === 'EBUSY' || settled.err.code === 'EPERM');
+    if (!transient || i >= attempts) throw settled.err;
+    await sleep(delayMs);
+  }
+}
+
 (async () => {
   // t-2063: NOT switched to the Linux-shaped allowlist helper here on
   // purpose — this file only ever reaches this line on an ACTUAL win32
@@ -80,25 +112,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE; // must launch as Electron, not as Node
 
-  const child = spawn(electronBin, [fixture, `--pid-file=${pidFile}`], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env,
-    windowsHide: true
-  });
-  let output = '';
-  child.stdout.on('data', (d) => { output += d; });
-  child.stderr.on('data', (d) => { output += d; });
-
-  const exitCode = await new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      // Hung fixture: reap it (and anything it spawned) so the TEST never leaks.
-      try { execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { timeout: 10_000 }); } catch { /* gone */ }
-      resolve('timeout');
-    }, 60_000);
-    child.on('exit', (code) => { clearTimeout(timeout); resolve(code); });
-  });
-
   try {
+    const child = await spawnElectronRetrying([fixture, `--pid-file=${pidFile}`], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env,
+      windowsHide: true
+    });
+    let output = '';
+    child.stdout.on('data', (d) => { output += d; });
+    child.stderr.on('data', (d) => { output += d; });
+
+    const exitCode = await new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        // Hung fixture: reap it (and anything it spawned) so the TEST never leaks.
+        try { execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { timeout: 10_000 }); } catch { /* gone */ }
+        resolve('timeout');
+      }, 60_000);
+      child.on('exit', (code) => { clearTimeout(timeout); resolve(code); });
+    });
+
     assert.notStrictEqual(exitCode, 'timeout', `electron fixture hung; output:\n${output}`);
     assert.ok(fs.existsSync(pidFile), `fixture never wrote the pid file; output:\n${output}`);
     const recorded = JSON.parse(fs.readFileSync(pidFile, 'utf8'));

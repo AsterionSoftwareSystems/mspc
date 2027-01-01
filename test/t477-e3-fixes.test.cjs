@@ -200,3 +200,22 @@ test('every open of a target refuses a symlink by itself (O_NOFOLLOW): no lstat-
   assert.equal(mc.split('| NOFOLLOW').length - 1, 2, 'the read AND the write');
   assert.doesNotMatch(mc, /writeFileSync\(target/, 'no target is written by path any more');
 });
+
+// t-2155: the source-text check above pins that NOFOLLOW is composed into both opens, but never
+// proves the flag actually does anything at runtime. O_NOFOLLOW is POSIX-only (undefined in
+// fs.constants on win32, where floorContent.ts's own `?? 0` already makes it a no-op by design,
+// so there is nothing to confirm there) -- on Linux/macOS, confirm the exact flag combination
+// writePlain() uses for an OVERWRITE (O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW) really does
+// refuse a symlink with ELOOP, closing the TOCTOU window the comment above describes.
+test('O_NOFOLLOW really refuses a symlink at open-time (ELOOP), the overwrite flag combo', { skip: process.platform === 'win32' && 'O_NOFOLLOW is undefined on win32; floorContent.ts already treats it as a no-op there' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't2155-nofollow-'));
+  const real = path.join(dir, 'real.md');
+  fs.writeFileSync(real, 'hi');
+  const link = path.join(dir, 'link.md');
+  fs.symlinkSync(real, link);
+  const FSC = fs.constants;
+  const overwriteFlags = FSC.O_CREAT | FSC.O_TRUNC | FSC.O_WRONLY | FSC.O_NOFOLLOW;
+  assert.throws(() => fs.closeSync(fs.openSync(link, overwriteFlags, 0o666)), /ELOOP/, 'a symlink must be refused, not followed');
+  // The real, non-symlink target is untouched by that refusal.
+  assert.equal(fs.readFileSync(real, 'utf8'), 'hi');
+});

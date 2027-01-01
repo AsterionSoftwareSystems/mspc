@@ -230,7 +230,9 @@ test('main, replace: an existing memory or board is overwritten only AFTER its b
   assert.ok(texts.includes(f.OLD) && texts.includes(boardBefore), 'the backups hold exactly what was there');
   for (const b of r.backups) {
     assert.equal(path.dirname(b), f.backups);
-    assert.equal(fs.statSync(b).mode & 0o077, 0, 'written private (0600)');
+    // t-2155: NTFS has no real group/other permission bits; mode:0o600 on writeFileSync is a
+    // no-op there, same family as chmod 0o000 not restricting reads on win32 (t-2154/t2085).
+    if (process.platform !== 'win32') assert.equal(fs.statSync(b).mode & 0o077, 0, 'written private (0600)');
     assert.match(path.basename(b), /^pre-restore-(memory-old-1|board)-.*\.md$/);
   }
   // No backup folder → nothing that has content is overwritten.

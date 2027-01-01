@@ -71,7 +71,11 @@ function readPlain(p: string): Plain {
 /** Write p as a plain file, never through a symlink. create: it must not exist yet
  *  (the 'wx' of before); otherwise the plain file that is there is truncated. */
 function writePlain(p: string, text: string, create: boolean): void {
-  const fd = openSync(p, (create ? FS.O_CREAT | FS.O_EXCL : FS.O_TRUNC) | FS.O_WRONLY | NOFOLLOW | NONBLOCK, 0o666);
+  // O_CREAT is required on both branches: Windows' open()/CreateFile translation throws EINVAL
+  // for bare O_TRUNC without O_CREAT, even though that's ordinary POSIX usage for overwriting an
+  // existing file. O_CREAT is a no-op here regardless -- the caller already confirmed via lstat
+  // whether the target exists (t-2155).
+  const fd = openSync(p, FS.O_CREAT | (create ? FS.O_EXCL : FS.O_TRUNC) | FS.O_WRONLY | NOFOLLOW | NONBLOCK, 0o666);
   try {
     if (!fstatSync(fd).isFile()) throw new Error('not a plain file');
     writeFileSync(fd, text, 'utf8');
