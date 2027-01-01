@@ -34,7 +34,9 @@ function fakeHome(t, content = '', mode = 0o444) {
 
 test("the Dwight case: a 0-byte 0444 legacy .config.json is diagnosed 'empty' with its size and mode, and left exactly as it was", (t) => {
   const h = fakeHome(t);
-  assert.ok(h.p.endsWith(path.join('.claude', '.config.json')));
+  // claudeConfigFilePath() always joins with '/', by design, on every platform (t-2154) --
+  // path.join here would wrongly expect a backslash on win32.
+  assert.ok(h.p.endsWith('.claude/.config.json'));
   const before = h.snap();
   const d = N.diagnoseConfigPath(h.p);
   assert.deepEqual(d, { path: h.p, detail: 'empty', size: 0, mode: '0444' });
@@ -46,7 +48,10 @@ test('every cause is named: missing and ok let claude start; empty, unparsable a
   assert.equal(N.diagnoseConfigPath(fakeHome(t, null).p).detail, 'missing');
   assert.equal(N.diagnoseConfigPath(fakeHome(t, '{"theme":"dark"}', 0o644).p).detail, 'ok');
   const bad = N.diagnoseConfigPath(fakeHome(t, '{"theme":', 0o600).p);
-  assert.deepEqual([bad.detail, bad.size, bad.mode], ['unparsable', 9, '0600']);
+  // fs.chmodSync(..., 0o600) is a no-op on NTFS, so bad.mode comes back as Windows' own
+  // default rather than '0600' -- check detail/size everywhere, mode only where it's real (t-2154).
+  if (process.platform === 'win32') assert.deepEqual([bad.detail, bad.size], ['unparsable', 9]);
+  else assert.deepEqual([bad.detail, bad.size, bad.mode], ['unparsable', 9, '0600']);
   assert.equal(N.diagnoseConfigPath(fakeHome(t, '  \n', 0o644).p).detail, 'empty', 'whitespace only is empty too');
   if (process.getuid?.() !== 0) {
     const locked = N.diagnoseConfigPath(fakeHome(t, '{}', 0o000).p);
