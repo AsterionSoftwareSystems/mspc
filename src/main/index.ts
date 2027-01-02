@@ -1490,18 +1490,22 @@ function ensureDefaultMissions(): void {
 
 // ─── Heartbeat (Lane A #1) + circuit-breaker beat (#6.6b) ────────────────────
 
-/** Is the floor quiet? Derived ONLY from signals the main process owns or can
- *  stat — log.jsonl mtime (the master signal: every routed msg/drain/spawn/task
- *  append touches it), each agent's inbox + outbox/.sent mtimes, and every live
- *  PTY's lastOutputAt (an agent printing/thinking counts as activity). Crucially
- *  NOT registry.status, which is written 'idle' once at spawn and never
- *  transitions in main — reading it would see the floor quiet forever. */
+/** Is the floor quiet? Derived ONLY from signals agents themselves produce —
+ *  each agent's inbox + outbox/.sent mtimes, and every live PTY's lastOutputAt
+ *  (an agent printing/thinking counts as activity). Crucially NOT
+ *  registry.status, which is written 'idle' once at spawn and never
+ *  transitions in main — reading it would see the floor quiet forever.
+ *  t-2159 F3: log.jsonl is deliberately NOT a quiet signal here, even though
+ *  it is the master append-log for routed mail/drains/spawns/tasks — the app
+ *  writes it itself on its own ~1 min beats (nudges, router-tick, main-stall,
+ *  team-pairing-request), so counting its mtime meant the floor read as
+ *  "never quiet" and the hourly standup (armHeartbeat) starved to two fires
+ *  in 17 h. */
 function isFloorQuiet(thresholdMs: number): boolean {
   const root = hive.root();
   if (!root) return false;
   const times: number[] = [];
   const pushMtime = (p: string): void => { try { times.push(statSync(p).mtimeMs); } catch { /* missing */ } };
-  pushMtime(join(root, 'log.jsonl'));
   const agentsDir = join(root, 'agents');
   if (existsSync(agentsDir)) {
     for (const id of readdirSync(agentsDir)) {
@@ -1882,6 +1886,15 @@ function writeFleetSnapshot(): void {
 function armHeartbeat(m: ScheduledMission): void {
   const base = m.intervalMs;
   const quiet = m.quietThresholdMs ?? 300_000;
+  // t-2159 F3: the CHECK cadence (this is the "hourly standup" Jim's assessment
+  // wanted kept true) and the re-engage ACTION now back off independently. Before,
+  // re-engaging stretched `next` itself to base*2.5, so the next CHECK — not just
+  // the next re-engage — was 2.5h away; combined with isFloorQuiet rarely being
+  // true (see its own doc comment), the standup fired twice in 17h instead of
+  // hourly. lastReengagedAt is its own cooldown clock, separate from the beat's
+  // own re-arm, so the beat always re-arms at `base` (or tighter when stuck) while
+  // a genuinely-quiet floor still only gets re-engaged once per ~2.5 base.
+  let lastReengagedAt = m.lastFiredAt ?? 0;
   const beat = (): void => {
     let next = base;
     try {
@@ -1890,9 +1903,10 @@ function armHeartbeat(m: ScheduledMission): void {
       // waiting in god's inbox — the latter is independent of floor-quiet so a
       // worker's reply doesn't sit unread while other agents keep the floor busy.
       const actionable = godActionableInboxCount();
-      if (isFloorQuiet(quiet) || actionable > 0) {
+      const now = Date.now();
+      if ((isFloorQuiet(quiet) || actionable > 0) && now - lastReengagedAt >= Math.round(base * 2.5)) {
         reengageGod(buildHeartbeatDigest(quiet, actionable));
-        next = Math.round(base * 2.5);            // back off after re-engaging
+        lastReengagedAt = now;
       } else if (looksStuck(quiet)) {
         next = Math.max(30_000, Math.round(base / 4)); // tighten when an agent is wedged
       }
