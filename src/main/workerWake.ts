@@ -121,6 +121,13 @@ export interface WorkerWakeFacts {
   autoDeliveryPaused: boolean;
   paused: boolean;
   halted: boolean;
+  /** t-2159 F1a: true when the availability book's resolved reason for this agent is
+   *  'breaker' or 'budget' (a circuit-breaker trip or a cost/token cap) — the two marks
+   *  that tell an agent to stop ACTIVE work. Distinct from paused/halted: those are a
+   *  human or control decision already gated above; this is the wake watchdog catching
+   *  up to what the breaker beat already knows (Kelly: 645 nudges/17h into a dead
+   *  session, each one a fresh API error, because nothing here read her breaker state). */
+  notAcceptingWork?: boolean;
 }
 
 /** t-2113: fleet.json's per-agent `deliveryPending` field, from `unsubmittedSince`'s raw
@@ -366,6 +373,7 @@ export class WorkerWakeWatchdog {
   private screenReady(f: WorkerWakeFacts, now: number): boolean {
     if (f.isGod || !f.ptyId) return false;
     if (f.autoDeliveryPaused || f.paused || f.halted) return false;
+    if (f.notAcceptingWork) return false; // t-2159 F1a: breaker/budget told it to stop
     if (f.lastOutputAt <= 0) return false; // never produced output → still booting
     if (now - f.lastOutputAt < WORKER_WAKE_IDLE_MS) return false; // mid-turn
     const spawned = this.spawnedAt.get(f.ptyId) ?? 0;

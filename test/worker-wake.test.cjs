@@ -92,6 +92,17 @@ test('never nudges while delivery is paused, agent paused, or halted', () => {
   assert.deepEqual(out, []);
 });
 
+test('t-2159 F1a: never nudges (mail or assigned-card) while a breaker/budget mark says not accepting', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('p1', 0);
+  const now = 200_000;
+  const idle = fact({ agentId: 'kelly', ptyId: 'p1', notAcceptingWork: true, lastOutputAt: now - WORKER_WAKE_IDLE_MS - 1 });
+  assert.deepEqual(w.decide([idle], now), []);
+  assert.deepEqual(w.decideAssigned([{ ...idle, inboxCount: 0, assignedDoing: true }], now), []);
+  // recovers once the mark clears
+  assert.deepEqual(w.decide([{ ...idle, notAcceptingWork: false }], now), ['kelly']);
+});
+
 test('a recent permission/HITL notification blocks nudges', () => {
   const w = new WorkerWakeWatchdog();
   w.noteSpawn('pty-alice', 0);

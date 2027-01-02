@@ -11139,7 +11139,13 @@ function runWorkerWakeBeat(): void {
       assignedDoing: assignedDoing.has(agentId),
       autoDeliveryPaused: snap.autoDeliveryPaused,
       paused: snap.paused,
-      halted: snap.halted
+      halted: snap.halted,
+      // t-2159 F1a: same book runBreakerBeat already marks (index.ts:~1718-1719) and the
+      // fleet snapshot already reads (line ~1867) -- the wake beat just never asked it.
+      notAcceptingWork: (() => {
+        const u = resolveAvailability(availability.marksFor(agentId), !!a?.onHold);
+        return !!u && (u.source === 'breaker' || u.source === 'budget');
+      })()
     });
   }
   for (const agentId of workerWake.decide(facts, now)) {
