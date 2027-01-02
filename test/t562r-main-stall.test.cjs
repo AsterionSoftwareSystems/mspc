@@ -64,6 +64,40 @@ test('t562r: rate-limited — a second stall inside minGapMs is not logged, it i
   assert.deepEqual({ ms: h.log[1].ms, suppressed: h.log[1].suppressed }, { ms: 2500, suppressed: 1 });
 });
 
+test('t2159 F10a: a stall event is tagged with whichever named beat last ran', () => {
+  let beat = null;
+  const log = [];
+  let t = 0;
+  const w = startStallWatch({
+    append: (e) => log.push(e),
+    now: () => t,
+    intervalMs: 500, thresholdMs: 1000, minGapMs: 10_000,
+    setInterval: () => ({}), clearInterval: () => {},
+    currentBeat: () => beat
+  });
+  beat = 'breakerBeat';
+  t += 2000; // 1500 ms late
+  w.tick();
+  assert.equal(log.length, 1);
+  assert.equal(log[0].beat, 'breakerBeat');
+});
+
+test('t2159 F10a: no currentBeat dep, or it returns null, means no `beat` field at all (not a literal "null")', () => {
+  const log = [];
+  let t = 0;
+  const w1 = startStallWatch({ append: (e) => log.push(e), now: () => t, intervalMs: 500, thresholdMs: 1000, setInterval: () => ({}), clearInterval: () => {} });
+  t += 2000;
+  w1.tick();
+  assert.equal('beat' in log[0], false);
+
+  let t2 = 0;
+  const log2 = [];
+  const w2 = startStallWatch({ append: (e) => log2.push(e), now: () => t2, intervalMs: 500, thresholdMs: 1000, setInterval: () => ({}), clearInterval: () => {}, currentBeat: () => null });
+  t2 += 2000;
+  w2.tick();
+  assert.equal('beat' in log2[0], false);
+});
+
 test('t562r: never throws — a sink that throws (the hive not up yet, stdout gone) is swallowed', () => {
   let t = 0;
   const w = startStallWatch({

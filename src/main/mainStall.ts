@@ -33,6 +33,12 @@ export interface StallWatchDeps {
   minGapMs?: number;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (timer: unknown) => void;
+  /** t-2159 F10a: the label of whichever named, synchronous beat most recently ran to
+   *  completion (or null). The event loop is single-threaded, so the one beat that COULD
+   *  have caused a given stall is the last one to finish before this watchdog's own timer
+   *  got a turn to fire — there is no ordering to disambiguate. Previously the 46 s stalls
+   *  this watchdog found were never attributed to anything (Jim's assessment, F10). */
+  currentBeat?: () => string | null;
 }
 
 export interface StallWatch {
@@ -61,6 +67,10 @@ export function startStallWatch(deps: StallWatchDeps): StallWatch {
       lastLogged = t;
       const event: Record<string, unknown> = { kind: 'main-stall', ms: Math.round(lag), at: wallNow() };
       if (suppressed) { event.suppressed = suppressed; suppressed = 0; }
+      try {
+        const beat = deps.currentBeat?.();
+        if (beat) event.beat = beat;
+      } catch { /* attribution must never block the event itself */ }
       try { deps.writeStdout?.(`[main-stall] event loop blocked ~${event.ms} ms`); } catch { /* stdout gone */ }
       try { deps.append(event); } catch { /* hive not up yet */ }
     } catch { /* a watchdog must never throw */ }

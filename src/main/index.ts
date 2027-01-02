@@ -299,11 +299,25 @@ installExitLog({
     releaseLock: () => hive.releaseLock()
   })
 });
+// t-2159 F10a: the label of whichever named, synchronous beat most recently ran to
+// completion -- read by the stall watch below to attribute a 'main-stall' event (Jim's
+// assessment: the 46 s stalls we saw were never attributed to anything). Module-scope,
+// not a closure inside one beat, because several distinct beats (breaker, worker-wake,
+// task-archive, fleet snapshot, owed-cards) share this one watchdog.
+let lastBeatLabel: string | null = null;
+function runNamedBeat<T>(label: string, fn: () => T): T {
+  try {
+    return fn();
+  } finally {
+    lastBeatLabel = label;
+  }
+}
 // t-562r: log every >1 s block of this event loop, the kind that got MSPC dropped
 // by KWin (t-562q). Same sinks as the exit log; see mainStall.ts.
 startStallWatch({
   writeStdout: (line) => { try { writeSync(1, line + '\n'); } catch { /* stdout gone */ } },
-  append: (event) => { try { hive.appendLog(event); } catch { /* hive not up yet */ } }
+  append: (event) => { try { hive.appendLog(event); } catch { /* hive not up yet */ } },
+  currentBeat: () => lastBeatLabel
 });
 
 // Keep the main process alive on an unexpected throw/rejection. The harness is a
@@ -1899,21 +1913,23 @@ function armHeartbeat(m: ScheduledMission): void {
   const beat = (): void => {
     let next = base;
     try {
-      // (the breaker beat + cost ledger now run on their own always-on timer)
-      // Re-engage god when the floor is quiet OR when real agent/human mail is
-      // waiting in god's inbox — the latter is independent of floor-quiet so a
-      // worker's reply doesn't sit unread while other agents keep the floor busy.
-      const actionable = godActionableInboxCount();
-      const now = Date.now();
-      if ((isFloorQuiet(quiet) || actionable > 0) && now - lastReengagedAt >= Math.round(base * 2.5)) {
-        reengageGod(buildHeartbeatDigest(quiet, actionable));
-        lastReengagedAt = now;
-      } else if (looksStuck(quiet)) {
-        next = Math.max(30_000, Math.round(base / 4)); // tighten when an agent is wedged
-      }
-      const cur = readConfig().missions ?? [];
-      writeConfig({ missions: cur.map((x) => (x.id === m.id ? { ...x, lastFiredAt: Date.now() } : x)) });
-      try { liveWebContents()?.send('missions:updated'); } catch { /* window gone */ }
+      runNamedBeat('heartbeat', () => {
+        // (the breaker beat + cost ledger now run on their own always-on timer)
+        // Re-engage god when the floor is quiet OR when real agent/human mail is
+        // waiting in god's inbox — the latter is independent of floor-quiet so a
+        // worker's reply doesn't sit unread while other agents keep the floor busy.
+        const actionable = godActionableInboxCount();
+        const now = Date.now();
+        if ((isFloorQuiet(quiet) || actionable > 0) && now - lastReengagedAt >= Math.round(base * 2.5)) {
+          reengageGod(buildHeartbeatDigest(quiet, actionable));
+          lastReengagedAt = now;
+        } else if (looksStuck(quiet)) {
+          next = Math.max(30_000, Math.round(base / 4)); // tighten when an agent is wedged
+        }
+        const cur = readConfig().missions ?? [];
+        writeConfig({ missions: cur.map((x) => (x.id === m.id ? { ...x, lastFiredAt: Date.now() } : x)) });
+        try { liveWebContents()?.send('missions:updated'); } catch { /* window gone */ }
+      });
     } catch (e) {
       console.error('[heartbeat]', e);
     }
@@ -11125,9 +11141,13 @@ function runWorkerWakeBeat(): void {
   // t-792 (B): who is holding an open card. Read ONCE per beat — tasks() hits the
   // ledger on disk, and doing it per agent would re-read it for every worker on the
   // floor every few seconds for a fact that cannot change between two of them.
+  // t-2159 F10b: tasksShared(), not tasks() -- this read is read-only (no writeTasks
+  // follows it), so it can use the mtime-cached reader tasksShared() already provides
+  // for exactly this kind of caller, instead of a full fresh parse of a 377 KB ledger
+  // on every 15 s wake beat regardless of whether the file actually changed.
   const assignedDoing = new Set<string>();
   try {
-    const ledger = hive.tasks() as { tasks?: Array<{ status?: string; assignee?: string }> };
+    const ledger = hive.tasksShared() as { tasks?: Array<{ status?: string; assignee?: string }> };
     for (const task of ledger?.tasks ?? []) {
       if (task?.status === 'doing' && task.assignee) assignedDoing.add(task.assignee);
     }
@@ -11230,28 +11250,28 @@ function runTaskArchiveBeat(): void {
  *  handles that freeze during true system sleep and must be re-armed on wake. */
 function armAlwaysOnBeats(): void {
   if (fleetTimer) clearInterval(fleetTimer);
-  writeFleetSnapshot();
-  fleetTimer = setInterval(writeFleetSnapshot, 8_000);
+  runNamedBeat('fleetSnapshot', writeFleetSnapshot);
+  fleetTimer = setInterval(() => runNamedBeat('fleetSnapshot', writeFleetSnapshot), 8_000);
   if (breakerBeatTimer) clearInterval(breakerBeatTimer);
-  breakerBeatTimer = setInterval(() => { try { timedIpc('runBreakerBeat', () => runBreakerBeat(300_000)); } catch (e) { console.error('[breaker beat]', e); } }, 30_000);
+  breakerBeatTimer = setInterval(() => { try { runNamedBeat('breakerBeat', () => timedIpc('runBreakerBeat', () => runBreakerBeat(300_000))); } catch (e) { console.error('[breaker beat]', e); } }, 30_000);
   // t-776 R3: pay any card debts from a failed ledger write, now and on a cadence. Guarded
   // clear-then-set like its neighbours so a re-bootstrap cannot stack a second one.
   if (teamOwedCardsTimer) clearInterval(teamOwedCardsTimer);
-  try { payOwedCards(); } catch (e) { console.error('[owed cards]', e); }
-  teamOwedCardsTimer = setInterval(() => { try { payOwedCards(); } catch (e) { console.error('[owed cards]', e); } }, 30_000);
+  try { runNamedBeat('owedCards', payOwedCards); } catch (e) { console.error('[owed cards]', e); }
+  teamOwedCardsTimer = setInterval(() => { try { runNamedBeat('owedCards', payOwedCards); } catch (e) { console.error('[owed cards]', e); } }, 30_000);
   // t-797: answer the machines that asked. Guarded clear-then-set like its neighbours, so a
   // re-bootstrap or a powerMonitor resume cannot stack a second one and double-send.
   if (remoteResponseTimer) clearInterval(remoteResponseTimer);
   remoteResponseTimer = setInterval(() => { void pollRemoteTaskResponses().catch((e) => console.error('[remote-task response]', e)); }, 20_000);
   if (workerWakeTimer) clearInterval(workerWakeTimer);
-  workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
-  runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog
+  workerWakeTimer = setInterval(() => { try { runNamedBeat('workerWake', runWorkerWakeBeat); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
+  runNamedBeat('workerWake', runWorkerWakeBeat); // catch-up on arm — power-resume re-arms and drains the backlog
   // t-2004: card archiving. Guarded clear-then-set like its neighbours, and run
   // ON ARM so a floor that was left big overnight is trimmed at startup rather
   // than six hours into the session.
   if (taskArchiveTimer) clearInterval(taskArchiveTimer);
-  runTaskArchiveBeat();
-  taskArchiveTimer = setInterval(runTaskArchiveBeat, TASK_ARCHIVE_BEAT_MS);
+  runNamedBeat('taskArchive', runTaskArchiveBeat);
+  taskArchiveTimer = setInterval(() => runNamedBeat('taskArchive', runTaskArchiveBeat), TASK_ARCHIVE_BEAT_MS);
 }
 
 /** Wall-clock instant we last observed the machine suspend or lock, so a resume

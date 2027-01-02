@@ -3371,6 +3371,12 @@ export class HiveManager {
         }
         const meta = reg.agents[id];
         if (meta?.archived) continue; // archived inboxes are dead by definition; T-B guards the send side
+        // t-2159 F10b: a paused (onHold) agent is 1:1 with the human, not draining mail on its
+        // own cadence -- its cursor/inbox-age bookkeeping cannot go stale in any way this scan
+        // would act on, so it is pure per-tick cost. Jim's assessment measured this scan's cost
+        // as dominated by exactly this: paused agents' inbox stats (angela 33 files: 34 ms;
+        // toby 19; pam 32), every 1.5 s.
+        if (meta?.onHold) continue;
         // T-A: a poisoned cursor (non-timestamp lastProcessed) silently blinds the
         // Stop-drain filter's string comparison forever (angela's
         // "god-broadcast-selftest-ban", t-666 §6.1). Reset it — messages are not
