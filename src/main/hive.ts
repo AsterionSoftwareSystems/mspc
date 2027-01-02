@@ -21,6 +21,7 @@
 import { unavailableText, type Unavailability } from './availability';
 import type { BackendId, BackendMode } from './scm/types';
 import { suggestActiveId, noSuchAgentBody } from './hiveRecipient';
+import { hasOpenAsk } from '../shared/humanQA';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
   readdirSync, readlinkSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
@@ -303,6 +304,14 @@ export interface HiveTask {
    *  those would reset the archiver's clock on the whole backlog. Archiving
    *  prefers it and falls back to max(updatedAt, createdAt). */
   doneAt?: string;
+  /** t-2159 F12: every time the card was taken back from an assignee that left the floor
+   *  (archived or deleted while the card was doing/blocked). Append-only, so releasing a
+   *  card never loses who held it. */
+  assigneeHistory?: Array<{ assignee: string; releasedAt: string; reason: 'archived' | 'deleted'; fromStatus: 'doing' | 'blocked' }>;
+  /** Free-text card notes: god's running log, normally a STRING (god's scripts do
+   *  `notes += '\n...'`); some older cards hold an array. The app only APPENDS, in
+   *  whichever shape the card already has. */
+  notes?: string | string[];
   /** First-class human feedback: the god appends {q} when a card can only
    *  proceed with the human's input (status goes blocked); the harness UI
    *  fills in {a}. The full history stays on the card forever. */
@@ -2119,6 +2128,8 @@ export class HiveManager {
       agent.lastSeen = Date.now();
       this.atomicWriteJson(join(root, 'registry.json'), reg);
       this.appendLog({ kind: 'archive', agentId: id, archived });
+      // t-2159 F12: an agent leaving the floor gives its open cards and unread mail back.
+      if (archived) this.releaseRetiredAgent(id, 'archived');
       this.commit(`hive: ${archived ? 'archive' : 'unarchive'} ${id}`);
     } catch { /* best-effort — never crash a lifecycle handler */ }
   }
@@ -2171,6 +2182,9 @@ export class HiveManager {
     if (!root) return;
     const reg = this.registry();
     if (!reg.agents[id]) return;
+    // t-2159 F12: BEFORE the entry goes (the release reads the registry for senders) and
+    // before agentDelete.ts may remove the folder (the inbox must still be readable).
+    this.releaseRetiredAgent(id, 'deleted');
     delete reg.agents[id];
     this.atomicWriteJson(join(root, 'registry.json'), reg);
     this.appendLog({ kind: 'delete', agentId: id });
@@ -3879,6 +3893,76 @@ export class HiveManager {
     next[index] = { ...tasks[index], ...patch, id };
     this.writeTasks(next);
     return true;
+  }
+
+  /**
+   * t-2159 F12: card/worker lifecycle sync. Called when an agent is archived (tab closed,
+   * temp worker finished) or deleted. Before this, its `doing`/`blocked` cards stayed
+   * assigned to nobody-running forever and its unread inbox sat there with no sender ever
+   * told (Jim's assessment, F12). Two effects, both loud:
+   *  1. every card assigned to it in doing/blocked goes back to `todo`, UNASSIGNED, with the
+   *     old assignee appended to `assigneeHistory` and a WIP note appended to `notes`;
+   *  2. every pending inbox message from a known agent (or god) is bounced to its sender
+   *     through notifySender ('recipient archived' / 'recipient deleted'), and the file moves
+   *     to inbox/.bounced/ so it is no longer pending (kept on disk, and a second archive
+   *     cannot bounce it twice). Harness/system mail is moved but not bounced.
+   * God is never released. Best-effort: never throws into a lifecycle handler.
+   */
+  releaseRetiredAgent(id: string, reason: 'archived' | 'deleted'): { cards: string[]; bounced: number } {
+    const out = { cards: [] as string[], bounced: 0 };
+    const root = this.root();
+    if (!root) return out;
+    let reg: ReturnType<HiveManager['registry']>;
+    try { reg = this.registry(); } catch { return out; }
+    const godId = reg.godId ?? 'god';
+    if (id === godId || reg.agents[id]?.isGod) return out;
+    const at = new Date().toISOString();
+    try {
+      const ledger = this.tasks() as { tasks?: HiveTask[] };
+      const tasks = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+      const next = tasks.map((t) => {
+        if (!t || t.assignee !== id || (t.status !== 'doing' && t.status !== 'blocked')) return t;
+        out.cards.push(t.id);
+        const note = `WIP released ${at}: assignee ${id} was ${reason} while this card was ${t.status}; ${t.status === 'blocked' && hasOpenAsk(t) ? 'kept blocked (open human question)' : 'back to todo'}, unassigned (history in assigneeHistory). Check ${id}'s workspace for partial work before re-assigning.`;
+        const prev: unknown = t.notes;
+        // keep the card's own shape: string -> append a line, array -> push, absent -> string
+        const notes = Array.isArray(prev) ? [...prev, note] : typeof prev === 'string' && prev ? `${prev}\n${note}` : note;
+        // a blocked card with an unanswered human question stays blocked (unassigned, with the
+        // note and history) so the open ask keeps its context on the ASK ME board
+        const keepBlocked = t.status === 'blocked' && hasOpenAsk(t);
+        const history = Array.isArray(t.assigneeHistory) ? t.assigneeHistory : [];
+        // explicit null: mergeTaskLedger keeps an on-disk field the write omits, so null is
+        // the ledger's one way to clear it. The old value lives on in assigneeHistory.
+        return { ...t, assignee: null, status: keepBlocked ? 'blocked' : 'todo', notes, updatedAt: at,
+          assigneeHistory: [...history, { assignee: id, releasedAt: at, reason, fromStatus: t.status }] } as unknown as HiveTask;
+      });
+      if (out.cards.length) {
+        this.writeTasks(next);
+        this.appendLog({ kind: 'cards-released', agentId: id, reason, cards: out.cards });
+      }
+    } catch { /* a refused/corrupt ledger write stays refused; the inbox half still runs */ }
+    try {
+      const inbox = join(this.agentDir(id), 'inbox');
+      if (existsSync(inbox)) {
+        const held = join(inbox, '.bounced');
+        for (const name of readdirSync(inbox)) {
+          if (!name.endsWith('.json')) continue;
+          const file = join(inbox, name);
+          let msg: HiveMessage | null = null;
+          try { msg = JSON.parse(readFileSync(file, 'utf8')) as HiveMessage; } catch { continue; } // unreadable: leave it where it is
+          if (!msg || typeof msg.from !== 'string') continue;
+          const fromAgent = msg.from !== id && (msg.from === godId || !!reg.agents[msg.from]);
+          if (fromAgent && !String(msg.subject ?? '').startsWith('[undelivered')) {
+            this.notifySender(msg, `recipient ${reason} — "${id}" left the floor with this unread`,
+              `Your message to ${id} was NOT handled: the agent was ${reason} with it still unread in its inbox. It is kept in ${id}'s inbox/.bounced/ but nobody will act on it. Re-send to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
+            out.bounced++;
+          }
+          try { mkdirSync(held, { recursive: true }); renameSync(file, join(held, name)); } catch { /* stays pending */ }
+        }
+        if (out.bounced) this.appendLog({ kind: 'inbox-bounced-on-retire', agentId: id, reason, count: out.bounced });
+      }
+    } catch { /* best-effort */ }
+    return out;
   }
 
   /** Delete only the named card from the latest on-disk ledger. */
