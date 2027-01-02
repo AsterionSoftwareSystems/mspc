@@ -312,6 +312,11 @@ export interface HiveTask {
    *  `notes += '\n...'`); some older cards hold an array. The app only APPENDS, in
    *  whichever shape the card already has. */
   notes?: string | string[];
+  /** t-2159 F9: stamped by `patchTask` on every call (unless the patch itself sets it),
+   *  so the board's own staleness can finally be computed -- before this no card had it
+   *  at all, so a stale `blocked`/`todo` card (Jim's assessment: 31/33 blocked, 42/42 todo
+   *  over 30 days old) was indistinguishable from one patched five minutes ago. */
+  updatedAt?: string;
   /** First-class human feedback: the god appends {q} when a card can only
    *  proceed with the human's input (status goes blocked); the harness UI
    *  fills in {a}. The full history stays on the card forever. */
@@ -3176,11 +3181,14 @@ export class HiveManager {
 
   // — router: drain outboxes → inboxes —
 
-  /** Poll-based router. Cheap and robust vs fs.watch quirks on macOS. */
-  startRouter(intervalMs = 1500): void {
+  /** Poll-based router. Cheap and robust vs fs.watch quirks on macOS.
+   *  `wrap` (t-2159 F10a, Jim's review on PR #7): lets the caller attribute a main-stall to
+   *  this tick the same way it already does its other named beats — default is a plain call,
+   *  so a caller with no stall watch pays nothing extra. */
+  startRouter(intervalMs = 1500, wrap: (fn: () => void) => void = (fn) => fn()): void {
     if (this.routerTimer || !this.enabled()) return;
     this.routerTimer = setInterval(() => {
-      try { this.routeOnce(); } catch { /* keep the loop alive */ }
+      try { wrap(() => { this.routeOnce(); }); } catch { /* keep the loop alive */ }
     }, intervalMs);
   }
   stopRouter(): void {
@@ -3366,6 +3374,12 @@ export class HiveManager {
         }
         const meta = reg.agents[id];
         if (meta?.archived) continue; // archived inboxes are dead by definition; T-B guards the send side
+        // t-2159 F10b: a paused (onHold) agent is 1:1 with the human, not draining mail on its
+        // own cadence -- its cursor/inbox-age bookkeeping cannot go stale in any way this scan
+        // would act on, so it is pure per-tick cost. Jim's assessment measured this scan's cost
+        // as dominated by exactly this: paused agents' inbox stats (angela 33 files: 34 ms;
+        // toby 19; pam 32), every 1.5 s.
+        if (meta?.onHold) continue;
         // T-A: a poisoned cursor (non-timestamp lastProcessed) silently blinds the
         // Stop-drain filter's string comparison forever (angela's
         // "god-broadcast-selftest-ban", t-666 §6.1). Reset it — messages are not
@@ -3890,7 +3904,10 @@ export class HiveManager {
     const index = tasks.findIndex((task) => task?.id === id);
     if (index < 0) return false;
     const next = tasks.slice();
-    next[index] = { ...tasks[index], ...patch, id };
+    // t-2159 F9: stamp updatedAt on EVERY patch (unless the caller set it explicitly),
+    // so staleness is finally computable. Mirrors the convention the embedded
+    // hive-tasks.cjs `set` command already follows (field-set loop above).
+    next[index] = { ...tasks[index], ...patch, id, updatedAt: patch.updatedAt ?? new Date().toISOString() };
     this.writeTasks(next);
     return true;
   }

@@ -133,7 +133,10 @@ test('Claude connector unchanged: verification, cadence and the draft hold stay 
   assert.equal(shouldVerifySubmit('codex', nudge), false, 'Codex/Kimi stay off the forever-Enter path');
   assert.equal(shouldVerifySubmit('kimi', nudge), false);
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
-  assert.match(src, /\.\.\.\(inferAgentProvider\(undefined, a\?\.provider\) !== 'claude'\s*\n(?:\s*\/\/.*\n)*\s*\? \{ inboxKey:/, 'no inboxKey (no back-off) for Claude workers');
+  // t-2159 F1c: inboxKey (the repeat-COUNT signal, observability) is now tracked for every
+  // provider, Claude included; backoffOnRepeat -- not inboxKey -- is what is still gated to
+  // non-Claude, so only it escalates the actual cooldown. Claude's pacing is unchanged.
+  assert.match(src, /backoffOnRepeat: inferAgentProvider\(undefined, a\?\.provider\) !== 'claude',/, 'no back-off (backoffOnRepeat) for Claude workers');
   assert.match(src, /\.\.\.\(provider !== 'claude' && marker \? \{ marker \} : \{\}\)/, 'main: marker only off-Claude');
   assert.match(src, /\(provider === 'codex' \|\| provider === 'kimi'\)\s*\n\s*\? \(\) => workerWake\.lastPromptSubmit/, 'main: evidence only for codex/kimi');
   assert.match(src, /function engineHoldsNudge\(agentId: string, provider: AgentProvider \| undefined, now: number\): boolean \{\n\s*if \(provider !== 'codex' && provider !== 'kimi'\) return false;/, 'engine gate never touches Claude');

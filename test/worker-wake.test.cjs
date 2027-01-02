@@ -9,7 +9,8 @@ const {
   WORKER_WAKE_IDLE_MS,
   WORKER_WAKE_BOOT_GRACE_MS,
   WORKER_WAKE_COOLDOWN_MS,
-  WORKER_WAKE_HITL_REARM_MS
+  WORKER_WAKE_HITL_REARM_MS,
+  WORKER_WAKE_HOLDING_REPEATS
 } = loadTs('src/main/workerWake.ts');
 
 /** A permissive fact; tests override the fields they care about. */
@@ -92,6 +93,17 @@ test('never nudges while delivery is paused, agent paused, or halted', () => {
   assert.deepEqual(out, []);
 });
 
+test('t-2159 F1a: never nudges (mail or assigned-card) while a breaker/budget mark says not accepting', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('p1', 0);
+  const now = 200_000;
+  const idle = fact({ agentId: 'kelly', ptyId: 'p1', notAcceptingWork: true, lastOutputAt: now - WORKER_WAKE_IDLE_MS - 1 });
+  assert.deepEqual(w.decide([idle], now), []);
+  assert.deepEqual(w.decideAssigned([{ ...idle, inboxCount: 0, assignedDoing: true }], now), []);
+  // recovers once the mark clears
+  assert.deepEqual(w.decide([{ ...idle, notAcceptingWork: false }], now), ['kelly']);
+});
+
 test('a recent permission/HITL notification blocks nudges', () => {
   const w = new WorkerWakeWatchdog();
   w.noteSpawn('pty-alice', 0);
@@ -157,7 +169,9 @@ test('t-2138: same pending ids back off exponentially up to the cap; new mail re
   const w = new WorkerWakeWatchdog();
   w.noteSpawn('pty-alice', 0);
   let now = 1_000_000;
-  const at = (key) => w.decide([fact({ lastOutputAt: 0 + 1, inboxKey: key })], now);
+  // t-2159 F1c: backoffOnRepeat: true is what a Codex/Kimi-shaped fact carries — the repeat
+  // COUNT alone (inboxKey) is no longer sufficient to escalate the cooldown, by design.
+  const at = (key) => w.decide([fact({ lastOutputAt: 0 + 1, inboxKey: key, backoffOnRepeat: true })], now);
   assert.deepEqual(at('a'), ['alice']);
   assert.equal(w.repeatNudges('alice'), 0);
   now += WORKER_WAKE_COOLDOWN_MS; assert.deepEqual(at('a'), ['alice']); // 1st repeat after 60 s
@@ -178,4 +192,34 @@ test('t-2138: facts without inboxKey keep the plain 60 s cadence', () => {
   for (let i = 0; i < 4; i++, now += WORKER_WAKE_COOLDOWN_MS) {
     assert.deepEqual(w.decide([fact({ lastOutputAt: 1 })], now), ['alice']);
   }
+});
+
+test('t-2159 F1c: a Claude-shaped fact (inboxKey set, backoffOnRepeat false) keeps the plain 60 s cadence, but its repeat count still advances', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('pty-kelly', 0);
+  let now = 1_000_000;
+  const at = () => w.decide([fact({ agentId: 'kelly', ptyId: 'pty-kelly', lastOutputAt: 1, inboxKey: 'same-7-ids' })], now);
+  assert.deepEqual(at(), ['kelly']);
+  assert.equal(w.repeatNudges('kelly'), 0);
+  for (let i = 1; i <= 6; i++) {
+    now += WORKER_WAKE_COOLDOWN_MS; // plain cadence, never the exponential back-off
+    assert.deepEqual(at(), ['kelly'], `repeat ${i} must still be nudged at the plain 60 s cadence`);
+    assert.equal(w.repeatNudges('kelly'), i, 'but the repeat COUNT keeps advancing for observability');
+  }
+});
+
+test('t-2159 F1c: the 6th repeat of the same ids logs inbox-holding for a Claude agent too (not just Codex/Kimi)', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('pty-kelly', 0);
+  let now = 1_000_000;
+  const at = () => w.decide([fact({ agentId: 'kelly', ptyId: 'pty-kelly', lastOutputAt: 1, inboxKey: 'same-7-ids' })], now);
+  at(); // the first nudge: new mail, repeatNudges stays 0
+  for (let i = 0; i < WORKER_WAKE_HOLDING_REPEATS; i++) {
+    now += WORKER_WAKE_COOLDOWN_MS;
+    at();
+  }
+  // The caller (index.ts's runWorkerWakeBeat) is what actually appends the 'inbox-holding' log
+  // line, gated on exactly this count reaching WORKER_WAKE_HOLDING_REPEATS -- proving the count
+  // itself reaches that value for a Claude-shaped fact is the contract this fix changes.
+  assert.equal(w.repeatNudges('kelly'), WORKER_WAKE_HOLDING_REPEATS);
 });

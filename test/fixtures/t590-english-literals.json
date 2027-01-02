@@ -832,6 +832,11 @@
    "reason": "Open-source model / host name"
   },
   {
+   "pair": "src/shared/sleepGap.ts | the machine slept …; in-flight turns may have dropped",
+   "class": "model",
+   "reason": "t-2159 F2a: resume-notify message body sent to god's hive inbox (hive.send), never rendered in the renderer UI"
+  },
+  {
    "pair": "src/shared/providerPlans.ts | ChatGPT Plus",
    "class": "data",
    "reason": "Vendor subscription plan name"

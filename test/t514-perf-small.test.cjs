@@ -152,7 +152,11 @@ test('F2: only the named READ-ONLY-shaped callers get the shared ledger; every m
   // write through patchTask/addTask.
   assert.match(idx, /if \(!rearmed && !workerWake\.blockedState\(agentId\)\) return;\n  const ledger = hive\.tasksShared\(\)/, 'resolveTerminalWedgeAsk (t-802 N2)');
   assert.match(idx, /function adoptableWedgeCard\(agentId: string\): AdoptableCard \| null \{\n  const ledger = hive\.tasksShared\(\)/, 'adoptableWedgeCard (t-951)');
-  assert.equal(idx.split('hive.tasksShared()').length - 1, 4, 'exactly the IPC poll, the floor watcher, resolveTerminalWedgeAsk\'s scan and adoptableWedgeCard');
+  // t-2159 F10b: runWorkerWakeBeat's who-is-assigned-doing pass is read-only too (no
+  // writeTasks follows it) -- same shape as the four above, just a plain read with no
+  // decision riding on staleness, so the mtime-cached reader is strictly a win here.
+  assert.match(idx, /const assignedDoing = new Set<string>\(\);\n  try \{\n    const ledger = hive\.tasksShared\(\)/, 'runWorkerWakeBeat (t-2159 F10b)');
+  assert.equal(idx.split('hive.tasksShared()').length - 1, 5, 'exactly the IPC poll, the floor watcher, resolveTerminalWedgeAsk\'s scan, adoptableWedgeCard and runWorkerWakeBeat');
   assert.ok(idx.split('hive.tasks()').length - 1 >= 6, 'the slack/webhook observers, appendTasks and the voice tools keep a fresh parse');
   const hv = code('src/main/hive.ts');
   // t-529 keeps this pin's INTENT (the ledger write is immediately followed by the

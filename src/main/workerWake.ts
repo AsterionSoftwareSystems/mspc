@@ -112,8 +112,18 @@ export interface WorkerWakeFacts {
   /** Count of undrained inbox messages (0 → nothing to wake for ON THE MAIL PATH). */
   inboxCount: number;
   /** t-2138: identity of the pending set (sorted ids, joined). Same key as the last nudge ⇒
-   *  the repeat back-off applies. Absent ⇒ every nudge counts as new mail (old behaviour). */
+   *  this is a REPEAT, which always feeds the repeat COUNT (observability: see
+   *  WORKER_WAKE_HOLDING_REPEATS below) and, when `backoffOnRepeat` is also true, the
+   *  exponential back-off too. Absent ⇒ every nudge counts as new mail (old behaviour). */
   inboxKey?: string;
+  /** t-2159 F1c: apply the repeat back-off's LONGER cooldown for this agent, not just the
+   *  observability count. False for Claude — the human's rule that the Claude connector's
+   *  nudge pacing does not change (a pacing change needs its own separate OK: F1b). The
+   *  repeat COUNT itself is tracked regardless, so the same 'inbox-holding' signal that
+   *  already existed for Codex/Kimi now also surfaces a Claude session stuck re-reading the
+   *  same mail (Kelly: 645 nudges, same 7 ids, with nothing surfaced because nothing ever
+   *  counted past 0 for her provider before this). */
+  backoffOnRepeat?: boolean;
   /** t-792 (B): this worker is the assignee of a card sitting in `doing`. The second
    *  wake reason, and the ONLY one that can fire on an empty inbox. */
   assignedDoing?: boolean;
@@ -121,6 +131,13 @@ export interface WorkerWakeFacts {
   autoDeliveryPaused: boolean;
   paused: boolean;
   halted: boolean;
+  /** t-2159 F1a: true when the availability book's resolved reason for this agent is
+   *  'breaker' or 'budget' (a circuit-breaker trip or a cost/token cap) — the two marks
+   *  that tell an agent to stop ACTIVE work. Distinct from paused/halted: those are a
+   *  human or control decision already gated above; this is the wake watchdog catching
+   *  up to what the breaker beat already knows (Kelly: 645 nudges/17h into a dead
+   *  session, each one a fresh API error, because nothing here read her breaker state). */
+  notAcceptingWork?: boolean;
 }
 
 /** t-2113: fleet.json's per-agent `deliveryPending` field, from `unsubmittedSince`'s raw
@@ -366,6 +383,7 @@ export class WorkerWakeWatchdog {
   private screenReady(f: WorkerWakeFacts, now: number): boolean {
     if (f.isGod || !f.ptyId) return false;
     if (f.autoDeliveryPaused || f.paused || f.halted) return false;
+    if (f.notAcceptingWork) return false; // t-2159 F1a: breaker/budget told it to stop
     if (f.lastOutputAt <= 0) return false; // never produced output → still booting
     if (now - f.lastOutputAt < WORKER_WAKE_IDLE_MS) return false; // mid-turn
     const spawned = this.spawnedAt.get(f.ptyId) ?? 0;
@@ -392,7 +410,9 @@ export class WorkerWakeWatchdog {
       const lastNudge = this.lastNudgeAt.get(f.agentId) ?? 0;
       const same = f.inboxKey !== undefined && this.lastNudgeKey.get(f.agentId) === f.inboxKey;
       const repeats = same ? (this.repeatNudgeCount.get(f.agentId) ?? 0) : 0;
-      const cooldown = same ? repeatCooldownMs(repeats) : WORKER_WAKE_COOLDOWN_MS;
+      // t-2159 F1c: the count always advances on a repeat (observability); only a provider
+      // whose pacing this fix is allowed to touch (backoffOnRepeat) gets the longer cooldown.
+      const cooldown = same && f.backoffOnRepeat ? repeatCooldownMs(repeats) : WORKER_WAKE_COOLDOWN_MS;
       if (lastNudge > 0 && now - lastNudge < cooldown) continue;
       this.lastNudgeAt.set(f.agentId, now);
       if (f.inboxKey !== undefined) this.lastNudgeKey.set(f.agentId, f.inboxKey);

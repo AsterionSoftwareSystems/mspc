@@ -33,7 +33,7 @@ const DEPS = [
   'app', 'appIdentity', 'armAlwaysOnBeats', 'astralDefaultPreflight', 'bootstrapPlan', 'closingTime',
   'console', 'control', 'disconnectOrphanedAgents', 'ensureDefaultMissions', 'hive', 'hookServer',
   'integrationBroker', 'legacyCfgDir', 'memory', 'process', 'readConfig', 'reflector',
-  'restoreDeliveryPauseInfo', 'startAstralIdleVerify', 'startEphemeralWorkerWatcher',
+  'restoreDeliveryPauseInfo', 'runNamedBeat', 'startAstralIdleVerify', 'startEphemeralWorkerWatcher',
   'startWebhookDoneObserver', 'syncContextTriggers', 'syncMissions', 'telemetry'
 ];
 
@@ -110,6 +110,10 @@ function launch({ enabled = true, throwAt = null } = {}) {
     reflector: { start: () => log('reflector.start') },
     // t-951: no log line — it rides on replaceAutoDeliveryPauses' step and must not reorder the steps.
     restoreDeliveryPauseInfo: () => {},
+    // t-2159 F10a: bootstrapHiveServices wraps hive.startRouter's tick in runNamedBeat, same as
+    // every other beat (index.ts:~10277). The fake hive.startRouter below never actually calls
+    // the callback it's given, so this never runs either -- it only needs to exist as a dependency.
+    runNamedBeat: (label, fn) => fn(),
     startAstralIdleVerify: () => log('startAstralIdleVerify'),
     startEphemeralWorkerWatcher: () => log('startEphemeralWorkerWatcher'),
     startWebhookDoneObserver: () => log('startWebhookDoneObserver'),
