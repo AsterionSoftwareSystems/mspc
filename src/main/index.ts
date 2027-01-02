@@ -100,6 +100,7 @@ import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
 import { TASK_ARCHIVE_FILE } from '../shared/taskArchive';
+import { SYSTEM_RESUME_NOTIFY_MS, sleepResumeMessage } from '../shared/sleepGap';
 import { hasOpenAsk } from '../shared/humanQA';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
@@ -11325,6 +11326,14 @@ function onSystemResume(reason: string): void {
   } catch (e) { console.error('[power] router re-arm on resume', e); }
   try { syncKeepAwake(); } catch (e) { console.error('[power] syncKeepAwake on resume', e); }
   const awayMs = lastSuspendAt != null ? Date.now() - lastSuspendAt : null;
+  // t-2159 F2a: the floor's own record of the gap -- before this, suspend/resume went
+  // only to console.log, so a long sleep read as an unexplained hole in the log (our
+  // ~6h gap, 08:02-13:24Z, surfaced only as god's turn dying mid-response).
+  try { hive.appendLog({ kind: 'system-resume', reason, awayMs }); } catch { /* never blocks */ }
+  if (awayMs != null && awayMs >= SYSTEM_RESUME_NOTIFY_MS) {
+    try { hive.send({ to: 'god', act: 'inform', subject: 'Machine slept', body: sleepResumeMessage(awayMs) }, 'power'); }
+    catch (e) { console.error('[power] notify god on resume', e); }
+  }
   // Give PTYs a beat to resume their pipes before judging them wedged; reset any
   // pending check so a resume quickly followed by unlock runs the probe just once.
   if (resumeHealthTimer) clearTimeout(resumeHealthTimer);
@@ -11414,8 +11423,18 @@ app.whenReady().then(() => {
   // every window, so there is nothing to tear down on quit.
   powerMonitor.on('resume', () => onSystemResume('resume'));
   powerMonitor.on('unlock-screen', () => onSystemResume('unlock-screen'));
-  powerMonitor.on('suspend', () => { lastSuspendAt = Date.now(); console.log('[power] suspend — system sleeping'); });
-  powerMonitor.on('lock-screen', () => { lastSuspendAt = Date.now(); console.log('[power] lock-screen'); });
+  // t-2159 F2a: log.jsonl's own record that the gap even happened (paired with the
+  // 'system-resume' event onSystemResume writes once the gap's length is known).
+  powerMonitor.on('suspend', () => {
+    lastSuspendAt = Date.now();
+    console.log('[power] suspend — system sleeping');
+    try { hive.appendLog({ kind: 'system-suspend', reason: 'suspend' }); } catch { /* never blocks */ }
+  });
+  powerMonitor.on('lock-screen', () => {
+    lastSuspendAt = Date.now();
+    console.log('[power] lock-screen');
+    try { hive.appendLog({ kind: 'system-suspend', reason: 'lock-screen' }); } catch { /* never blocks */ }
+  });
   // Multi-window floors (opt-in): install the menu carrying "New Floor". When
   // off, the app keeps Electron's default menu — zero behavior change.
   if (readConfig().multiWindow) installAppMenu();
