@@ -39,7 +39,10 @@ const DEPS = ['workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliver
   // inlining the predicate, so the slice needs it injected. The REAL function, not
   // a stub — the pile's "is this card still open" behaviour is exactly what these
   // tests are about, and a stub would quietly answer for it.
-  'hasOpenAsk'];
+  'hasOpenAsk',
+  // t-2160: a new, side-effecting (fs/pty) call noteBlockedDelivery now makes — stubbed,
+  // never real (this fixture has no real pty or hive root to write a screen.txt into).
+  'captureAgentScreen'];
 
 /** `mutate` edits the extracted source text — the mutants below prove each test can fail. */
 function load(mutate) {
@@ -113,7 +116,7 @@ function world({ mutate, disk = { book: null, config: {} }, seed } = {}) {
   const liveWebContents = () => ({ send: (channel, ...args) => sent.push([channel, ...args]) });
   const f = load(mutate)(workerWake, availability, isWedged, hive, sanitizeDeliveryLog, control, wedgeAsks, wedgeCardText,
     wedgeCardAgent, humanWedgeResponse, WEDGE_CARD_PREFIX, readConfig, writeConfig, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, liveWebContents,
-    hasOpenAsk);
+    hasOpenAsk, () => {});
   const w = {
     disk, hive, control, availability, workerWake, sent, ...f,
     at: () => now,

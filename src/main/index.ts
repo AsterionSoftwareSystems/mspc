@@ -136,7 +136,7 @@ import { holdsSuiteSlot } from './suiteLock';
 import type { UsageProvider } from './usage';
 import { MemoryManager } from './memory';
 import { KnowledgeManager } from './knowledge';
-import { MemoryReflector, BUDGET_BYTES, type ReflectSettings } from './reflect';
+import { MemoryReflector, BUDGET_BYTES, type ReflectSettings, atomicWrite } from './reflect';
 import { PersistStore } from './db';
 import { readContextTokens, seedSessionTranscript, sessionSearchDirs, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
 import { listIssues, listCIRuns } from './github';
@@ -195,6 +195,8 @@ import { AvailabilityBook, availabilityFields, availabilitySourceFields, breaker
 import { ClaudeConfigNotifier, configFloorText, diagnoseConfigPath } from './claudeConfigNotice';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import { isWedged } from '../shared/deliveryBackoff';
+import { writeScreenCapture } from './screenCapture';
+import { ScreenCaptureBook, screenAvailabilityField } from '../shared/screenClassify';
 import { UnstickController, makeRestart } from './unstick';
 import { makeRotate, rotateGate } from './rotate';
 import {
@@ -545,6 +547,7 @@ const breaker = new CircuitBreaker(() => {
 // heartbeat mission is disabled (it ships off).
 let fleetTimer: ReturnType<typeof setInterval> | null = null;
 let breakerBeatTimer: ReturnType<typeof setInterval> | null = null;
+let screenRequestTimer: ReturnType<typeof setInterval> | null = null;
 // Feed the breaker's api_error-storm trip from Oscar's OTel api_error spans —
 // Jim's one breaker input with no on-branch source (telemetry.onApiError seam).
 telemetry.onApiError((agentId) => breaker.recordError(agentId));
@@ -821,6 +824,10 @@ function teardownPty(id: string, opts: { naturalExit?: boolean; exitCode?: numbe
     try { workerWake.forget(agentId, id); engineGate.forget(agentId); } catch { /* best-effort */ }
     // Drop breaker state so a dead agent can't leak/zombie a tripped level.
     try { breaker.forget(agentId); } catch { /* best-effort */ }
+    // t-2160: same shape — a respawned id must not inherit a stale screen-sourced block.
+    screenCapture.forget(agentId);
+    lastAutoCaptureAt.delete(agentId);
+    loginRequiredNotified.delete(agentId);
     // A replacement using this id needs a new usage counter, not the dead PTY's.
     try { telemetry.forgetAgent(agentId); } catch { /* best-effort */ }
     // W1 — kill this agent's proxy-bridge sidecar (qwen), if any, so a dead
@@ -837,6 +844,13 @@ function teardownPty(id: string, opts: { naturalExit?: boolean; exitCode?: numbe
       if (configGaveUp.delete(id)) {
         try { hive.markDisconnected([agentId]); } catch (e) { console.error('[hive] markDisconnected failed:', e); }
       } else if (opts.naturalExit) {
+        // t-2160: a natural (not a deliberate kill) exit, captured from the ALREADY-READ
+        // exitOutput (ptyManager.exitTail is read-once, already consumed above into
+        // opts.exitOutput) rather than asking the PTY again — by teardown time its session
+        // is gone. The forget() above (this same id, a few lines up) already ran, so this
+        // starts the new screen.txt/availability entry clean, not carrying over the dead
+        // instance's reason.
+        if (opts.exitOutput) captureAgentScreen(agentId, 'worker-exit', opts.exitOutput);
         quitGuard.onNaturalExit(agentId, {
           isLive: (a) => [...ptyToAgent.values()].includes(a), // t-554b: respawned within the grace
           archive: (a) => { try { hive.setArchived(a, true); } catch (e) { console.error('[hive] setArchived failed:', e); } },
@@ -1744,6 +1758,7 @@ function runBreakerBeat(progressWindowMs: number): void {
       const src = breakerSource(d.state.reason);
       availability.clear(aid, src === 'budget' ? 'breaker' : 'budget');
       availability.mark(aid, src, `${d.state.level}: ${d.state.reason}`, now);
+      captureAgentScreen(aid, 'breaker'); // t-2160: what the breaker tripped on, in the agent's own words
     } else {
       availability.clear(aid, 'breaker');
       availability.clear(aid, 'budget');
@@ -1775,6 +1790,60 @@ const costTotals = new CostLedgerTotals();
  *  directive; ON HOLD is folded in from the registry). Feeds fleet.json's `accepting` /
  *  `unavailableReason`, the roster's NOT ACCEPTING, and the router's dispatch bounce. */
 const availability = new AvailabilityBook();
+/** t-2160: a second, screen-sourced reason an agent is not accepting work — classified from
+ *  its own terminal tail, so it covers what the breaker's cost/token signals cannot: a
+ *  usage-limit/login/overload screen on Codex or Kimi (which have no breaker at all) or a
+ *  Claude session rate-limited before its own statusLine catches up. Feeds fleet.json's
+ *  `availability` field and the wake watchdog's pacing (t-2160a), never the breaker ladder. */
+const screenCapture = new ScreenCaptureBook();
+/** Last automatic (non on-demand) capture per agent, so a breaker beat every 30s or a
+ *  wedge re-detected every delivery attempt cannot rewrite screen.txt every tick while the
+ *  SAME episode is still live. On-demand (god's screen.request) is rate-limited separately,
+ *  much shorter, inside captureAgentScreen itself. */
+const lastAutoCaptureAt = new Map<string, number>();
+const SCREEN_AUTO_CAPTURE_MIN_GAP_MS = 60_000;
+const SCREEN_ON_DEMAND_MIN_GAP_MS = 5_000;
+/** Read-only: whoever raised a login-required episode for an agent, so god is told once per
+ *  episode (t-2160a), not once per capture — the same "once per path per episode" shape t-637's
+ *  config notifier already uses a few lines below. */
+const loginRequiredNotified = new Set<string>();
+
+/** Capture `agentId`'s current screen tail, classify it, write screen.txt, log a
+ *  `screen-capture` event, fold the result into the screen availability book and — once per
+ *  login-required episode — tell god (t-2160). Rate-limited per agentId+trigger so a state
+ *  that stays tripped for hours does not rewrite the file on every beat.
+ *  `rawTail` lets a caller that already has the text (teardownPty's exitOutput, already
+ *  read-once from ptyManager) pass it directly instead of asking a PTY that may be gone. */
+function captureAgentScreen(agentId: string, trigger: string, rawTail?: string): void {
+  if (!hive.enabled()) return;
+  const hiveRoot = hive.root();
+  if (!hiveRoot) return;
+  const now = Date.now();
+  const onDemand = trigger === 'on-demand';
+  const last = lastAutoCaptureAt.get(agentId) ?? 0;
+  if (now - last < (onDemand ? SCREEN_ON_DEMAND_MIN_GAP_MS : SCREEN_AUTO_CAPTURE_MIN_GAP_MS)) return;
+  const text = rawTail ?? (() => { const ptyId = ptyForAgent(agentId); return ptyId ? ptyManager.tail(ptyId) : ''; })();
+  if (!text) return;
+  lastAutoCaptureAt.set(agentId, now);
+  const result = writeScreenCapture(join(hiveRoot, 'agents', agentId), trigger, text, now);
+  try {
+    hive.appendLog({ kind: 'screen-capture', agentId, trigger, reason: result.reason, ...(result.resetAt !== undefined ? { resetAt: result.resetAt } : {}) });
+  } catch { /* best-effort */ }
+  const avail = screenCapture.record(agentId, result, now);
+  if (avail?.reason === 'login-required') {
+    if (!loginRequiredNotified.has(agentId)) {
+      loginRequiredNotified.add(agentId);
+      const name = hive.registry().agents[agentId]?.name ?? agentId;
+      try {
+        hive.send({ to: 'god', act: 'inform', subject: `${name}'s screen asks to log in`,
+          body: `${name}'s terminal (trigger: ${trigger}) shows a login/authentication prompt. Nudging it won't help — open its tab and sign it back in; the wake watchdog is holding off until then.` }, 'screen');
+      } catch (e) { console.error('[screen-capture] god notify failed:', e); }
+    }
+  } else {
+    loginRequiredNotified.delete(agentId);
+  }
+}
+
 // t-637: an invalid claude config file is named at once (the agent's badge + a toast + ONE god inform per path per
 // episode), and a config give-up leaves the agent DISCONNECTED and NOT ACCEPTING (config) instead of archiving it.
 // READ ONLY on the file (claudeConfigNotice.ts).
@@ -1837,6 +1906,21 @@ function cachedAgentProfile(id: string, agentDir: string, cwd: string | undefine
 /** Build + write the live fleet snapshot Michael reads (`<hive>/fleet.json`).
  *  Always-on (independent of the heartbeat) since `claude agents` can't see the
  *  hive's sibling sessions. PII-free; never throws (called from a timer). */
+/** t-2160b: the planning view — every agent with a known screen-sourced availableAt (so god
+ *  can route work around the future, not just read today's accepting:false), plus the raw
+ *  account usage windows (usage.json) those same agents' Claude accounts tick. Best-effort:
+ *  a missing/unparsable usage.json still lets the agent list write. */
+function writeAvailabilityPlanningView(hiveRoot: string, agents: Array<{ id: string; name?: string; availability?: { state: string; reason: string; resetAt?: number; availableAt?: number; since: number } }>, now: number): void {
+  try {
+    const planned = agents
+      .filter((a) => a.availability?.availableAt !== undefined)
+      .map((a) => ({ id: a.id, name: a.name, ...a.availability }));
+    let usageWindows: unknown = null;
+    try { usageWindows = JSON.parse(readFileSync(join(hiveRoot, 'usage.json'), 'utf8')); } catch { /* none yet, or unreadable */ }
+    atomicWrite(join(hiveRoot, 'availability.json'), JSON.stringify({ ts: now, agents: planned, usageWindows }, null, 1));
+  } catch (e) { console.error('[availability.json]', e); }
+}
+
 function writeFleetSnapshot(): void {
   if (!hive.enabled()) return;
   try {
@@ -1892,10 +1976,15 @@ function writeFleetSnapshot(): void {
           ...deliveryPendingField(workerWake.unsubmittedSince(id)),
           // t-620a: additive. `accepting:false` + the reason, from the availability book.
           ...availabilityFields(resolveAvailability(availability.marksFor(id), !!a.onHold)),
-          ...availabilitySourceFields(resolveAvailability(availability.marksFor(id), !!a.onHold))
+          ...availabilitySourceFields(resolveAvailability(availability.marksFor(id), !!a.onHold)),
+          // t-2160b: the screen-classified reason, separate from the breaker-sourced fields
+          // above — {state, reason, resetAt, availableAt, since, source:'screen'}, so god can
+          // plan around a FUTURE availableAt, not just read today's accepting:false.
+          ...screenAvailabilityField(screenCapture.availabilityFor(id, now))
         };
       });
     hive.writeFleetSnapshot({ ts: now, agents });
+    if (hiveRoot) writeAvailabilityPlanningView(hiveRoot, agents, now);
   } catch (e) {
     console.error('[fleet] snapshot failed:', e);
   }
@@ -10666,6 +10755,7 @@ function noteBlockedDelivery(agentId: string, reason: string | undefined): void 
   if (isWedged(st, Date.now())) {
     availability.mark(agentId, 'terminal', reason ?? 'its terminal is not at a prompt', st.firstAt);
     askAboutTerminalWedge(agentId, reason ?? 'its terminal is not at a prompt', st.firstAt);
+    captureAgentScreen(agentId, 'wedged'); // t-2160: same trigger covers a held unsubmitted delivery too
   }
 }
 
@@ -11145,6 +11235,23 @@ function lastActiveSecAgo(usageTs: number | undefined, agentId: string, now: num
   return activitySecAgo(usageTs, hookServer.lastHook(agentId), now);
 }
 
+/** t-2160 (on demand): god drops `hive/agents/<id>/screen.request` to ask for that agent's
+ *  screen right now — answered within SCREEN_REQUEST_POLL_MS (well inside the "~2s" ask),
+ *  rate-limited the same as every other trigger (captureAgentScreen's own on-demand gate). */
+const SCREEN_REQUEST_POLL_MS = 1_500;
+function runScreenRequestBeat(): void {
+  if (!hive.enabled()) return;
+  const hiveRoot = hive.root();
+  if (!hiveRoot) return;
+  const reg = hive.registry();
+  for (const id of Object.keys(reg.agents)) {
+    const reqPath = join(hiveRoot, 'agents', id, 'screen.request');
+    if (!existsSync(reqPath)) continue;
+    try { unlinkSync(reqPath); } catch { /* best-effort; a capture still runs below */ }
+    captureAgentScreen(id, 'on-demand');
+  }
+}
+
 function runWorkerWakeBeat(): void {
   if (!hive.enabled()) return;
   const reg = hive.registry();
@@ -11192,9 +11299,12 @@ function runWorkerWakeBeat(): void {
       halted: snap.halted,
       // t-2159 F1a: same book runBreakerBeat already marks (index.ts:~1718-1719) and the
       // fleet snapshot already reads (line ~1867) -- the wake beat just never asked it.
+      // t-2160a: OR the screen-classified reason -- the human's extension: pacing for EVERY
+      // provider, Claude included, driven by what the screen says, not only the breaker ladder
+      // (which Codex/Kimi have no equivalent of at all).
       notAcceptingWork: (() => {
         const u = resolveAvailability(availability.marksFor(agentId), !!a?.onHold);
-        return !!u && (u.source === 'breaker' || u.source === 'budget');
+        return (!!u && (u.source === 'breaker' || u.source === 'budget')) || screenCapture.isBlocked(agentId, now);
       })()
     });
   }
@@ -11287,6 +11397,9 @@ function armAlwaysOnBeats(): void {
   if (taskArchiveTimer) clearInterval(taskArchiveTimer);
   runNamedBeat('taskArchive', runTaskArchiveBeat);
   taskArchiveTimer = setInterval(() => runNamedBeat('taskArchive', runTaskArchiveBeat), TASK_ARCHIVE_BEAT_MS);
+  // t-2160: god's on-demand screen.request, answered within ~2s.
+  if (screenRequestTimer) clearInterval(screenRequestTimer);
+  screenRequestTimer = setInterval(() => runNamedBeat('screenRequest', runScreenRequestBeat), SCREEN_REQUEST_POLL_MS);
 }
 
 /** When we last observed the machine suspend OR lock, and which one — so a resume can report

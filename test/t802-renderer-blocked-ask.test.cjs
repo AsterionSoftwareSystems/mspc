@@ -80,11 +80,13 @@ function loadHandler(mutate) {
   // `Date` is left unbound on purpose (the ask functions use `new Date(...)`, which a {now} stub
   // cannot serve); the tests below control time by patching Date.now itself — same as t-758.
   // t-951: the real WedgeAskBook (in memory), the real card text, and a "not paused" stub.
-  const f = new Function('workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliveryLog', 'control', 'wedgeAsks', 'wedgeCardText', 'wedgeCardAgent', 'WEDGE_CARD_PREFIX',
+  // t-2160: captureAgentScreen is a new, side-effecting (fs/pty) call noteBlockedDelivery now
+  // makes — stubbed, never the real one (this fixture has no real pty or hive root).
+  const f = new Function('workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliveryLog', 'control', 'wedgeAsks', 'wedgeCardText', 'wedgeCardAgent', 'WEDGE_CARD_PREFIX', 'captureAgentScreen',
     `${js};return { deliveryLog, noteBlockedDelivery, resolveTerminalWedgeAsk };`);
   return (workerWake, availability, isWedged, hive, sanitize) => f(workerWake, availability, isWedged, hive, sanitize,
     { isAutoDeliveryPaused: () => false }, new WedgeAskBook({ load: () => null, save: () => {} }),
-    wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX);
+    wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX, () => {});
 }
 
 const realDateNow = Date.now;

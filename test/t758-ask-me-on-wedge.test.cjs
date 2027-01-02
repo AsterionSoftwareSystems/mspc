@@ -69,12 +69,16 @@ function loadFns(mutate) {
   // t-951: the per-agent book, the pause flag and the card text are the fix's own dependencies —
   // the REAL WedgeAskBook (in memory) and the real text helpers, with a pause stub that says "not
   // paused" unless a test passes its own `control`.
-  const f = new Function('workerWake', 'availability', 'isWedged', 'hive', 'control', 'wedgeAsks', 'wedgeCardText', 'wedgeCardAgent', 'WEDGE_CARD_PREFIX',
+  // t-2160: captureAgentScreen is a new, side-effecting (fs/pty) call noteBlockedDelivery now
+  // makes alongside askAboutTerminalWedge — stubbed here like control/wedgeAsks above, never
+  // the real one (this fixture has no real pty or hive root to write a screen.txt into).
+  const f = new Function('workerWake', 'availability', 'isWedged', 'hive', 'control', 'wedgeAsks', 'wedgeCardText', 'wedgeCardAgent', 'WEDGE_CARD_PREFIX', 'captureAgentScreen',
     `${js};return { noteBlockedDelivery, askAboutTerminalWedge, resolveTerminalWedgeAsk };`);
   return (workerWake, availability, isWedged, hive, deps = {}) => f(workerWake, availability, isWedged, hive,
     deps.control ?? { isAutoDeliveryPaused: () => false },
     deps.wedgeAsks ?? new WedgeAskBook({ load: () => null, save: () => {} }),
-    wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX);
+    wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX,
+    deps.captureAgentScreen ?? (() => {}));
 }
 
 const realDateNow = Date.now;
