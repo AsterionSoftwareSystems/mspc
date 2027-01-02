@@ -86,3 +86,12 @@ test('t2159 F3: a live PTY\'s recent output still counts', () => {
   const isFloorQuiet = makeIsFloorQuiet({ root, ptys: [{ lastOutputAt: Date.now() }] });
   assert.equal(isFloorQuiet(5 * 60_000), false, 'a worker mid-turn keeps the floor busy');
 });
+
+test("t2159 F3 nit (Jim's review on PR #7): armHeartbeat seeds lastReengagedAt at 0, not m.lastFiredAt", () => {
+  // lastFiredAt is when the BEAT last fired (persisted across restarts), not when god was
+  // last re-engaged -- most firings never re-engage at all, so carrying lastFiredAt over
+  // could suppress a legitimate re-engage for up to ~2.5*base right after a restart.
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(idx, /let lastReengagedAt = 0;/);
+  assert.doesNotMatch(idx, /let lastReengagedAt = m\.lastFiredAt/);
+});

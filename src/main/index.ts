@@ -299,17 +299,25 @@ installExitLog({
     releaseLock: () => hive.releaseLock()
   })
 });
-// t-2159 F10a: the label of whichever named, synchronous beat most recently ran to
-// completion -- read by the stall watch below to attribute a 'main-stall' event (Jim's
-// assessment: the 46 s stalls we saw were never attributed to anything). Module-scope,
-// not a closure inside one beat, because several distinct beats (breaker, worker-wake,
-// task-archive, fleet snapshot, owed-cards) share this one watchdog.
-let lastBeatLabel: string | null = null;
+// t-2159 F10a: whichever named, synchronous beat most recently ran to completion, with how
+// long IT took and when it ended -- read by the stall watch below to attribute a 'main-stall'
+// event (Jim's assessment: the 46 s stalls we saw were never attributed to anything).
+// Module-scope, not a closure inside one beat, because several distinct beats (breaker,
+// worker-wake, task-archive, fleet snapshot, owed-cards, the router tick) share this one
+// watchdog. Jim's review on PR #7: a bare label blamed whatever beat happened to run last
+// even when it finished long before the stall window started -- {endedAt, ms} (both on the
+// SAME monotonic clock the stall watch itself reads) lets mainStall.ts require the beat to
+// have actually ended INSIDE the stalled window and taken a real fraction of it, not just be
+// the most recent name on file.
+interface LastBeat { label: string; endedAt: number; ms: number; }
+let lastBeat: LastBeat | null = null;
 function runNamedBeat<T>(label: string, fn: () => T): T {
+  const startedAt = performance.now();
   try {
     return fn();
   } finally {
-    lastBeatLabel = label;
+    const endedAt = performance.now();
+    lastBeat = { label, endedAt, ms: endedAt - startedAt };
   }
 }
 // t-562r: log every >1 s block of this event loop, the kind that got MSPC dropped
@@ -317,7 +325,7 @@ function runNamedBeat<T>(label: string, fn: () => T): T {
 startStallWatch({
   writeStdout: (line) => { try { writeSync(1, line + '\n'); } catch { /* stdout gone */ } },
   append: (event) => { try { hive.appendLog(event); } catch { /* hive not up yet */ } },
-  currentBeat: () => lastBeatLabel
+  currentBeat: () => lastBeat
 });
 
 // Keep the main process alive on an unexpected throw/rejection. The harness is a
@@ -1909,7 +1917,11 @@ function armHeartbeat(m: ScheduledMission): void {
   // hourly. lastReengagedAt is its own cooldown clock, separate from the beat's
   // own re-arm, so the beat always re-arms at `base` (or tighter when stuck) while
   // a genuinely-quiet floor still only gets re-engaged once per ~2.5 base.
-  let lastReengagedAt = m.lastFiredAt ?? 0;
+  // Jim (PR #7 nit): seeded at 0, not m.lastFiredAt -- lastFiredAt is when the BEAT last
+  // fired, which is not the same fact as when god was last RE-ENGAGED (most firings don't
+  // re-engage at all), so carrying it over on restart could suppress a legitimate re-engage
+  // for up to ~2.5*base on session start for no real reason.
+  let lastReengagedAt = 0;
   const beat = (): void => {
     let next = base;
     try {
@@ -10262,7 +10274,7 @@ function bootstrapHiveServices(): HiveOpenGate {
   disconnectOrphanedAgents(); // #57/#58, t-545: PTY-less entries are marked disconnected, never archived
   // t-524: a closing time from the previous run is over; tell its recipients once (closingTime.ts).
   try { const told = closingTime.settleAfterRestart(); if (told.length) console.log('[closing-time] new-shift note to', told.join(', ')); } catch (e) { console.error('[closing-time] settle:', e); }
-  hive.startRouter();
+  hive.startRouter(1500, (fn) => runNamedBeat('router', fn));
   startEphemeralWorkerWatcher(); // poll HIVE_ROOT/spawn-requests → ephemeral workers
   startAstralIdleVerify(); // t-2062 S9: a full ASTRAL verify while the floor is idle
   // t-2062 S9: one card if the DEFAULT backend cannot run here. Best-effort like every other
@@ -11277,10 +11289,14 @@ function armAlwaysOnBeats(): void {
   taskArchiveTimer = setInterval(() => runNamedBeat('taskArchive', runTaskArchiveBeat), TASK_ARCHIVE_BEAT_MS);
 }
 
-/** Wall-clock instant we last observed the machine suspend or lock, so a resume
- *  can report how long we were out. Best-effort context for the renderer follow-on
- *  (auto-revive); null until the first suspend/lock of the session. */
-let lastSuspendAt: number | null = null;
+/** When we last observed the machine suspend OR lock, and which one — so a resume can report
+ *  how long we were out, AND (Jim, PR #7) tell a real sleep from a mere screen lock: a laptop
+ *  that sat locked for 20 minutes never froze a single timer, so reporting it to god as "the
+ *  machine slept" would be a false alarm. Cleared the instant a resume/unlock-screen reads
+ *  it, so the SECOND of a resume+unlock-screen pair fired for the SAME episode (waking a
+ *  laptop unlocks its screen too) reads null, logs awayMs:null, and sends nothing — not a
+ *  duplicate notification for one sleep. */
+let lastAway: { at: number; kind: 'suspend' | 'lock-screen' } | null = null;
 /** Single pending post-resume PTY health check, so overlapping resume+unlock
  *  events collapse to ONE check (the latest) instead of stacking. */
 let resumeHealthTimer: NodeJS.Timeout | null = null;
@@ -11343,17 +11359,25 @@ function onSystemResume(reason: string): void {
   // nudge (useHive.ts) then wakes each parked recipient once its mail lands.
   try {
     hive.stopRouter();
-    hive.startRouter();
-    const drained = hive.routeOnce();
+    hive.startRouter(1500, (fn) => runNamedBeat('router', fn));
+    const drained = runNamedBeat('router', () => hive.routeOnce());
     if (drained > 0) console.log(`[power] ${reason} — flushed ${drained} queued hive message(s)`);
   } catch (e) { console.error('[power] router re-arm on resume', e); }
   try { syncKeepAwake(); } catch (e) { console.error('[power] syncKeepAwake on resume', e); }
-  const awayMs = lastSuspendAt != null ? Date.now() - lastSuspendAt : null;
+  // Jim (PR #7): read-and-clear, so a resume+unlock-screen pair for the SAME episode
+  // (waking a laptop unlocks its screen too) only reports the gap once — the second event
+  // of the pair finds lastAway already null.
+  const away = lastAway;
+  lastAway = null;
+  const awayMs = away != null ? Date.now() - away.at : null;
   // t-2159 F2a: the floor's own record of the gap -- before this, suspend/resume went
   // only to console.log, so a long sleep read as an unexplained hole in the log (our
   // ~6h gap, 08:02-13:24Z, surfaced only as god's turn dying mid-response).
   try { hive.appendLog({ kind: 'system-resume', reason, awayMs }); } catch { /* never blocks */ }
-  if (awayMs != null && awayMs >= SYSTEM_RESUME_NOTIFY_MS) {
+  // Jim (PR #7): only a REAL suspend is worth telling god — a screen lock freezes nothing
+  // (no timer, no PTY, no turn is affected by it), so reporting one as "the machine slept"
+  // would be a false alarm every time the human steps away with the screen locked.
+  if (away != null && awayMs != null && away.kind === 'suspend' && awayMs >= SYSTEM_RESUME_NOTIFY_MS) {
     try { hive.send({ to: 'god', act: 'inform', subject: 'Machine slept', body: sleepResumeMessage(awayMs) }, 'power'); }
     catch (e) { console.error('[power] notify god on resume', e); }
   }
@@ -11449,12 +11473,12 @@ app.whenReady().then(() => {
   // t-2159 F2a: log.jsonl's own record that the gap even happened (paired with the
   // 'system-resume' event onSystemResume writes once the gap's length is known).
   powerMonitor.on('suspend', () => {
-    lastSuspendAt = Date.now();
+    lastAway = { at: Date.now(), kind: 'suspend' };
     console.log('[power] suspend — system sleeping');
     try { hive.appendLog({ kind: 'system-suspend', reason: 'suspend' }); } catch { /* never blocks */ }
   });
   powerMonitor.on('lock-screen', () => {
-    lastSuspendAt = Date.now();
+    lastAway = { at: Date.now(), kind: 'lock-screen' };
     console.log('[power] lock-screen');
     try { hive.appendLog({ kind: 'system-suspend', reason: 'lock-screen' }); } catch { /* never blocks */ }
   });

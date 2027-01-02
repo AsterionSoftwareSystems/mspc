@@ -3181,11 +3181,14 @@ export class HiveManager {
 
   // — router: drain outboxes → inboxes —
 
-  /** Poll-based router. Cheap and robust vs fs.watch quirks on macOS. */
-  startRouter(intervalMs = 1500): void {
+  /** Poll-based router. Cheap and robust vs fs.watch quirks on macOS.
+   *  `wrap` (t-2159 F10a, Jim's review on PR #7): lets the caller attribute a main-stall to
+   *  this tick the same way it already does its other named beats — default is a plain call,
+   *  so a caller with no stall watch pays nothing extra. */
+  startRouter(intervalMs = 1500, wrap: (fn: () => void) => void = (fn) => fn()): void {
     if (this.routerTimer || !this.enabled()) return;
     this.routerTimer = setInterval(() => {
-      try { this.routeOnce(); } catch { /* keep the loop alive */ }
+      try { wrap(() => { this.routeOnce(); }); } catch { /* keep the loop alive */ }
     }, intervalMs);
   }
   stopRouter(): void {
