@@ -21,6 +21,7 @@
 import { unavailableText, type Unavailability } from './availability';
 import type { BackendId, BackendMode } from './scm/types';
 import { suggestActiveId, noSuchAgentBody } from './hiveRecipient';
+import { hasOpenAsk } from '../shared/humanQA';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
   readdirSync, readlinkSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
@@ -307,8 +308,10 @@ export interface HiveTask {
    *  (archived or deleted while the card was doing/blocked). Append-only, so releasing a
    *  card never loses who held it. */
   assigneeHistory?: Array<{ assignee: string; releasedAt: string; reason: 'archived' | 'deleted'; fromStatus: 'doing' | 'blocked' }>;
-  /** Free-text card notes (god's running log). Written by the app only by APPENDING. */
-  notes?: string[];
+  /** Free-text card notes: god's running log, normally a STRING (god's scripts do
+   *  `notes += '\n...'`); some older cards hold an array. The app only APPENDS, in
+   *  whichever shape the card already has. */
+  notes?: string | string[];
   /** First-class human feedback: the god appends {q} when a card can only
    *  proceed with the human's input (status goes blocked); the harness UI
    *  fills in {a}. The full history stays on the card forever. */
@@ -3920,13 +3923,17 @@ export class HiveManager {
       const next = tasks.map((t) => {
         if (!t || t.assignee !== id || (t.status !== 'doing' && t.status !== 'blocked')) return t;
         out.cards.push(t.id);
-        const note = `WIP released ${at}: assignee ${id} was ${reason} while this card was ${t.status}; back to todo, unassigned (history in assigneeHistory). Check ${id}'s workspace for partial work before re-assigning.`;
+        const note = `WIP released ${at}: assignee ${id} was ${reason} while this card was ${t.status}; ${t.status === 'blocked' && hasOpenAsk(t) ? 'kept blocked (open human question)' : 'back to todo'}, unassigned (history in assigneeHistory). Check ${id}'s workspace for partial work before re-assigning.`;
         const prev: unknown = t.notes;
-        const notes = Array.isArray(prev) ? [...prev, note] : typeof prev === 'string' && prev ? [prev, note] : [note];
+        // keep the card's own shape: string -> append a line, array -> push, absent -> string
+        const notes = Array.isArray(prev) ? [...prev, note] : typeof prev === 'string' && prev ? `${prev}\n${note}` : note;
+        // a blocked card with an unanswered human question stays blocked (unassigned, with the
+        // note and history) so the open ask keeps its context on the ASK ME board
+        const keepBlocked = t.status === 'blocked' && hasOpenAsk(t);
         const history = Array.isArray(t.assigneeHistory) ? t.assigneeHistory : [];
         // explicit null: mergeTaskLedger keeps an on-disk field the write omits, so null is
         // the ledger's one way to clear it. The old value lives on in assigneeHistory.
-        return { ...t, assignee: null, status: 'todo' as const, notes, updatedAt: at,
+        return { ...t, assignee: null, status: keepBlocked ? 'blocked' : 'todo', notes, updatedAt: at,
           assigneeHistory: [...history, { assignee: id, releasedAt: at, reason, fromStatus: t.status }] } as unknown as HiveTask;
       });
       if (out.cards.length) {

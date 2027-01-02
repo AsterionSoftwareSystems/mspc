@@ -33,8 +33,9 @@ function floor() {
   }));
   const card = (id, assignee, status, extra = {}) => ({ id, title: id, assignee, status, dependsOn: [], priority: 1, createdAt: '2027-01-01T00:00:00Z', ...extra });
   fs.writeFileSync(path.join(root, 'tasks.json'), JSON.stringify({ tasks: [
-    card('t-1', 'jim-1', 'doing', { notes: ['god: started'] }),
-    card('t-2', 'jim-1', 'blocked', { humanQA: [{ q: 'D1?' }] }),
+    card('t-1', 'jim-1', 'doing', { notes: 'god: started' }),
+    card('t-2', 'jim-1', 'blocked', { humanQA: [{ q: 'D1?', a: 'yes' }], notes: ['old array note'] }),
+    card('t-5', 'jim-1', 'blocked', { humanQA: [{ q: 'D2?' }] }),
     card('t-3', 'jim-1', 'done'),
     card('t-4', 'kev-1', 'doing')
   ] }));
@@ -65,11 +66,20 @@ for (const [how, act] of [
       assert.equal(t[id].assignee, null, `${id} unassigned (explicit null clears it through mergeTaskLedger)`);
       assert.equal(t[id].assigneeHistory.length, 1);
       assert.deepEqual({ ...t[id].assigneeHistory[0], releasedAt: 'x' }, { assignee: 'jim-1', releasedAt: 'x', reason: how, fromStatus: from });
-      assert.match(t[id].notes.at(-1), new RegExp(`^WIP released .*jim-1 was ${how} while this card was ${from}`));
+      const last = Array.isArray(t[id].notes) ? t[id].notes.at(-1) : t[id].notes.split('\n').at(-1);
+      assert.match(last, new RegExp(`^WIP released .*jim-1 was ${how} while this card was ${from}; back to todo`));
       assert.ok(t[id].updatedAt);
     }
-    assert.deepEqual(t['t-1'].notes[0], 'god: started', 'existing notes are kept (append-only)');
-    assert.deepEqual(t['t-2'].humanQA, [{ q: 'D1?' }], 'other fields survive');
+    assert.equal(typeof t['t-1'].notes, 'string', 'a STRING notes stays a string');
+    assert.match(t['t-1'].notes, /^god: started\nWIP released /, 'existing notes are kept, the WIP line appended');
+    assert.deepEqual(t['t-2'].notes.slice(0, 1), ['old array note'], 'an ARRAY notes stays an array (push)');
+    assert.deepEqual(t['t-2'].humanQA, [{ q: 'D1?', a: 'yes' }], 'other fields survive');
+    // an open human question keeps the card BLOCKED (unassigned, history + note)
+    assert.equal(t['t-5'].status, 'blocked', 'unanswered humanQA -> stays blocked');
+    assert.equal(t['t-5'].assignee, null);
+    assert.equal(t['t-5'].assigneeHistory[0].fromStatus, 'blocked');
+    assert.equal(typeof t['t-5'].notes, 'string', 'absent notes -> written as a string');
+    assert.match(t['t-5'].notes, /kept blocked \(open human question\)/);
     assert.equal(t['t-3'].status, 'done'); assert.equal(t['t-3'].assignee, 'jim-1', 'done cards keep their assignee');
     assert.equal(t['t-4'].assignee, 'kev-1'); assert.equal(t['t-4'].status, 'doing', "another agent's card is untouched");
   });
