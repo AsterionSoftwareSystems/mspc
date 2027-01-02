@@ -255,7 +255,10 @@ test('the wiring: the gate hooks ride the pinned one-line call; pty.ts passes th
   assert.match(idx, /const configHooks = configGateHooks\(opts\.hive\?\.id, configPath\);[^\n]*\n\s*await gateClaudeConfig\(configPath, \{ readConfig, log:[^\n]*, \.\.\.configHooks \}\);\n\s*opts\.watchConfigError = true;/);
   assert.match(idx, /function configGateHooks\(agentId: string \| undefined, configPath: string\): \{ onStuck: \(\) => void; onReady: \(\) => void \} \{\s*return \{\s*onStuck: \(\) => \{ if \(agentId\) onClaudeConfigEvent\(agentId, configPath, 'stuck'\); \},\s*onReady: \(\) => \{ if \(agentId\) onClaudeConfigEvent\(agentId, configPath, 'ok'\); \}/);
   assert.match(idx, /ptyManager\.setConfigEventHandler\(\(ptyId, configPath, event\) => \{\s*const agentId = ptyToAgent\.get\(ptyId\);\s*if \(!agentId\) return;\s*if \(event === 'gave-up'\) configGaveUp\.add\(ptyId\);/);
-  assert.match(idx, /if \(configGaveUp\.delete\(id\)\) \{\s*try \{ hive\.markDisconnected\(\[agentId\]\); \}[^\n]*\n\s*\} else if \(opts\.naturalExit\) \{\s*quitGuard\.onNaturalExit\(agentId, \{/);
+  // t-2160: a screen.txt capture (and its book's forget, same shape as the cleanup a few
+  // lines up) now sits between the branch and quitGuard.onNaturalExit — allow it, not just
+  // the exact prior adjacency.
+  assert.match(idx, /if \(configGaveUp\.delete\(id\)\) \{\s*try \{ hive\.markDisconnected\(\[agentId\]\); \}[^\n]*\n\s*\} else if \(opts\.naturalExit\) \{[\s\S]*?quitGuard\.onNaturalExit\(agentId, \{/);
   assert.match(idx, /informGod: \(subject, body\) => \{ hive\.send\(\{ to: 'god', act: 'inform', subject, body \}, 'harness'\); \}/);
   // t-624b x t-637: UNSTICK's restart asks the same availability mark
   assert.match(idx, /spawnBlocked: \(id\) => \(availability\.marksFor\(id\)\.some\(\(m\) => m\.source === 'config'\) \? 'the claude config is invalid' : null\),/);
