@@ -11165,12 +11165,15 @@ function runWorkerWakeBeat(): void {
       ptyId,
       lastOutputAt: ptyManager.lastOutputAt(ptyId) ?? 0,
       inboxCount: inbox.length,
-      // t-2138: the pending set's identity feeds the repeat back-off (same ids ⇒ longer wait).
-      // Codex/Kimi only, by the human's rule that the Claude connector does not change: without
-      // an inboxKey a Claude worker keeps the exact 60 s cadence it has today.
-      ...(inferAgentProvider(undefined, a?.provider) !== 'claude'
-        // Jim P3: an id-less message is keyed on what identifies it, so it still counts.
-        ? { inboxKey: inbox.map((m) => m.id || `${m.from ?? ''}@${m.created_at ?? ''}:${m.subject ?? ''}`).sort().join('|') } : {}),
+      // t-2138: the pending set's identity feeds the repeat count (observability) and, for
+      // Codex/Kimi, the back-off too (same ids ⇒ longer wait).
+      // t-2159 F1c: inboxKey is now tracked for EVERY provider, including Claude, so the same
+      // 'inbox-holding' signal surfaces a stuck Claude session too (Jim P3: an id-less message
+      // is keyed on what identifies it, so it still counts). backoffOnRepeat stays Codex/Kimi
+      // only — the human's rule that the Claude connector's nudge PACING does not change: a
+      // Claude worker keeps the exact 60 s cadence it has today regardless of repeats.
+      inboxKey: inbox.map((m) => m.id || `${m.from ?? ''}@${m.created_at ?? ''}:${m.subject ?? ''}`).sort().join('|'),
+      backoffOnRepeat: inferAgentProvider(undefined, a?.provider) !== 'claude',
       assignedDoing: assignedDoing.has(agentId),
       autoDeliveryPaused: snap.autoDeliveryPaused,
       paused: snap.paused,
